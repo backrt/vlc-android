@@ -24,6 +24,9 @@
 
 package org.videolan.television.ui.compose.composable.components
 
+import org.videolan.television.ui.compose.theme.CinemaFocusRim
+import org.videolan.television.ui.compose.theme.CinemaControlFocusStroke
+import androidx.compose.foundation.border
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -145,7 +148,8 @@ fun LabeledIconButton(
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .background(color = animatedBackgroundColor, shape = CircleShape),
+                        .background(color = animatedBackgroundColor, shape = CircleShape)
+                        .then(if (hasFocus) Modifier.border(CinemaControlFocusStroke, CinemaFocusRim, CircleShape) else Modifier),
                     contentAlignment = Alignment.Center
                 ) {
                     if (customImage != null) {

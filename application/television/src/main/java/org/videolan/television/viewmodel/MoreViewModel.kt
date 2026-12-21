@@ -94,7 +94,7 @@ class MoreViewModel @Inject constructor(app: Application) : TvMediaViewModel(app
             return
         }
         getContext().getFromMl {
-            history(Medialibrary.HISTORY_TYPE_LOCAL)
+            localPlaybackHistory()
         }.let {
             history.value = mutableListOf<MediaWrapper>().apply {
                 addAll(it)
@@ -152,3 +152,6 @@ class MoreViewModel @Inject constructor(app: Application) : TvMediaViewModel(app
         }
     }
 }
+
+internal fun Medialibrary.localPlaybackHistory(): List<MediaWrapper> =
+    history(Medialibrary.HISTORY_TYPE_LOCAL).toList()

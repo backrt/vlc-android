@@ -81,6 +81,7 @@ import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.vlc.R
 import org.videolan.medialibrary.media.DummyItem
 import org.videolan.medialibrary.media.MediaLibraryItem
+import org.videolan.medialibrary.interfaces.media.MediaWrapper
 import org.videolan.vlc.gui.helpers.AudioUtil
 import org.videolan.vlc.util.ThumbnailsProvider
 import org.videolan.vlc.util.fileReplacementMarker
@@ -183,12 +184,13 @@ fun Modifier.fadingMarquee(
     leftEdge: Boolean = true,
     rightEdge: Boolean = true,
     marqueeOnlyOnFocus: Boolean = false,
-    isFocused: Boolean = true
+    isFocused: Boolean = true,
+    fadeEdges: Boolean = true,
 ): Modifier {
     val isMarqueeActive = !marqueeOnlyOnFocus || isFocused
     return this
         .conditional(isMarqueeActive, {
-            graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            if (!fadeEdges) basicMarquee() else graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
                     if (leftEdge) drawFadedEdge(edgeWidth.toPx(), leftEdge = true)
@@ -278,6 +280,27 @@ val TvGridBringIntoViewSpec = object : BringIntoViewSpec {
     }
 }
 
+/** Keep a fixed inset inside the viewport, including the space for the card's focused scale. */
+@OptIn(ExperimentalFoundationApi::class)
+internal class HomeBringIntoViewSpec(
+    private val viewportFraction: Float,
+    private val keepVisible: Boolean = false,
+    private val startInsetPx: Float? = null,
+) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        if (size >= containerSize) return 0f
+        val anchor = (startInsetPx ?: (containerSize * viewportFraction)).coerceAtMost(containerSize - size)
+        if (keepVisible && offset in anchor..(containerSize - size)) return 0f
+        return offset - anchor
+    }
+}
+
+internal fun MediaLibraryItem.homeMediaKey(): String {
+    if (this is MediaWrapper && (id <= 0L || type == MediaWrapper.TYPE_DIR))
+        return "$itemType:$uri"
+    return "$itemType:$id"
+}
+
 @Composable
 fun rememberAudioCoverBitmap(coverUrl: String?, size: Int): Bitmap? {
     val bitmap by produceState<Bitmap?>(null, coverUrl, size) {
@@ -320,7 +343,11 @@ fun rememberVlcSnackbarHostState(content: SnackbarContent?, onShown: () -> Unit)
 fun rememberThumbnail(item: MediaLibraryItem, width: Int): Bitmap? {
     val thumbnail = remember(item, width) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(thumbnail) {
-        if (item !is DummyItem) thumbnail.value = ThumbnailsProvider.obtainBitmap(item, width)
+        if (item !is DummyItem) {
+            val bitmap = ThumbnailsProvider.obtainBitmap(item, width)
+            if (bitmap != null) withContext(Dispatchers.Default) { bitmap.prepareToDraw() }
+            thumbnail.value = bitmap
+        }
     }
     return thumbnail.value
 }

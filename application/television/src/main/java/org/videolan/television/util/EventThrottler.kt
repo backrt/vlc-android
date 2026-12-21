@@ -24,16 +24,18 @@
 
 package org.videolan.television.util
 
-class EventThrottler(
-    private val duration: Long
-) {
-    private var lastEventTime = System.currentTimeMillis()
-    fun throttleEvent(): Boolean {
-        if (duration > 0) {
-            val currentTime = System.currentTimeMillis()
-            if (currentTime < lastEventTime + duration) return true
-            lastEventTime = currentTime
-        }
+import android.view.KeyEvent
+
+internal class EventThrottler(private val intervalMs: Long) {
+    private var lastKey = KeyEvent.KEYCODE_UNKNOWN
+    private var lastEventTime = 0L
+
+    fun throttleRepeat(event: KeyEvent): Boolean {
+        if (event.repeatCount > 0 && event.keyCode == lastKey &&
+            event.eventTime - lastEventTime in 0L until intervalMs
+        ) return true
+        lastKey = event.keyCode
+        lastEventTime = event.eventTime
         return false
     }
 }

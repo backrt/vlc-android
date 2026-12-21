@@ -104,6 +104,7 @@ private fun VlcEmptyViewLoader(
     onPermissionClick: (EmptyLoadingState) -> Unit,
     content: @Composable () -> Unit
 ) {
+    val browseSources = LocalCinemaBrowseAction.current
     state?.let {
         Box(modifier = modifier) {
             // The content is always composed at the same place, so that its state (scroll, focus, ...) is kept
@@ -136,7 +137,8 @@ private fun VlcEmptyViewLoader(
                 }
 
                 EmptyLoadingState.EMPTY -> {
-                    Box(
+                    if (browseSources != null) CinemaCatalogEmpty(browseSources, onScanClick)
+                    else Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = 64.dp),
@@ -178,7 +180,12 @@ private fun VlcEmptyViewLoader(
                     }
                 }
                 EmptyLoadingState.MISSING_PERMISSION -> {
-                    Box(
+                    if (browseSources != null) CinemaCatalogEmpty(
+                        onBrowse = browseSources,
+                        title = R.string.permission_not_granted,
+                        body = R.string.permission_expanation_allow,
+                        onPermission = { onPermissionClick(state) },
+                    ) else Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = 64.dp),
@@ -210,7 +217,12 @@ private fun VlcEmptyViewLoader(
                 }
 
                 EmptyLoadingState.MISSING_VIDEO_PERMISSION, EmptyLoadingState.MISSING_AUDIO_PERMISSION -> {
-                    Box(
+                    if (browseSources != null) CinemaCatalogEmpty(
+                        onBrowse = browseSources,
+                        title = R.string.permission_not_granted,
+                        body = if (state == EmptyLoadingState.MISSING_AUDIO_PERMISSION) R.string.permission_audio else R.string.permission_video,
+                        onPermission = { onPermissionClick(state) },
+                    ) else Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = 64.dp),
@@ -239,7 +251,9 @@ private fun VlcEmptyViewLoader(
                 }
 
                 EmptyLoadingState.EMPTY_FAVORITES -> {
-                    Box(
+                    if (browseSources != null) CinemaCatalogEmpty(
+                        onBrowse = browseSources, title = R.string.nofav, body = null,
+                    ) else Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = 64.dp),
@@ -274,7 +288,7 @@ private fun PermissionButton(
     }
 }
 
-@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF34434e)
+@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF090709)
 @Composable
 private fun VlcEmptyViewLoaderNonePreview() {
     VlcPreview {
@@ -290,7 +304,7 @@ private fun VlcEmptyViewLoaderNonePreview() {
     }
 }
 
-@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF34434e)
+@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF090709)
 @Composable
 private fun VlcEmptyViewLoaderLoadingPreview() {
     VlcPreview {
@@ -306,7 +320,7 @@ private fun VlcEmptyViewLoaderLoadingPreview() {
     }
 }
 
-@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF34434e)
+@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF090709)
 @Composable
 private fun VlcEmptyViewLoaderEmptyPreview() {
     VlcPreview {
@@ -320,7 +334,7 @@ private fun VlcEmptyViewLoaderEmptyPreview() {
     }
 }
 
-@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF34434e)
+@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF090709)
 @Composable
 private fun VlcEmptyViewLoaderPermissionPreview() {
     VlcPreview {
@@ -334,7 +348,7 @@ private fun VlcEmptyViewLoaderPermissionPreview() {
     }
 }
 
-@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF34434e)
+@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF090709)
 @Composable
 private fun VlcEmptyViewLoaderFavoritesPreview() {
     VlcPreview {
@@ -350,7 +364,7 @@ private fun VlcEmptyViewLoaderFavoritesPreview() {
     }
 }
 
-@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF34434e)
+@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF090709)
 @Composable
 private fun PermissionButtonPreview() {
     VlcPreview {

@@ -27,7 +27,6 @@ package org.videolan.television.ui
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import dagger.hilt.android.AndroidEntryPoint
@@ -41,7 +40,7 @@ const val COLOR_PICKER_SELECTED_COLOR = "color_picker_selected_color"
 const val COLOR_PICKER_TITLE = "color_picker_title"
 
 @AndroidEntryPoint
-class ColorPickerActivity : ComponentActivity() {
+class ColorPickerActivity : TvAutoSizeActivity() {
     private val viewModel: ColorPickerViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {

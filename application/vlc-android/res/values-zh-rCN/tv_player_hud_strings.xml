@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_hud_audio">音轨</string>
+    <string name="tv_hud_subtitles">字幕</string>
+    <string name="tv_hud_aspect">画面</string>
+    <string name="tv_hud_aspect_description">画面比例</string>
+    <string name="tv_hud_queue">选集</string>
+    <string name="tv_hud_seek">播放进度</string>
+    <string name="tv_hud_rewind">后退 10 秒</string>
+    <string name="tv_hud_forward">前进 10 秒</string>
+    <string name="tv_hud_rewind_label">−10s</string>
+    <string name="tv_hud_forward_label">+10s</string>
+    <string name="tv_hud_end_time">预计 %1$s 结束</string>
+    <string name="tv_hud_bitrate">%1$.1f Mbps</string>
+    <string name="tv_hud_no_tracks">无可用音轨</string>
+    <string name="tv_hud_disable_subtitles">关闭字幕</string>
+    <string name="tv_hud_sync">字幕同步 · %1$.1fs</string>
+    <string name="tv_hud_sync_decrease">减少 0.1 秒字幕延迟</string>
+    <string name="tv_hud_sync_increase">增加 0.1 秒字幕延迟</string>
+    <string name="tv_hud_sync_reset">重置</string>
+    <string name="tv_hud_subtitle_style">字幕样式</string>
+    <string name="tv_hud_subtitle_style_message">打开字幕设置可能会中断播放。样式修改将在播放器重启后生效。</string>
+    <string name="tv_hud_open_settings">打开设置</string>
+    <string name="tv_hud_settings_unavailable">字幕设置不可用。</string>
+</resources>

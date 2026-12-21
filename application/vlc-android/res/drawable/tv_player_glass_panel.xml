@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="21dp" />
+    <stroke android:width="1px" android:color="@color/tv_player_specular" />
+    <gradient
+        android:angle="270"
+        android:startColor="@color/tv_player_glass_panel"
+        android:centerColor="@color/tv_player_glass_normal"
+        android:endColor="@color/tv_player_glass_depth" />
+</shape>

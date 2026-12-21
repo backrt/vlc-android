@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tv_player_onyx">#090709</color>
+    <color name="tv_player_depth">#120E10</color>
+    <color name="tv_player_glass">#181214</color>
+    <color name="tv_player_glass_panel">#F2181214</color>
+    <color name="tv_player_glass_depth">#DE120E10</color>
+    <color name="tv_player_glass_normal">#CC181214</color>
+    <color name="tv_player_glass_disabled">#66181214</color>
+    <color name="tv_player_glass_selected">#0FFAF4F0</color>
+    <color name="tv_player_glass_focus">#29F8E0D4</color>
+    <color name="tv_player_glass_activated">#54DF7C60</color>
+    <color name="tv_player_copper">#DF7C60</color>
+    <color name="tv_player_copper_start">#D96E52</color>
+    <color name="tv_player_copper_end">#F3BCA0</color>
+    <color name="tv_player_copper_light">#F0B498</color>
+    <color name="tv_player_copper_glow">#DC7052</color>
+    <color name="tv_player_ivory">#FAF0EA</color>
+    <color name="tv_player_ivory_top">#FFFDFB</color>
+    <color name="tv_player_ivory_bottom">#F2E4DC</color>
+    <color name="tv_player_ivory_rim">#FDF2EC</color>
+    <color name="tv_player_ink">#10090A</color>
+    <color name="tv_player_text">#FAF4F0</color>
+    <color name="tv_player_text_muted">#A69692</color>
+    <color name="tv_player_tab_idle">#99FAF4F0</color>
+    <color name="tv_player_rim">#24F5DED6</color>
+    <color name="tv_player_specular">#38FFF5EE</color>
+    <color name="tv_player_rail">#38F5DED6</color>
+    <color name="tv_player_top_scrim">#C4090709</color>
+    <color name="tv_player_top_middle">#60090709</color>
+    <color name="tv_player_bottom_scrim">#DE090709</color>
+    <color name="tv_player_bottom_middle">#94090709</color>
+    <color name="tv_player_shadow">#CC090709</color>
+</resources>

@@ -96,6 +96,9 @@ allprojects {
         google()
         mavenCentral()
         mavenLocal()
+        maven("https://jitpack.io") {
+            content { includeModule("com.github.JessYanCoding", "AndroidAutoSize") }
+        }
     }
     tasks.withType<Javadoc>().configureEach {
         val options = options as StandardJavadocDocletOptions

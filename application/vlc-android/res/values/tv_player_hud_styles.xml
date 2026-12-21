@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="tv_player_control_focus_stroke">2.5dp</dimen>
+    <style name="VlcTvPlayerText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textColor">@color/tv_player_text</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:shadowColor">@color/tv_player_shadow</item>
+        <item name="android:shadowRadius">2</item>
+        <item name="android:shadowDy">1</item>
+    </style>
+
+    <style name="VlcTvPlayerSecondary" parent="VlcTvPlayerText">
+        <item name="android:textColor">@color/tv_player_text_muted</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+
+    <style name="VlcTvPlayerIcon">
+        <item name="android:layout_width">34dp</item>
+        <item name="android:layout_height">34dp</item>
+        <item name="android:background">@drawable/tv_player_icon_background</item>
+        <item name="android:clipToOutline">true</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+        <item name="android:focusable">true</item>
+        <item name="android:padding">5dp</item>
+        <item name="android:scaleType">fitCenter</item>
+    </style>
+
+    <style name="VlcTvPlayerCapsule" parent="VlcTvPlayerText">
+        <item name="android:layout_height">32dp</item>
+        <item name="android:layout_marginStart">4dp</item>
+        <item name="android:background">@drawable/tv_player_glass_control</item>
+        <item name="android:clickable">true</item>
+        <item name="android:clipToOutline">true</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingHorizontal">8dp</item>
+    </style>
+
+    <style name="VlcTvPlayerTab" parent="VlcTvPlayerText">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">38dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:background">@drawable/tv_player_tab_background</item>
+        <item name="android:clickable">true</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@color/tv_player_tab_text</item>
+    </style>
+
+    <style name="VlcTvPlayerAction" parent="VlcTvPlayerText">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginBottom">6dp</item>
+        <item name="android:background">@drawable/tv_player_glass_row</item>
+        <item name="android:clickable">true</item>
+        <item name="android:clipToOutline">true</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:paddingHorizontal">12dp</item>
+        <item name="android:paddingVertical">6dp</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+
+    <style name="VlcTvPlayerDivider">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:background">@color/tv_player_rim</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+</resources>

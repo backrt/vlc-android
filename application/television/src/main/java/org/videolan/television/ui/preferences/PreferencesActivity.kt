@@ -34,10 +34,9 @@ import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import org.videolan.resources.VLCInstance
-import org.videolan.resources.util.parcelable
 import org.videolan.television.ui.COLOR_PICKER_SELECTED_COLOR
 import org.videolan.television.ui.DefaultTvActivity
-import org.videolan.television.ui.compose.theme.VlcTVSettingsTheme
+import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.tools.*
 import org.videolan.tools.Settings.isPinCodeSet
 import org.videolan.vlc.R
@@ -56,22 +55,21 @@ class PreferencesActivity : DefaultTvActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        if (savedInstanceState == null) viewModel.init(readPreferenceEndPoint())
         setContent {
-            VlcTVSettingsTheme {
-                SettingsScreen(viewModel)
+            VlcTVTheme(cinema = true) {
+                SettingsScreen(viewModel, onBack = { onBackPressedDispatcher.onBackPressed() })
             }
         }
         if (Settings.getInstance(this).getBoolean(KEY_RESTRICT_SETTINGS, false) && isPinCodeSet()) {
             val intent = PinCodeActivity.getIntent(this, PinCodeReason.CHECK)
             startActivityForResult(intent, REQUEST_CODE_PIN_CHECK)
         }
-        if (savedInstanceState == null) {
-            val extraEndPoint = if (intent.hasExtra(EXTRA_PREF_END_POINT)) {
-                intent.parcelable<android.os.Parcelable>(EXTRA_PREF_END_POINT) ?: intent.extras?.get(EXTRA_PREF_END_POINT)
-            } else null
-            viewModel.init(extraEndPoint)
-        }
     }
+
+    // An endpoint can be an XML resource ID, a key, or a parcelled search result.
+    @Suppress("DEPRECATION")
+    private fun readPreferenceEndPoint(): Any? = intent.extras?.get(EXTRA_PREF_END_POINT)
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -119,7 +117,7 @@ class PreferencesActivity : DefaultTvActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item.itemId == android.R.id.home) {
-            onBackPressed()
+            onBackPressedDispatcher.onBackPressed()
             return true
         }
         return super.onOptionsItemSelected(item)

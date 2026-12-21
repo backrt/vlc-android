@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -94,6 +95,8 @@ import org.videolan.television.ui.compose.composable.components.MediaListSidePan
 import org.videolan.television.ui.compose.composable.components.MediaListSidePanelListenerKey
 import org.videolan.television.ui.compose.composable.components.VlcEmptyViewLoader
 import org.videolan.television.ui.compose.composable.items.AudioItemCard
+import org.videolan.television.ui.compose.composable.items.VideoItem
+import org.videolan.television.ui.compose.composable.components.CinemaCatalogSkeleton
 import org.videolan.television.ui.compose.composable.items.AudioItemList
 import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.television.viewmodel.FileBrowserViewModel
@@ -392,12 +395,12 @@ internal fun BrowserListContent(
     VlcEmptyViewLoader(emptyState, loadingContent = {
         if (currentInCard) {
             MediaGridPlaceholder(
-                columns = GridCells.Fixed(6),
+                columns = GridCells.Adaptive(240.dp),
                 verticalArrangement = Arrangement.spacedBy(40.dp),
                 horizontalArrangement = Arrangement.spacedBy(VlcTVTheme.dimens.itemFocusGlowRadius),
                 contentPadding = PaddingValues(top = VlcTVTheme.dimens.itemFocusGlowRadius, bottom = 96.dp, start = VlcTVTheme.dimens.overscanHorizontal, end = VlcTVTheme.dimens.overscanHorizontal),
             ) {
-                AudioItemPlaceholder(inCard = true, isRound = false)
+                CinemaCatalogSkeleton(wide = true)
             }
         } else {
             MediaListPlaceholder(
@@ -422,7 +425,7 @@ internal fun BrowserListContent(
             if (currentInCard) {
                 CompositionLocalProvider(LocalBringIntoViewSpec provides TvGridBringIntoViewSpec) {
                     LazyVerticalGrid(
-                        GridCells.Fixed(6),
+                        GridCells.Adaptive(240.dp),
                         Modifier
                             .fillMaxSize()
                             .graphicsLayer(clip = false)
@@ -432,7 +435,11 @@ internal fun BrowserListContent(
                         verticalArrangement = Arrangement.spacedBy(40.dp),
                         horizontalArrangement = Arrangement.spacedBy(VlcTVTheme.dimens.itemFocusGlowRadius)
                     ) {
-                        items(count = items.size, key = { index -> (items[index] as? MediaWrapper)?.uri?.toString() ?: items[index].id.toString() }) { index ->
+                        items(
+                            count = items.size,
+                            key = { index -> (items[index] as? MediaWrapper)?.uri?.toString() ?: items[index].id.toString() },
+                            contentType = { index -> (items[index] as? MediaWrapper)?.type ?: items[index].itemType },
+                        ) { index ->
                             items[index].let { item ->
                                 val itemKey = (item as? MediaWrapper)?.uri?.toString() ?: item.id.toString()
                                 // Access descriptionUpdates here to trigger recomposition without disposing the node
@@ -440,17 +447,22 @@ internal fun BrowserListContent(
 
                                 key(itemKey) {
                                     val requester = rememberRegisteredFocusRequester(focusRequesters, itemKey)
-                                    AudioItemCard(
-                                        item, index, entry, Modifier
-                                            .focusRequester(requester)
-                                            .onFocusChanged {
-                                                if (it.isFocused) lastFocusedItem = itemKey
-                                            },
-                                        spannableDescription = true, 
-                                        // Use the update if available, otherwise fallback to item description
-                                        description = currentUpdate ?: item.description,
-                                        onClick = { onClick(item, index, lastFocusedItem) }
-                                    )
+                                    val cardModifier = Modifier.focusRequester(requester).onFocusChanged {
+                                        if (it.isFocused) lastFocusedItem = itemKey
+                                    }
+                                    val open = { onClick(item, index, lastFocusedItem) }
+                                    val description = currentUpdate ?: item.description
+                                    when ((item as? MediaWrapper)?.type) {
+                                        MediaWrapper.TYPE_DIR -> CinemaSourceCard(
+                                            CinemaSource(item, SourceKind.Favorite, description),
+                                            index, cardModifier.fillMaxWidth(), entry, contextMenu = true, onOpen = open,
+                                        )
+                                        MediaWrapper.TYPE_VIDEO -> VideoItem(item, entry, index, cardModifier, cinema = true, onClick = open)
+                                        else -> AudioItemCard(
+                                            item, index, entry, cardModifier, spannableDescription = true,
+                                            description = description, onClick = open,
+                                        )
+                                    }
                                 }
                             }
 
@@ -467,7 +479,11 @@ internal fun BrowserListContent(
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                     state = listState
                 ) {
-                    items(count = items.size, key = { index -> (items[index] as? MediaWrapper)?.uri?.toString() ?: items[index].id.toString() }) { index ->
+                    items(
+                        count = items.size,
+                        key = { index -> (items[index] as? MediaWrapper)?.uri?.toString() ?: items[index].id.toString() },
+                        contentType = { index -> (items[index] as? MediaWrapper)?.type ?: items[index].itemType },
+                    ) { index ->
                         items[index].let { item ->
                             val itemKey = (item as? MediaWrapper)?.uri?.toString() ?: item.id.toString()
                             // Access descriptionUpdates here to trigger recomposition without disposing the node
@@ -516,7 +532,7 @@ internal fun BrowserListContent(
     }
 }
 
-@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF34434e)
+@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF090709)
 @Composable
 private fun BrowserListPreview() {
     val items = (1..10).map {
@@ -546,7 +562,7 @@ private fun BrowserListPreview() {
     }
 }
 
-@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF34434e)
+@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF090709)
 @Composable
 private fun BrowserListCardPreview() {
     val items = (1..10).map {

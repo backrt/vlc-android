@@ -75,6 +75,7 @@ import org.videolan.medialibrary.media.MediaWrapperImpl
 import org.videolan.television.R
 import org.videolan.television.ui.BrowserActivity
 import org.videolan.television.ui.compose.composable.components.AudioPlayer
+import org.videolan.television.ui.compose.composable.components.cinemaAtmosphere
 import org.videolan.television.ui.compose.composable.components.DisplaySettings
 import org.videolan.television.ui.compose.composable.components.InvalidationComposable
 import org.videolan.television.ui.compose.composable.components.LabeledIconButton
@@ -103,7 +104,7 @@ fun BrowserScreen(viewModel: MainActivityViewModel? = if (LocalInspectionMode.cu
             SnackbarHost(hostState = snackbarHostState)
         },
     ) { contentPadding ->
-        Box {
+        Box(Modifier.fillMaxSize().cinemaAtmosphere()) {
             BrowserScreenContent(Modifier.padding(contentPadding), mainActivityViewModel = viewModel)
             DisplaySettings(viewModel = viewModel)
         }
@@ -249,7 +250,7 @@ private fun BrowserScreenContent(
     }
 }
 
-@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF34434e)
+@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF090709)
 @Composable
 private fun BrowserScreenPreview() {
     VlcPreview {

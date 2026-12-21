@@ -70,8 +70,12 @@ import org.videolan.medialibrary.interfaces.media.VideoGroup
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.resources.PLAYLIST_TYPE_VIDEO
 import org.videolan.television.R
+import org.videolan.television.showcase.LocalTvShowcaseCatalog
 import org.videolan.television.ui.MediaInfoActivity
 import org.videolan.television.ui.compose.VideoDestination
+import org.videolan.television.ui.compose.composable.components.CinemaCatalogLoading
+import org.videolan.television.ui.compose.composable.components.CinemaCatalogSkeleton
+import org.videolan.television.ui.compose.composable.components.LocalCinemaBrowseAction
 import org.videolan.television.ui.compose.composable.components.CtxClickListenerEffect
 import org.videolan.television.ui.compose.composable.components.LocalCtxMenuContext
 import org.videolan.television.ui.compose.composable.components.InvalidationComposable
@@ -169,10 +173,12 @@ private fun VideoListContent(modifier: Modifier, folder: Folder?, group: VideoGr
     InvalidationComposable(displaySettingsChange) { invalidate ->
         val context = LocalContext.current
 
-        val extras = MutableCreationExtras().apply {
-            set(VideosViewModel.PARENT_GROUP_KEY, group)
-            set(VideosViewModel.PARENT_FOLDER_KEY, folder)
-            set(APPLICATION_KEY, context.applicationContext as Application)
+        val extras = remember(context, group, folder) {
+            MutableCreationExtras().apply {
+                set(VideosViewModel.PARENT_GROUP_KEY, group)
+                set(VideosViewModel.PARENT_FOLDER_KEY, folder)
+                set(APPLICATION_KEY, context.applicationContext as Application)
+            }
         }
         val viewModel: VideosViewModel = viewModel(
             factory = VideosViewModel.Factory,
@@ -264,13 +270,27 @@ private fun VideoListContent(modifier: Modifier, folder: Folder?, group: VideoGr
             }
         }
 
+        val browseSources = LocalCinemaBrowseAction.current
+        val cinema = browseSources != null
+        val showcase = LocalTvShowcaseCatalog.current
+        if (cinema && folder == null && group == null && showcase.enabled &&
+            videos.itemCount == 0 && videos.loadState.refresh !is LoadState.Loading &&
+            !viewModel.provider.onlyFavorites
+        ) {
+            ShowcaseMediaGrid(showcase.videos, music = false, modifier = modifier)
+            return@InvalidationComposable
+        }
+        val catalogInset = if (cinema) 8.dp else VlcTVTheme.dimens.overscanHorizontal
+        val catalogColumns = if (cinema) GridCells.Adaptive(244.dp) else GridCells.Fixed(3)
         // Refreshing a non empty list keeps it displayed
-        val emptyState = if ((videos.loadState.refresh == LoadState.Loading && videos.itemCount == 0) || (videos.itemCount == 0 && isWorking && !viewModel.provider.onlyFavorites))
-            EmptyLoadingState.LOADING
-        else if (videos.itemCount == 0 && !Permissions.canReadStorage(context))
+        val emptyState = if (videos.itemCount == 0 && !Permissions.canReadStorage(context))
             EmptyLoadingState.MISSING_PERMISSION
         else if (videos.itemCount == 0 && !Permissions.canReadVideos(context))
             EmptyLoadingState.MISSING_VIDEO_PERMISSION
+        else if (videos.itemCount == 0 && (
+                videos.loadState.refresh == LoadState.Loading || !cinema && isWorking && !viewModel.provider.onlyFavorites
+            ))
+            EmptyLoadingState.LOADING
         else if (videos.itemCount == 0 && viewModel.provider.onlyFavorites)
             EmptyLoadingState.EMPTY_FAVORITES
         else if (videos.itemCount == 0)
@@ -278,7 +298,9 @@ private fun VideoListContent(modifier: Modifier, folder: Folder?, group: VideoGr
         else
             EmptyLoadingState.NONE
         VlcEmptyViewLoader(emptyState, loadingContent = {
-            if (inCard) {
+            if (browseSources != null) {
+                CinemaCatalogLoading(wide = true, onBrowse = browseSources)
+            } else if (inCard) {
                 MediaGridPlaceholder(
                     columns = GridCells.Fixed(3),
                     verticalArrangement = Arrangement.spacedBy(40.dp),
@@ -335,11 +357,15 @@ private fun VideoListContent(modifier: Modifier, folder: Folder?, group: VideoGr
                         PaginatedGrid(
                             items = videos,
                             listState = gridState,
-                            columns = GridCells.Fixed(3),
-                            verticalArrangement = Arrangement.spacedBy(40.dp),
+                            columns = catalogColumns,
+                            verticalArrangement = Arrangement.spacedBy(if (cinema) 22.dp else 40.dp),
                             horizontalArrangement = Arrangement.spacedBy(VlcTVTheme.dimens.itemFocusGlowRadius),
-                            contentPadding = PaddingValues(top = 36.dp, bottom = 96.dp, start = VlcTVTheme.dimens.overscanHorizontal, end = VlcTVTheme.dimens.overscanHorizontal),
+                            contentPadding = PaddingValues(top = if (cinema) 14.dp else 36.dp, bottom = 96.dp, start = catalogInset, end = catalogInset),
                             loaderAspectRatio = 16f / 9,
+                            appendPlaceholder = {
+                                if (cinema) CinemaCatalogSkeleton(wide = true)
+                                else VideoItemPlaceholder(inCard = true)
+                            },
                             modifier = Modifier
                                 .fillMaxSize()
                                 .focusRequester(gridFocusRequester)
@@ -351,7 +377,7 @@ private fun VideoListContent(modifier: Modifier, folder: Folder?, group: VideoGr
                             items = videos,
                             listState = listState,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(top = VlcTVTheme.dimens.itemFocusGlowRadius, start = VlcTVTheme.dimens.overscanHorizontal, end = VlcTVTheme.dimens.overscanHorizontal),
+                            contentPadding = PaddingValues(top = VlcTVTheme.dimens.itemFocusGlowRadius, start = catalogInset, end = catalogInset),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .focusRequester(gridFocusRequester)

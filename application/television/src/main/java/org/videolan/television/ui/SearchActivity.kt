@@ -21,16 +21,19 @@
 package org.videolan.television.ui
 
 import android.app.SearchManager
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.CompositionLocalProvider
 import dagger.hilt.android.AndroidEntryPoint
+import org.videolan.television.R
+import org.videolan.television.showcase.LocalTvShowcaseCatalog
+import org.videolan.television.showcase.rememberTvShowcaseCatalog
 import org.videolan.television.ui.compose.composable.screens.SearchScreen
 import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.television.viewmodel.SearchViewModel
@@ -43,7 +46,7 @@ class SearchActivity : DefaultTvActivity() {
     private val voiceSearchLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) {
             val spokenText: String? =
-                result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.get(0)
+                result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             spokenText?.let { viewModel.setQuery(it) }
         }
     }
@@ -52,10 +55,11 @@ class SearchActivity : DefaultTvActivity() {
         super.onCreate(savedInstanceState)
         handleIntent(intent)
         setContent {
-            VlcTVTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+            VlcTVTheme(cinema = true) {
+                CompositionLocalProvider(LocalTvShowcaseCatalog provides rememberTvShowcaseCatalog()) {
                     SearchScreen(
                         viewModel = viewModel,
+                        onBack = { onBackPressedDispatcher.onBackPressed() },
                         onVoiceSearchClick = { startVoiceSearch() }
                     )
                 }
@@ -80,15 +84,15 @@ class SearchActivity : DefaultTvActivity() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         }
-        voiceSearchLauncher.launch(intent)
+        try {
+            voiceSearchLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.tv_search_voice_unavailable, Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onSearchRequested(): Boolean {
         startVoiceSearch()
         return true
-    }
-
-    companion object {
-        private const val TAG = "VLC/SearchActivity"
     }
 }

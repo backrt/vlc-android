@@ -24,44 +24,30 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
-import android.content.Intent
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
@@ -69,70 +55,94 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.key
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.navigation3.runtime.NavBackStack
-import androidx.navigation3.runtime.NavKey
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.rememberNavBackStack
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import org.videolan.television.R
-import org.videolan.television.ui.SearchActivity
+import org.videolan.television.showcase.LocalTvShowcaseCatalog
+import org.videolan.television.showcase.ShowcaseMedia
+import org.videolan.television.showcase.rememberTvShowcaseCatalog
 import org.videolan.television.ui.compose.AudioDestination
 import org.videolan.television.ui.compose.MainDestination
+import org.videolan.television.ui.compose.TvRoute
 import org.videolan.television.ui.compose.VideoDestination
 import org.videolan.television.ui.compose.composable.components.AudioPlayer
+import org.videolan.television.ui.compose.composable.components.CinemaFilterTabs
+import org.videolan.television.ui.compose.composable.components.CinemaTabSelectionDelayMillis
+import org.videolan.television.ui.compose.composable.components.LocalCinemaBrowseAction
+import org.videolan.television.ui.compose.composable.components.cinemaAtmosphere
 import org.videolan.television.ui.compose.composable.components.DisplaySettings
-import org.videolan.television.ui.compose.composable.components.LabeledIconButton
+import org.videolan.television.ui.compose.composable.components.HomeHeroBackdrop
 import org.videolan.television.ui.compose.composable.components.MlProgress
-import org.videolan.television.ui.compose.composable.components.WhatsNewDialog
 import org.videolan.television.ui.compose.composable.components.SplashScreen
-import org.videolan.television.ui.compose.composable.components.VLCTabRow
+import org.videolan.television.ui.compose.composable.components.TopGlassNavigation
+import org.videolan.television.ui.compose.composable.components.WhatsNewDialog
 import org.videolan.television.ui.compose.composable.lists.AudioListScreen
 import org.videolan.television.ui.compose.composable.lists.BrowseList
+import org.videolan.television.ui.compose.composable.lists.LocalCinemaShelfFocusEnabled
+import org.videolan.television.ui.compose.composable.lists.LocalCinemaShelfFocusFallback
 import org.videolan.television.ui.compose.composable.lists.MoreScreen
 import org.videolan.television.ui.compose.composable.lists.PlaylistsList
 import org.videolan.television.ui.compose.composable.lists.VideoListScreen
+import org.videolan.television.ui.compose.composable.lists.focusedCinemaGrid
+import org.videolan.television.ui.compose.route
+import org.videolan.television.ui.compose.theme.CinemaBlack
 import org.videolan.television.ui.compose.theme.VlcTVTheme
-import org.videolan.television.ui.compose.theme.White
-import org.videolan.television.ui.compose.theme.WhiteTransparent10
-import org.videolan.television.ui.compose.theme.WhiteTransparent50
 import org.videolan.television.ui.compose.utils.LocalMainContentFocusRequester
-import org.videolan.television.ui.compose.utils.VlcPreview
 import org.videolan.television.ui.compose.utils.rememberVlcSnackbarHostState
-import org.videolan.television.viewmodel.MainActivityViewModel
-import org.videolan.television.viewmodel.SnackbarContent
 import org.videolan.television.util.KEY_AUDIO_TAB
-import org.videolan.television.util.KEY_MAIN_TAB
 import org.videolan.television.util.KEY_VIDEO_TAB
 import org.videolan.television.util.TvSettings
+import org.videolan.television.viewmodel.HomeViewModel
+import org.videolan.television.viewmodel.MainActivityViewModel
 import org.videolan.tools.Settings
 import org.videolan.vlc.media.PlaylistManager
 import org.videolan.vlc.util.FileUtils
 
 @Composable
-fun MainScreen(viewModel: MainActivityViewModel? = if (LocalInspectionMode.current) null else hiltViewModel()) {
+fun MainScreen(
+    onSearch: () -> Unit,
+    onSettings: () -> Unit,
+    viewModel: MainActivityViewModel? = if (LocalInspectionMode.current) null else hiltViewModel(),
+) {
     val snackbarContent by viewModel?.snackBarFlow?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
     val newStorageDetected by viewModel?.newStorageDetected?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
     val whatsNew by viewModel?.whatsNew?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
@@ -166,41 +176,15 @@ fun MainScreen(viewModel: MainActivityViewModel? = if (LocalInspectionMode.curre
         )
     }
 
-    MainScreenContent(
-        tabs = viewModel?.tabs ?: emptyList(),
-        videoTabs = viewModel?.videoTabs ?: emptyList(),
-        audioTabs = viewModel?.audioTabs ?: emptyList(),
-        snackbarContent = snackbarContent,
-        onSnackbarDismissed = { viewModel?.showSnackbar(null) },
-        viewModel = viewModel
-    )
-}
-
-@Composable
-fun MainScreenContent(
-    tabs: List<Pair<Int, Int>>,
-    videoTabs: List<Int>,
-    audioTabs: List<Int>,
-    snackbarContent: SnackbarContent? = null,
-    onSnackbarDismissed: () -> Unit = {},
-    viewModel: MainActivityViewModel? = null
-) {
     SplashScreen {
-        val snackbarHostState = rememberVlcSnackbarHostState(snackbarContent, onSnackbarDismissed)
-        Scaffold(
-            snackbarHost = {
-                SnackbarHost(hostState = snackbarHostState)
-            },
-        ) { contentPadding ->
-            Box {
-                MainContent(Modifier.padding(contentPadding), tabs, videoTabs, audioTabs, viewModel)
+        val snackbarHostState = rememberVlcSnackbarHostState(snackbarContent) { viewModel?.showSnackbar(null) }
+        Scaffold(snackbarHost = { SnackbarHost(hostState = snackbarHostState) }) { contentPadding ->
+            Box(Modifier.fillMaxSize().padding(contentPadding)) {
+                CompositionLocalProvider(LocalTvShowcaseCatalog provides rememberTvShowcaseCatalog()) {
+                    MainContent(Modifier.fillMaxSize(), viewModel, onSearch, onSettings)
+                }
                 if (viewModel != null) {
-                    MlProgress(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(16.dp),
-                        mainActivityViewModel = viewModel
-                    )
+                    MlProgress(Modifier.align(Alignment.BottomEnd).padding(16.dp), viewModel)
                     DisplaySettings(viewModel = viewModel)
                 }
             }
@@ -209,462 +193,350 @@ fun MainScreenContent(
 }
 
 @Composable
-fun MainContent(
+private fun MainContent(
     modifier: Modifier,
-    tabs: List<Pair<Int, Int>>,
-    videoTabs: List<Int>,
-    audioTabs: List<Int>,
-    viewModel: MainActivityViewModel? = null
-) {
-    val contentFocusRequester = remember { FocusRequester() }
-    Box(modifier) {
-        val isPinned by TvSettings.audioPlayerPinned.observeAsState(false)
-        val showAudioPlayer by PlaylistManager.showAudioPlayer.observeAsState(false)
-        val pinOffset by animateDpAsState(if (isPinned && showAudioPlayer) VlcTVTheme.dimens.miniPlayerWidth else 0.dp, label = "pinOffset")
-
-        CompositionLocalProvider(LocalMainContentFocusRequester provides contentFocusRequester) {
-            Box(Modifier
-                .focusRequester(contentFocusRequester)
-                .focusGroup()
-                .fillMaxSize()
-                .padding(start = pinOffset)) {
-                Tabs(
-                    modifier = Modifier.fillMaxSize(),
-                    tabs = tabs,
-                    videoTabs = videoTabs,
-                    audioTabs = audioTabs,
-                    viewModel = viewModel
-                )
-            }
-            if (viewModel != null) AudioPlayer()
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun Tabs(
-    modifier: Modifier = Modifier,
-    tabs: List<Pair<Int, Int>>,
-    videoTabs: List<Int>,
-    audioTabs: List<Int>,
-    viewModel: MainActivityViewModel? = null
+    viewModel: MainActivityViewModel?,
+    onSearch: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val context = LocalContext.current
-    val activity = LocalActivity.current
-    val isPreview = LocalInspectionMode.current
-    val settings = if (isPreview) null else Settings.getInstance(context)
+    val ownerView = LocalView.current
+    val preview = LocalInspectionMode.current
+    val settings = remember(context, preview) { if (preview) null else Settings.getInstance(context) }
+    val initial = remember(settings) {
+        TvSettings.destination(settings, settings?.let(TvSettings::initialRoute) ?: TvRoute.Home)
+    }
+    val stack = rememberNavBackStack(initial)
+    fun currentDestination() = stack.lastOrNull() as? MainDestination ?: initial
+    val destination = currentDestination()
+    val savedTabs = rememberSaveableStateHolder()
+    val pageFocus = remember { TvRoute.entries.associateWith { FocusRequester() } }
+    val subTabFocus = remember { listOf(TvRoute.Video, TvRoute.Audio, TvRoute.Browse).associateWith { FocusRequester() } }
+    val contentFocus = pageFocus.getValue(destination.route)
+    val navFocus = remember { FocusRequester() }
+    val heroFocus = remember { FocusRequester() }
+    val homeScroll = rememberScrollState()
+    val contentHasFocus = remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var tabHasFocus by remember { mutableStateOf(false) }
+    var tabSelection by remember { mutableStateOf<Job?>(null) }
+    var focusRequest by remember { mutableStateOf<TabContentFocus?>(null) }
+    var shelfFocusEnabled by remember { mutableStateOf(false) }
 
-    var firstLaunch by rememberSaveable { mutableStateOf(true) }
-    var visible by rememberSaveable { mutableStateOf(true) }
-    var wasVisible by remember { mutableStateOf(visible) }
-    val visibleChangedToTrue = visible && !wasVisible
-    LaunchedEffect(visible) {
-        wasVisible = visible
-        viewModel?.setShowTabs(visible)
+    fun cancelTabSelection() {
+        tabSelection?.cancel()
+        tabSelection = null
     }
 
-    val savedTab = settings?.getInt(KEY_MAIN_TAB, 0) ?: 0
-    val initialDestination = remember {
-        when (savedTab) {
-            1 -> {
-                val audioTabIndex = settings?.getInt(KEY_AUDIO_TAB, 0) ?: 0
-                MainDestination.Audio(AudioDestination.entries.getOrElse(audioTabIndex) { AudioDestination.Artists })
-            }
-            2 -> MainDestination.Browse
-            3 -> MainDestination.Playlists
-            4 -> MainDestination.More
-            else -> {
-                val videoTabIndex = settings?.getInt(KEY_VIDEO_TAB, 0) ?: 0
-                MainDestination.Video(VideoDestination.entries.getOrElse(videoTabIndex) { VideoDestination.Videos })
-            }
+    fun leaveFocusedShelf() {
+        val grid = ownerView.focusedCinemaGrid() ?: return
+        // The top navigation is a stable Compose target while the destination is still mounted.
+        navFocus.requestFocus()
+        grid.disarmFocus(restoreFocus = false)
+    }
+
+    fun selectTab(route: TvRoute) {
+        if (route == currentDestination().route) return
+        leaveFocusedShelf()
+        stack.clear()
+        stack.add(TvSettings.destination(settings, route))
+        settings?.let { TvSettings.saveRoute(it, route) }
+    }
+
+    fun commitTab(route: TvRoute) {
+        cancelTabSelection()
+        selectTab(route)
+    }
+
+    fun open(route: TvRoute) {
+        cancelTabSelection()
+        if (route == currentDestination().route) return
+        if (route in TvRoute.topLevel) {
+            val restoreContentFocus = contentHasFocus.value || ownerView.focusedCinemaGrid() != null
+            selectTab(route)
+            if (restoreContentFocus) focusRequest = TabContentFocus(route)
+        } else {
+            leaveFocusedShelf()
+            stack.add(TvSettings.destination(settings, route))
+            focusRequest = TabContentFocus(route)
         }
     }
-
-    val backStack = rememberNavBackStack(initialDestination)
-    val currentDestination = backStack.lastOrNull() as? MainDestination
-    val hasSubtabs = currentDestination is MainDestination.Audio || currentDestination is MainDestination.Video
 
     LaunchedEffect(viewModel) {
-        viewModel?.navigationFlow?.collectLatest { destination ->
-            backStack.add(destination)
+        viewModel?.navigationFlow?.collect { target ->
+            if (stack.lastOrNull() != target) {
+                cancelTabSelection()
+                leaveFocusedShelf()
+                stack.add(target)
+                focusRequest = TabContentFocus(target.route)
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (preview) return@LaunchedEffect
+        while (!shelfFocusEnabled) {
+            withFrameNanos { }
+            if (focusRequest != null) continue
+            // Opening the grids before initial focus is assigned lets Android pick a native card.
+            shelfFocusEnabled = when {
+                tabHasFocus -> true
+                currentDestination() == MainDestination.Home -> {
+                    if (homeScroll.value != 0) homeScroll.scrollTo(0)
+                    heroFocus.requestFocus() || navFocus.requestFocus()
+                }
+                contentHasFocus.value -> true
+                else -> navFocus.requestFocus()
+            }
+        }
+    }
+    MainBackHandler(destination, contentHasFocus) {
+        cancelTabSelection()
+        when {
+            stack.size > 1 -> {
+                leaveFocusedShelf()
+                stack.removeAt(stack.lastIndex)
+                focusRequest = TabContentFocus(currentDestination().route)
+            }
+            destination != MainDestination.Home -> {
+                selectTab(TvRoute.Home)
+                focusRequest = TabContentFocus(TvRoute.Home)
+            }
+            else -> navFocus.requestFocus()
         }
     }
 
-    val duration = 300
-    val animatedPadding by animateDpAsState(
-        if (visible) {
-            VlcTVTheme.dimens.overscanVertical
-        } else {
-            0.dp
-        },
-        tween(duration),
-        label = "padding"
+    val isPinned by if (preview) remember { mutableStateOf(false) } else TvSettings.audioPlayerPinned.observeAsState(false)
+    val showAudioPlayer by PlaylistManager.showAudioPlayer.observeAsState(false)
+    val dimens = VlcTVTheme.dimens
+    val pinOffset by animateDpAsState(
+        if (isPinned && showAudioPlayer) dimens.miniPlayerWidth else 0.dp, label = "Mini-player offset",
     )
+    val home = destination == MainDestination.Home
+    val homeBackdropAlpha = animateFloatAsState(if (home) 1f else 0f, tween(180), label = "Home backdrop")
+    val fadingHomeBackdrop by remember { derivedStateOf { homeBackdropAlpha.value > 0f } }
+    val showHomeBackdrop = home || fadingHomeBackdrop
+    val homeModel: HomeViewModel? = if (showHomeBackdrop && !preview) hiltViewModel() else null
+    val showcaseHero = remember { MutableStateFlow<ShowcaseMedia?>(null) }
 
-    BackHandler(enabled = !visible) {
-        visible = true
-    }
+    BoxWithConstraints(modifier.cinemaAtmosphere()) {
+        val horizontal = maxWidth * dimens.cinemaOverscanFraction
+        val vertical = maxHeight * dimens.cinemaOverscanFraction
+        val navBottom = vertical + dimens.cinemaNavigationHeight + 8.dp
+        val heroBottom = (maxHeight * dimens.cinemaHeroFraction).coerceAtLeast(navBottom + 170.dp)
+        val heroWidth = ((maxWidth - pinOffset) * 0.52f).coerceAtLeast(160.dp)
+        val artworkPixels = with(LocalDensity.current) { (maxWidth * 0.75f).roundToPx().coerceIn(480, 1440) }
+        if (showHomeBackdrop) {
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = homeBackdropAlpha.value }.background(CinemaBlack)) {
+                HomeHeroBackdrop(homeModel?.heroArtwork, showcaseHero, Modifier.fillMaxWidth().height(heroBottom + 32.dp))
+            }
+        }
 
-    Column(
-        modifier = modifier
-            .fillMaxHeight()
-            .padding(
-                top = animatedPadding,
-                start = VlcTVTheme.dimens.overscanHorizontal,
-                end = VlcTVTheme.dimens.overscanHorizontal
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        AnimatedContent(
-                targetState = visible,
+        CompositionLocalProvider(
+            LocalMainContentFocusRequester provides contentFocus,
+            LocalCinemaBrowseAction provides { open(TvRoute.Browse) },
+            LocalCinemaShelfFocusFallback provides navFocus,
+        ) {
+            AnimatedContent(
+                targetState = destination,
+                contentKey = { it.route },
+                modifier = Modifier.fillMaxSize().padding(start = pinOffset).clipToBounds()
+                    .onFocusChanged {
+                        if (it.hasFocus != contentHasFocus.value) {
+                            contentHasFocus.value = it.hasFocus
+                            viewModel?.setShowTabs(!it.hasFocus)
+                        }
+                    }
+                    .focusProperties {
+                        onExit = { if (requestedFocusDirection == FocusDirection.Up) navFocus.requestFocus() }
+                    }
+                    .focusGroup(),
                 transitionSpec = {
-                    if (!targetState) {
-                        slideInVertically(tween(duration)) { height -> height } + fadeIn(tween(duration)) togetherWith
-                                slideOutVertically(tween(duration)) { height -> -height } + fadeOut(tween(duration))
+                    val initialIndex = TvRoute.topLevel.indexOf(initialState.route)
+                    val targetIndex = TvRoute.topLevel.indexOf(targetState.route)
+                    val motion = if (initialIndex < 0 || targetIndex < 0 || initialIndex == targetIndex) {
+                        EnterTransition.None togetherWith ExitTransition.None
                     } else {
-                        slideInVertically(tween(duration)) { height -> -height } + fadeIn(tween(duration)) togetherWith
-                                slideOutVertically(tween(duration)) { height -> 0 } + fadeOut(tween(duration))
-                    }.using(
-                        SizeTransform(clip = false)
-                    )
-                }, label = "tabs collapsing animation"
-            ) { tabsVisible ->
-                if (tabsVisible) {
-                    val forceFocus = (this.transition.isRunning || firstLaunch) && visible && (!hasSubtabs || firstLaunch)
-                    firstLaunch = false
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.focusGroup()
+                        val direction = if (targetIndex > initialIndex) 1 else -1
+                        val enter = slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { direction * (it / 16) } +
+                            fadeIn(tween(200))
+                        val exit = slideOutHorizontally(tween(160)) { -direction * (it / 20) } + fadeOut(tween(140))
+                        enter togetherWith exit
+                    }
+                    motion.using(null)
+                },
+                label = "Main tab content",
+            ) { page ->
+                val route = page.route
+                val active = route == destination.route
+                val request = focusRequest?.takeIf { active && it.route == route }
+                LaunchedEffect(request) {
+                    if (request == null) return@LaunchedEffect
+                    if (request.focusHero) homeScroll.scrollTo(0)
+                    // This effect belongs to the incoming page, after its focus group is mounted.
+                    withFrameNanos { }
+                    if (focusRequest === request && currentDestination().route == route) {
+                        focusRequest = null
+                        val focused = (request.focusHero && heroFocus.requestFocus()) ||
+                            (request.preferTabs && subTabFocus[route]?.requestFocus() == true) ||
+                            pageFocus.getValue(route).requestFocus()
+                        if (!focused && !tabHasFocus) navFocus.requestFocus()
+                    }
+                }
+                CompositionLocalProvider(LocalCinemaShelfFocusEnabled provides (active && shelfFocusEnabled)) {
+                    savedTabs.SaveableStateProvider("focus:${route.preferenceKey}") {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .focusRequester(pageFocus.getValue(route))
+                                .onPreviewKeyEvent { route != currentDestination().route }
+                                .focusProperties {
+                                    if (!active) onEnter = { cancelFocusChange() }
+                                }
+                                .focusRestorer()
+                                .focusGroup(),
                         ) {
-                            LabeledIconButton(stringResource(R.string.search), vectorImage = Icons.Default.Search) {
-                                activity?.startActivity(Intent(context, SearchActivity::class.java))
-                            }
-                            Spacer(modifier = Modifier.weight(1f))
-                            Box(modifier = Modifier) {
-                                VLCTabRow(
-                                    selectedTabIndex = tabs.indexOfFirst { it.first == (backStack.lastOrNull() as? MainDestination)?.titleRes },
-                                    onSelected = { index ->
-                                        val destination = when (index) {
-                                            0 -> {
-                                                val videoTabIndex = settings?.getInt(KEY_VIDEO_TAB, 0) ?: 0
-                                                MainDestination.Video(VideoDestination.entries.getOrElse(videoTabIndex) { VideoDestination.Videos })
+                            if (page == MainDestination.Home) {
+                                savedTabs.SaveableStateProvider(TvRoute.Home.preferenceKey) {
+                                    HomeScreen(
+                                        homeModel, homeScroll, navFocus, horizontal, navBottom, vertical,
+                                        heroWidth, heroBottom - navBottom, artworkPixels, heroFocus, showcaseHero,
+                                        onNavigate = ::open,
+                                    )
+                                }
+                            } else if (!preview) {
+                                Column(Modifier.fillMaxSize().padding(top = navBottom, start = horizontal, end = horizontal)) {
+                                    val tabContent = remember(route) { FocusRequester() }
+                                    val subTabs = subTabFocus[route]
+                                    val listFocus = Modifier.weight(1f).fillMaxWidth().focusRequester(tabContent)
+                                        .focusProperties {
+                                            onExit = {
+                                                if (requestedFocusDirection == FocusDirection.Up) subTabs?.requestFocus()
                                             }
-
-                                            1 -> {
-                                                val audioTabIndex = settings?.getInt(KEY_AUDIO_TAB, 0) ?: 0
-                                                MainDestination.Audio(AudioDestination.entries.getOrElse(audioTabIndex) { AudioDestination.Artists })
-                                            }
-
-                                            2 -> MainDestination.Browse
-                                            3 -> MainDestination.Playlists
-                                            else -> MainDestination.More
-                                        }
-                                        backStack.clear()
-                                        backStack.add(destination)
-                                        settings?.edit { putInt(KEY_MAIN_TAB, index) }
-                                    },
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(WhiteTransparent10)
-                                        .padding(4.dp),
-                                    forceFocus = forceFocus,
-                                    indicator = { hasFocus ->
-                                        Box(
-                                            Modifier
-                                                .fillMaxSize()
-                                                .background(if (hasFocus) White else WhiteTransparent50, RoundedCornerShape(50))
-                                        )
-                                    },
-                                    tabNumber = tabs.size,
-                                    key = "main",
-                                    mainActivityViewModel = viewModel,
-                                    getTab = { index, focused ->
-                                        val tab = tabs[index]
-                                        val animatedColor by animateColorAsState(
-                                            targetValue = if (focused) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface.copy(0.6F),
-                                            label = "color"
-                                        )
-                                        if (tab.first == R.string.search) {
-                                            Icon(
-                                                painter = painterResource(tab.second),
-                                                tint = animatedColor,
-                                                contentDescription = stringResource(id = R.string.reset),
-                                                modifier = Modifier
-                                                    .width(24.dp)
-                                                    .height(24.dp)
-                                            )
-                                        } else {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier
-                                                    .height(24.dp)
-                                            ) {
-                                                Icon(
-                                                    painter = painterResource(tab.second),
-                                                    tint = animatedColor,
-                                                    contentDescription = stringResource(id = R.string.reset),
-                                                    modifier = Modifier
-                                                        .padding(start = 8.dp)
-                                                        .width(24.dp)
-                                                        .height(24.dp)
-                                                )
-                                                Text(
-                                                    text = stringResource(tab.first),
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = animatedColor,
-                                                    modifier = Modifier
-                                                        .padding(horizontal = 8.dp)
-                                                        .align(Alignment.CenterVertically)
-                                                )
+                                        }.focusGroup()
+                                    key(route) {
+                                        SubTabs(page, subTabs, navFocus, onEnterContent = { tabContent.requestFocus() }) { next ->
+                                            if (route == currentDestination().route && next != currentDestination()) {
+                                                leaveFocusedShelf()
+                                                stack[stack.lastIndex] = next
+                                                settings?.edit {
+                                                    when (next) {
+                                                        is MainDestination.Video -> putInt(KEY_VIDEO_TAB, next.subDestination.ordinal)
+                                                        is MainDestination.Audio -> putInt(KEY_AUDIO_TAB, next.subDestination.ordinal)
+                                                        else -> Unit
+                                                    }
+                                                }
                                             }
                                         }
                                     }
-                                )
-
+                                    savedTabs.SaveableStateProvider(page.toString()) {
+                                        when (page) {
+                                            is MainDestination.Video -> Box(listFocus) {
+                                                VideoListScreen(page.subDestination, {}, {})
+                                            }
+                                            is MainDestination.Audio -> Box(listFocus) {
+                                                AudioListScreen(page.subDestination, {}, {})
+                                            }
+                                            MainDestination.Browse -> BrowseList({}, {}, bottomInset = vertical, entryFocus = subTabs, navFocus = navFocus)
+                                            MainDestination.Streams -> StreamScreen(embeddedInTvShell = true, navFocus = navFocus)
+                                            MainDestination.Playlists -> PlaylistsList({}, {})
+                                            MainDestination.More -> MoreScreen({}, {})
+                                            MainDestination.Home -> Unit
+                                        }
+                                    }
+                                }
                             }
-                            Spacer(modifier = Modifier.weight(1f))
-                            Spacer(modifier = Modifier.width(48.dp))
-                            Image(
-                                painter = painterResource(id = R.drawable.icon),
-                                contentDescription = stringResource(id = R.string.app_name),
-                                modifier = Modifier
-                                    .padding(end = 16.dp)
-                                    .size(48.dp)
-                            )
                         }
-                        SubTabs(backStack, videoTabs, audioTabs, forceFocus = (visibleChangedToTrue && !firstLaunch) && hasSubtabs, viewModel = viewModel)
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { if (it.isFocused) visible = true }
-                            .focusable(true)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_collapse_arrow),
-                            contentDescription = stringResource(id = R.string.reset),
-                            modifier = Modifier
-                                .width(24.dp)
-                                .height(24.dp)
-                                .align(Alignment.Center)
-                                .rotate(180f)
-                                .alpha(0.5f)
-                        )
                     }
                 }
             }
-        VLCContentPanel(backStack) {
-            visible = it
+            if (viewModel != null) AudioPlayer()
         }
+
+        if (showHomeBackdrop) {
+            Box(Modifier.fillMaxWidth().height(navBottom + 48.dp).drawWithCache {
+                val fadeDistance = 96.dp.toPx()
+                val scrim = Brush.verticalGradient(
+                    0f to CinemaBlack, .62f to CinemaBlack, 1f to Color.Transparent,
+                )
+                onDrawBehind {
+                    val scrollAlpha = (homeScroll.value / fadeDistance).coerceIn(0f, 1f)
+                    val alpha = scrollAlpha * homeBackdropAlpha.value
+                    if (alpha > 0f) drawRect(scrim, alpha = alpha)
+                }
+            })
+        }
+        TopGlassNavigation(
+            selected = destination.route,
+            navFocus = navFocus,
+            contentFocus = subTabFocus[destination.route] ?: contentFocus,
+            horizontalInset = horizontal,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = vertical),
+            onTabFocusChanged = { route, selectOnFocus ->
+                tabHasFocus = route != null
+                cancelTabSelection()
+                if (route != null) {
+                    focusRequest = null
+                    if (selectOnFocus && route != currentDestination().route) {
+                        tabSelection = scope.launch {
+                            delay(CinemaTabSelectionDelayMillis)
+                            selectTab(route)
+                            tabSelection = null
+                        }
+                    }
+                }
+            },
+            onTabCommit = ::commitTab,
+            onTabEnter = { route, focusHero ->
+                commitTab(route)
+                focusRequest = TabContentFocus(route, focusHero, preferTabs = true)
+            },
+            onSearch = onSearch,
+            onSettings = onSettings,
+        )
     }
+}
+
+private class TabContentFocus(val route: TvRoute, val focusHero: Boolean = false, val preferTabs: Boolean = false)
+
+@Composable
+private fun MainBackHandler(destination: MainDestination, contentHasFocus: State<Boolean>, onBack: () -> Unit) {
+    BackHandler(enabled = destination != MainDestination.Home || contentHasFocus.value, onBack = onBack)
 }
 
 @Composable
 private fun SubTabs(
-    backStack: NavBackStack<NavKey>,
-    videoTabs: List<Int>,
-    audioTabs: List<Int>,
-    forceFocus: Boolean = false,
-    viewModel: MainActivityViewModel? = null
+    destination: MainDestination,
+    entryFocus: FocusRequester?,
+    navFocus: FocusRequester,
+    onEnterContent: () -> Unit,
+    onSelect: (MainDestination) -> Unit,
 ) {
-    val currentKey = backStack.lastOrNull() as? MainDestination ?: return
-    val context = LocalContext.current
-    val isPreview = LocalInspectionMode.current
-    val settings = if (isPreview) null else Settings.getInstance(context)
-
-    // Use a stable key to prevent VLCTabRow recreation when switching subtabs within the same category.
-    // This ensures focus is not lost during sub-navigation.
-    val categoryKey = when (currentKey) {
-        is MainDestination.Video -> "video"
-        is MainDestination.Audio -> "audio"
-        else -> "none"
-    }
-
-    AnimatedContent(
-        targetState = categoryKey,
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.TopCenter,
-        transitionSpec = {
-            if (targetState != "none") {
-                (expandVertically(tween(300), expandFrom = Alignment.Top) + fadeIn(tween(300))) togetherWith fadeOut(tween(300))
-            } else {
-                fadeIn(tween(300)) togetherWith (shrinkVertically(tween(300), shrinkTowards = Alignment.Top) + fadeOut(tween(300)))
-            }.using(
-                SizeTransform(clip = false)
-            )
-        },
-        label = "subtabs animation"
-    ) { category ->
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            when (category) {
-                "video" -> {
-                    val subDestination = (currentKey as? MainDestination.Video)?.subDestination ?: VideoDestination.Videos
-                    VLCTabRow(
-                        selectedTabIndex = VideoDestination.entries.indexOf(subDestination),
-                        modifier = Modifier
-                            .padding(top = 16.dp, start = 8.dp, end = 8.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(WhiteTransparent10)
-                            .padding(4.dp),
-                        onSelected = { index ->
-                            val newDest = MainDestination.Video(VideoDestination.entries[index])
-                            backStack.clear()
-                            backStack.add(newDest)
-                            settings?.edit { putInt(KEY_VIDEO_TAB, index) }
-                        },
-                        tabNumber = videoTabs.size,
-                        forceFocus = forceFocus,
-                        indicator = { hasFocus ->
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(if (hasFocus) White else WhiteTransparent50, RoundedCornerShape(50))
-                            )
-                        },
-                        key = "video_sub",
-                        mainActivityViewModel = viewModel,
-                        getTab = { index, focused ->
-                            val tab = videoTabs[index]
-                            val animatedColor by animateColorAsState(
-                                targetValue = if (focused) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface.copy(0.6F),
-                                label = "color"
-                            )
-                            Text(
-                                text = stringResource(tab),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = animatedColor,
-                                modifier = Modifier
-                                    .padding(horizontal = 16.dp)
-                                    .height(24.dp)
-                                    .wrapContentHeight(Alignment.CenterVertically)
-                            )
-                        }
-                    )
-                }
-
-                "audio" -> {
-                    val subDestination = (currentKey as? MainDestination.Audio)?.subDestination ?: AudioDestination.Artists
-                    VLCTabRow(
-                        selectedTabIndex = AudioDestination.entries.indexOf(subDestination),
-                        modifier = Modifier
-                            .padding(top = 16.dp, start = 8.dp, end = 8.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(WhiteTransparent10)
-                            .padding(4.dp),
-                        onSelected = { index ->
-                            val newDest = MainDestination.Audio(AudioDestination.entries[index])
-                            backStack.clear()
-                            backStack.add(newDest)
-                            settings?.edit { putInt(KEY_AUDIO_TAB, index) }
-                        },
-                        tabNumber = audioTabs.size,
-                        forceFocus = forceFocus,
-                        indicator = { hasFocus ->
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(if (hasFocus) White else WhiteTransparent50, RoundedCornerShape(50))
-                            )
-                        },
-                        key = "audio_sub",
-                        mainActivityViewModel = viewModel,
-                        getTab = { index, focused ->
-                            val tab = audioTabs[index]
-                            val animatedColor by animateColorAsState(
-                                targetValue = if (focused) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface.copy(0.6F),
-                                label = "color"
-                            )
-                            Text(
-                                text = stringResource(tab),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = animatedColor,
-                                modifier = Modifier
-                                    .padding(horizontal = 16.dp)
-                                    .height(24.dp)
-                                    .wrapContentHeight(Alignment.CenterVertically)
-                            )
-                        }
-                    )
-                }
-
-                else -> {
-                    Spacer(Modifier.height(0.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun VLCContentPanel(backStack: NavBackStack<NavKey>, modifier: Modifier = Modifier, onVisibleChange: (Boolean) -> Unit) {
-    if (LocalInspectionMode.current) {
-        Box(
-            modifier = modifier
-                .padding(top = 8.dp)
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("Content Panel Placeholder", style = MaterialTheme.typography.headlineMedium)
-        }
-        return
-    }
-    val destination = backStack.lastOrNull() as? MainDestination ?: return
-    // The back stack only holds the current tab: keep the saved state (scroll, focus) of each tab
-    // so that it's restored when coming back to it
-    val tabsStateHolder = rememberSaveableStateHolder()
-    Box(
-        modifier = modifier
-            .padding(top = 8.dp)
-            .fillMaxSize()
-    ) {
-        tabsStateHolder.SaveableStateProvider(destination.toString()) {
-            TabPanels(
-                destination,
-                onFocusExit = { onVisibleChange(true) },
-                onFocusEnter = { onVisibleChange(false) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun TabPanels(destination: MainDestination, onFocusExit: () -> Unit, onFocusEnter: () -> Unit) {
+    val labels: List<Int>
+    val selected: Int
     when (destination) {
-        is MainDestination.Video -> VideoListScreen(subDestination = destination.subDestination, onFocusExit = onFocusExit, onFocusEnter = onFocusEnter)
-        is MainDestination.Audio -> AudioListScreen(subDestination = destination.subDestination, onFocusExit = onFocusExit, onFocusEnter = onFocusEnter)
-        MainDestination.Browse -> BrowseList(onFocusExit = { onFocusExit() }, onFocusEnter = { onFocusEnter() })
-        MainDestination.Playlists -> PlaylistsList(onFocusExit = { onFocusExit() }, onFocusEnter = { onFocusEnter() })
-        else -> MoreScreen(onFocusExit = { onFocusExit() }, onFocusEnter = { onFocusEnter() })
+        is MainDestination.Video -> {
+            labels = VideoDestination.entries.map { it.titleRes }
+            selected = destination.subDestination.ordinal
+        }
+        is MainDestination.Audio -> {
+            labels = AudioDestination.entries.map { it.titleRes }
+            selected = destination.subDestination.ordinal
+        }
+        else -> return
+    }
+    CinemaFilterTabs(
+        labels, selected, Modifier.padding(bottom = 8.dp),
+        entryFocus = entryFocus, up = navFocus, onEnterContent = onEnterContent,
+    ) { index ->
+        val next = if (destination is MainDestination.Video) MainDestination.Video(VideoDestination.entries[index])
+            else MainDestination.Audio(AudioDestination.entries[index])
+        onSelect(next)
     }
 }
 
 @Preview(device = "id:tv_1080p")
 @Composable
-fun MainScreenPreview() {
-    VlcPreview {
-        MainScreenContent(
-            tabs = listOf(
-                Pair(R.string.video, R.drawable.ic_video),
-                Pair(R.string.audio, R.drawable.ic_menu_audio),
-                Pair(R.string.browse, R.drawable.ic_folder),
-                Pair(R.string.playlists, R.drawable.ic_playlist),
-                Pair(R.string.more, R.drawable.ic_nav_more),
-            ),
-            videoTabs = listOf(
-                R.string.video,
-                R.string.playlists,
-            ),
-            audioTabs = listOf(
-                R.string.artists,
-                R.string.albums,
-                R.string.tracks,
-                R.string.genres,
-                R.string.playlists,
-            )
-        )
+private fun MainScreenPreview() {
+    VlcTVTheme(cinema = true) {
+        MainContent(Modifier.fillMaxSize(), null, {}, {})
     }
 }

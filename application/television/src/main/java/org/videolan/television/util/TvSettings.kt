@@ -31,10 +31,16 @@ import org.videolan.resources.AppContextProvider
 import org.videolan.tools.PLAYLIST_MODE_AUDIO
 import org.videolan.tools.PLAYLIST_MODE_VIDEO
 import org.videolan.tools.Settings
+import org.videolan.television.ui.compose.AudioDestination
+import org.videolan.television.ui.compose.MainDestination
+import org.videolan.television.ui.compose.TvRoute
+import org.videolan.television.ui.compose.VideoDestination
 import org.videolan.vlc.gui.helpers.DefaultPlaybackAction
 import org.videolan.vlc.gui.helpers.DefaultPlaybackActionMediaType
 
 const val KEY_MAIN_TAB = "main_tab"
+private const val KEY_MAIN_ROUTE = "tv_main_route"
+private const val KEY_MAIN_ROUTE_CONFIRMED = "tv_main_route_confirmed"
 const val KEY_AUDIO_TAB = "audio_tab"
 const val KEY_VIDEO_TAB = "video_tab"
 const val KEY_SIDE_PANEL_DISCOVERED = "side_panel_discovered"
@@ -44,6 +50,43 @@ const val KEY_AUDIO_PLAYER_PINNED = "audio_player_pinned"
  * Settings state only used by the TV interface
  */
 object TvSettings {
+    fun initialRoute(settings: SharedPreferences): TvRoute {
+        val saved = settings.getString(KEY_MAIN_ROUTE, null)
+        if (saved != null) {
+            val route = TvRoute.entries.firstOrNull { it.preferenceKey == saved } ?: TvRoute.Home
+            // Earlier builds persisted Video when migrating the old default index 0.
+            if (route == TvRoute.Video && !settings.getBoolean(KEY_MAIN_ROUTE_CONFIRMED, false))
+                return TvRoute.Home
+            return route
+        }
+        return when (settings.getInt(KEY_MAIN_TAB, -1)) {
+            1 -> TvRoute.Audio
+            2 -> TvRoute.Browse
+            3 -> TvRoute.Playlists
+            4 -> TvRoute.More
+            else -> TvRoute.Home
+        }
+    }
+
+    fun saveRoute(settings: SharedPreferences, route: TvRoute) = settings.edit {
+        putString(KEY_MAIN_ROUTE, route.preferenceKey)
+        putBoolean(KEY_MAIN_ROUTE_CONFIRMED, true)
+    }
+
+    fun destination(settings: SharedPreferences?, route: TvRoute): MainDestination = when (route) {
+        TvRoute.Home -> MainDestination.Home
+        TvRoute.Video -> MainDestination.Video(
+            VideoDestination.entries.getOrElse(settings?.getInt(KEY_VIDEO_TAB, 0) ?: 0) { VideoDestination.Videos }
+        )
+        TvRoute.Audio -> MainDestination.Audio(
+            AudioDestination.entries.getOrElse(settings?.getInt(KEY_AUDIO_TAB, 0) ?: 0) { AudioDestination.Artists }
+        )
+        TvRoute.Browse -> MainDestination.Browse
+        TvRoute.Streams -> MainDestination.Streams
+        TvRoute.Playlists -> MainDestination.Playlists
+        TvRoute.More -> MainDestination.More
+    }
+
     /**
      * Whether the mini player stays expanded. Read from the preferences on first use
      */

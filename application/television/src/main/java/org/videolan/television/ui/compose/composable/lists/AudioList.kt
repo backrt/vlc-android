@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
@@ -76,10 +77,14 @@ import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.resources.PLAYLIST_TYPE_AUDIO
 import org.videolan.resources.PLAYLIST_TYPE_VIDEO
 import org.videolan.television.R
+import org.videolan.television.showcase.LocalTvShowcaseCatalog
 import org.videolan.television.ui.MediaInfoActivity
 import org.videolan.television.ui.TvUtil
 import org.videolan.television.ui.compose.AudioDestination
 import org.videolan.television.ui.compose.composable.components.AudioItemPlaceholder
+import org.videolan.television.ui.compose.composable.components.CinemaCatalogLoading
+import org.videolan.television.ui.compose.composable.components.CinemaCatalogSkeleton
+import org.videolan.television.ui.compose.composable.components.LocalCinemaBrowseAction
 import org.videolan.television.ui.compose.composable.components.CtxClickListenerEffect
 import org.videolan.television.ui.compose.composable.components.InvalidationComposable
 import org.videolan.television.ui.compose.composable.components.MediaGridPlaceholder
@@ -97,7 +102,6 @@ import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.television.util.showParent
 import org.videolan.television.viewmodel.MainActivityViewModel
 import org.videolan.television.viewmodel.SnackbarContent
-import org.videolan.tools.KEY_AUDIO_CURRENT_TAB
 import org.videolan.tools.Settings
 import org.videolan.tools.putSingle
 import org.videolan.vlc.BuildConfig
@@ -135,9 +139,7 @@ import org.videolan.vlc.viewmodels.mobile.PlaylistsViewModel
 
 @Composable
 fun AudioListScreen(subDestination: AudioDestination, onFocusExit: () -> Unit, onFocusEnter: () -> Unit) {
-    val context = LocalContext.current
     val index = subDestination.ordinal
-    Settings.getInstance(context).putSingle(KEY_AUDIO_CURRENT_TAB, index)
     when (subDestination) {
         AudioDestination.Artists -> MediaList(MediaListEntry.ARTISTS, index, onFocusExit = onFocusExit, onFocusEnter = onFocusEnter)
         AudioDestination.Albums -> MediaList(MediaListEntry.ALBUMS, index, onFocusExit = onFocusExit, onFocusEnter = onFocusEnter)
@@ -160,15 +162,15 @@ fun MediaList(entry: MediaListEntry, index: Int, onFocusExit: () -> Unit = {}, o
 
         when (entry) {
             in arrayOf(MediaListEntry.ALL_PLAYLISTS, MediaListEntry.VIDEO_PLAYLISTS, MediaListEntry.AUDIO_PLAYLISTS) -> {
-                val extras = MutableCreationExtras().apply {
-                    set(APPLICATION_KEY, context.applicationContext as Application)
-                    set(
-                        PlaylistsViewModel.PLAYLIST_TYPE, when (entry) {
+                val extras = remember(context, entry) {
+                    MutableCreationExtras().apply {
+                        set(APPLICATION_KEY, context.applicationContext as Application)
+                        set(PlaylistsViewModel.PLAYLIST_TYPE, when (entry) {
                             MediaListEntry.VIDEO_PLAYLISTS -> Playlist.Type.Video
                             MediaListEntry.AUDIO_PLAYLISTS -> Playlist.Type.Audio
                             else -> Playlist.Type.All
-                        }
-                    )
+                        })
+                    }
                 }
                 val playlistsViewModel: PlaylistsViewModel = viewModel(
                     key = "PlaylistsViewModel_${entry.name}",
@@ -178,8 +180,8 @@ fun MediaList(entry: MediaListEntry, index: Int, onFocusExit: () -> Unit = {}, o
                 provider = playlistsViewModel.provider
             }
             else -> {
-                val extras = MutableCreationExtras().apply {
-                    set(APPLICATION_KEY, context.applicationContext as Application)
+                val extras = remember(context) {
+                    MutableCreationExtras().apply { set(APPLICATION_KEY, context.applicationContext as Application) }
                 }
                 val audioBrowserViewModel: AudioBrowserViewModel = viewModel(
                     factory = AudioBrowserViewModel.Factory,
@@ -190,11 +192,12 @@ fun MediaList(entry: MediaListEntry, index: Int, onFocusExit: () -> Unit = {}, o
             }
         }
 
-        //invalidate if needed
-        if (invalidateEntry == entry) {
-            provider.pagingSource.invalidate()
-            mainActivityViewModel?.invalidationDone()
-            invalidate()
+        LaunchedEffect(invalidateEntry, entry, provider) {
+            if (invalidateEntry == entry) {
+                provider.pagingSource.invalidate()
+                mainActivityViewModel?.invalidationDone()
+                invalidate()
+            }
         }
 
         val audios = provider.pager.collectAsLazyPagingItems()
@@ -318,13 +321,33 @@ fun MediaList(entry: MediaListEntry, index: Int, onFocusExit: () -> Unit = {}, o
             if (BuildConfig.DEBUG) Log.d("CtxClickListener", "Ctx clicked: ${ctxMenuItem.id} for $item in list $entry")
         }
 
+        val browseSources = LocalCinemaBrowseAction.current
+        val cinema = browseSources != null
+        val showcase = LocalTvShowcaseCatalog.current
+        if (cinema && showcase.enabled && audios.itemCount == 0 &&
+            audios.loadState.refresh !is LoadState.Loading && !provider.onlyFavorites
+        ) {
+            val mock = when (entry) {
+                MediaListEntry.ARTISTS -> showcase.artists
+                MediaListEntry.ALBUMS -> showcase.music
+                else -> emptyList()
+            }
+            if (mock.isNotEmpty()) {
+                ShowcaseMediaGrid(mock, music = true)
+                return@InvalidationComposable
+            }
+        }
+        val catalogInset = if (cinema) 8.dp else VlcTVTheme.dimens.overscanHorizontal
+        val catalogColumns = if (cinema) GridCells.Adaptive(158.dp) else GridCells.Fixed(4)
         // Refreshing a non empty list keeps it displayed
-        val emptyState = if ((audios.loadState.refresh == LoadState.Loading && audios.itemCount == 0) || (audios.itemCount == 0 && isWorking && !provider.onlyFavorites))
-            EmptyLoadingState.LOADING
-        else if (audios.itemCount == 0 && !Permissions.canReadStorage(context))
+        val emptyState = if (audios.itemCount == 0 && !Permissions.canReadStorage(context))
             EmptyLoadingState.MISSING_PERMISSION
         else if (audios.itemCount == 0 && !Permissions.canReadAudios(context))
             EmptyLoadingState.MISSING_AUDIO_PERMISSION
+        else if (audios.itemCount == 0 && (
+                audios.loadState.refresh == LoadState.Loading || !cinema && isWorking && !provider.onlyFavorites
+            ))
+            EmptyLoadingState.LOADING
         else if (audios.itemCount == 0 && provider.onlyFavorites)
             EmptyLoadingState.EMPTY_FAVORITES
         else if (audios.itemCount == 0)
@@ -333,7 +356,9 @@ fun MediaList(entry: MediaListEntry, index: Int, onFocusExit: () -> Unit = {}, o
             EmptyLoadingState.NONE
 
         VlcEmptyViewLoader(emptyState, loadingContent = {
-            if (inCard) {
+            if (browseSources != null) {
+                CinemaCatalogLoading(wide = false, onBrowse = browseSources)
+            } else if (inCard) {
                 MediaGridPlaceholder(
                     columns = GridCells.Fixed(4),
                     verticalArrangement = Arrangement.spacedBy(40.dp),
@@ -367,16 +392,17 @@ fun MediaList(entry: MediaListEntry, index: Int, onFocusExit: () -> Unit = {}, o
                         PaginatedGrid(
                             items = audios,
                             listState = gridState,
-                            columns = GridCells.Fixed(4),
-                            verticalArrangement = Arrangement.spacedBy(40.dp),
+                            columns = catalogColumns,
+                            verticalArrangement = Arrangement.spacedBy(if (cinema) 22.dp else 40.dp),
                             horizontalArrangement = Arrangement.spacedBy(VlcTVTheme.dimens.itemFocusGlowRadius),
-                            contentPadding = PaddingValues(top = 36.dp, bottom = 96.dp, start = VlcTVTheme.dimens.overscanHorizontal, end = VlcTVTheme.dimens.overscanHorizontal),
+                            contentPadding = PaddingValues(top = if (cinema) 14.dp else 36.dp, bottom = 96.dp, start = catalogInset, end = catalogInset),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer(clip = false)
                                 .focusRequester(gridFocusRequester),
                             appendPlaceholder = {
-                                AudioItemPlaceholder(inCard = true, isRound = entry == MediaListEntry.ARTISTS || entry == MediaListEntry.GENRES)
+                                if (cinema) CinemaCatalogSkeleton(wide = entry == MediaListEntry.VIDEO_PLAYLISTS)
+                                else AudioItemPlaceholder(inCard = true, isRound = entry == MediaListEntry.ARTISTS || entry == MediaListEntry.GENRES)
                             }
                         ) { audio, index, modifier ->
                             AudioItemCard(audio, index, entry, modifier, onClick = { onClick(audio, index) })
@@ -386,7 +412,7 @@ fun MediaList(entry: MediaListEntry, index: Int, onFocusExit: () -> Unit = {}, o
                             items = audios,
                             listState = listState,
                             verticalArrangement = Arrangement.spacedBy(0.dp),
-                            contentPadding = PaddingValues(top = 24.dp, bottom = 96.dp, start = VlcTVTheme.dimens.overscanHorizontal, end = VlcTVTheme.dimens.overscanHorizontal),
+                            contentPadding = PaddingValues(top = 24.dp, bottom = 96.dp, start = catalogInset, end = catalogInset),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer(clip = false)

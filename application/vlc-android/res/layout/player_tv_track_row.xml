@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CheckedTextView xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/VlcTvPlayerAction"
+    android:background="@drawable/tv_player_glass_row"
+    android:drawableStart="@drawable/tv_player_track_check"
+    android:drawablePadding="6dp"
+    android:ellipsize="end"
+    android:gravity="center_vertical"
+    android:maxLines="2" />

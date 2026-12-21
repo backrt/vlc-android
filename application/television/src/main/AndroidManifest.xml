@@ -3,53 +3,54 @@
         xmlns:tools="http://schemas.android.com/tools">
 
     <application>
+        <provider android:name="me.jessyan.autosize.InitProvider" tools:node="remove" />
         <activity
                 android:name=".ui.MainActivity"
                 android:exported="false"
                 android:label="@string/app_name"
                 android:launchMode="singleTask"
                 android:screenOrientation="landscape"
-                android:theme="@style/Theme.VLC"
+                android:theme="@style/Theme.VLC.TV.Copper"
                 tools:ignore="LockedOrientationActivity" />
         <activity
                 android:name=".ui.MediaInfoActivity"
                 android:exported="false"
                 android:label="@string/app_name"
                 android:screenOrientation="landscape"
-                android:theme="@style/Theme.VLC"
+                android:theme="@style/Theme.VLC.TV.Copper"
                 tools:ignore="LockedOrientationActivity" />
         <activity
                 android:name=".ui.VideoGroupFolderActivity"
                 android:exported="false"
                 android:label="@string/app_name"
-                android:theme="@style/Theme.VLC" />
+                android:theme="@style/Theme.VLC.TV.Copper" />
         <activity
                 android:name=".ui.BrowserActivity"
                 android:exported="false"
                 android:label="@string/app_name"
-                android:theme="@style/Theme.VLC" />
+                android:theme="@style/Theme.VLC.TV.Copper" />
         <activity
                 android:name=".ui.AudioCategoryActivity"
                 android:label="@string/app_name"
-                android:theme="@style/Theme.VLC"
+                android:theme="@style/Theme.VLC.TV.Copper"
                 tools:ignore="LockedOrientationActivity" />
         <activity
                 android:name=".ui.OnboardingActivity"
                 android:label="@string/app_name"
                 android:screenOrientation="landscape"
-                android:theme="@style/Theme.VLC.TV.Onboarding"
+                android:theme="@style/Theme.VLC.TV.Copper.Onboarding"
                 tools:ignore="LockedOrientationActivity" />
         <activity
                 android:name=".ui.StreamActivity"
                 android:exported="true"
                 android:screenOrientation="landscape"
-                android:theme="@style/Theme.VLC.Black"
+                android:theme="@style/Theme.VLC.TV.Copper.Black"
                 tools:ignore="LockedOrientationActivity" />
         <activity
                 android:name=".ui.SearchActivity"
                 android:exported="true"
                 android:screenOrientation="landscape"
-                android:theme="@style/Theme.VLC.Black"
+                android:theme="@style/Theme.VLC.TV.Copper.Black"
                 tools:ignore="LockedOrientationActivity" />
         <activity
                 android:name=".ui.AudioPlayerActivity"
@@ -57,32 +58,32 @@
                 android:exported="true"
                 android:launchMode="singleTask"
                 android:screenOrientation="landscape"
-                android:theme="@style/Theme.VLC"
+                android:theme="@style/Theme.VLC.TV.Copper"
                 tools:ignore="LockedOrientationActivity" />
         <activity
                 android:name=".ui.preferences.PreferencesActivity"
                 android:screenOrientation="landscape"
-                android:theme="@style/Theme.VLC"
+                android:theme="@style/Theme.VLC.TV.Copper"
                 tools:ignore="LockedOrientationActivity" />
         <activity
                 android:name=".ui.EqualizerActivity"
                 android:screenOrientation="landscape"
-                android:theme="@style/Theme.VLC"
+                android:theme="@style/Theme.VLC.TV.Copper"
                 tools:ignore="LockedOrientationActivity" />
         <activity
                 android:name=".ui.PinCodeTvActivity"
                 android:screenOrientation="landscape"
-                android:theme="@style/Theme.VLC"
+                android:theme="@style/Theme.VLC.TV.Copper"
                 tools:ignore="LockedOrientationActivity" />
         <activity
                 android:name=".ui.AboutActivity"
                 android:screenOrientation="landscape"
-                android:theme="@style/Theme.VLC.Black"
+                android:theme="@style/Theme.VLC.TV.Copper.Black"
                 tools:ignore="LockedOrientationActivity" />
         <activity
                 android:name=".ui.ColorPickerActivity"
                 android:screenOrientation="landscape"
-                android:theme="@style/Theme.VLC.Material.TV"
+                android:theme="@style/Theme.VLC.TV.Copper.Material"
                 tools:ignore="LockedOrientationActivity" /> <!-- Provides search suggestions for keywords against video meta data. -->
         <provider
                 android:name=".util.TVSearchProvider"

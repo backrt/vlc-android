@@ -228,6 +228,7 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
             ID_PASSTHROUGH -> togglePassthrough()
             ID_ABREPEAT -> {
                 hide()
+                (activity as? VideoPlayerActivity)?.overlayDelegate?.prepareLegacyTvHud()
                 service.playlistManager.toggleABRepeat()
             }
             ID_LOCK_PLAYER -> {
@@ -236,6 +237,7 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
             }
             ID_VIDEO_STATS -> {
                 hide()
+                (activity as? VideoPlayerActivity)?.overlayDelegate?.prepareLegacyTvHud()
                 service.playlistManager.toggleStats()
             }
             ID_SHOW_VIDEO_TIPS -> {

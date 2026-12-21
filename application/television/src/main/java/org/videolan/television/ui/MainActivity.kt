@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import org.videolan.resources.ACTIVITY_RESULT_PREFERENCES
 import org.videolan.television.ui.compose.composable.screens.MainScreen
 import org.videolan.television.ui.compose.theme.VlcTVTheme
+import org.videolan.television.ui.preferences.PreferencesActivity
 import org.videolan.television.util.TvSettings
 import org.videolan.tools.KEY_SHOW_UPDATE
 import org.videolan.tools.RESULT_RESCAN
@@ -55,6 +56,7 @@ import org.videolan.vlc.util.Util
 
 @AndroidEntryPoint
 class MainActivity : DefaultTvActivity() {
+    override val limitDpadRepeats = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,10 +67,13 @@ class MainActivity : DefaultTvActivity() {
             isAppearanceLightStatusBars = false
         }
         setContent {
-            VlcTVTheme {
+            VlcTVTheme(cinema = true) {
                 // A surface container using the 'background' color from the theme
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    MainScreen()
+                    MainScreen(
+                        onSearch = { startActivity(Intent(this, SearchActivity::class.java)) },
+                        onSettings = ::openPreferences,
+                    )
                 }
             }
         }
@@ -83,6 +88,11 @@ class MainActivity : DefaultTvActivity() {
                 updateDialog.show(supportFragmentManager, "fragment_update")
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openPreferences() {
+        startActivityForResult(Intent(this, PreferencesActivity::class.java), ACTIVITY_RESULT_PREFERENCES)
     }
 
     @Deprecated("Deprecated in Java")

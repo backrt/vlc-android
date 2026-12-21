@@ -28,11 +28,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -43,12 +41,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -60,6 +58,8 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
 import org.videolan.medialibrary.media.MediaLibraryItem
+import org.videolan.medialibrary.interfaces.media.MediaWrapper
+import org.videolan.television.ui.compose.utils.homeMediaKey
 import org.videolan.television.ui.compose.utils.TvGridBringIntoViewSpec
 
 /**
@@ -76,14 +76,46 @@ fun rememberRegisteredFocusRequester(registry: MutableMap<String, FocusRequester
     return requester
 }
 
-/**
- * Stable key of an item. Ids are only unique per type (e.g. a video group and a video can share an id).
- */
-private fun getItemKey(item: MediaLibraryItem): String {
-    return if (item.id != 0L) {
-        "${item.itemType}_${item.id}"
-    } else {
-        "0_${item.itemType}_${System.identityHashCode(item)}"
+/** Catalog providers return unique library entities. Type namespaces IDs shared by different entities. */
+private fun catalogKey(item: MediaLibraryItem): String =
+    if (item.id != 0L || item is MediaWrapper) item.homeMediaKey()
+    else "${item.itemType}:unindexed:${System.identityHashCode(item)}"
+
+private class CatalogFocus(
+    val modifier: Modifier,
+    val requesters: MutableMap<String, FocusRequester>,
+    val onFocused: (String) -> Unit,
+)
+
+@Composable
+private fun rememberCatalogFocus(items: LazyPagingItems<out MediaLibraryItem>): CatalogFocus {
+    val requesters = remember { mutableMapOf<String, FocusRequester>() }
+    val lastKey = rememberSaveable { mutableStateOf("") }
+    val hasFocus = remember { mutableStateOf(false) }
+    LaunchedEffect(items) {
+        var restoreKey: String? = null
+        snapshotFlow { items.loadState.refresh is LoadState.Loading }.collect { loading ->
+            if (loading) {
+                restoreKey = lastKey.value.takeIf { hasFocus.value && it.isNotEmpty() }
+            } else {
+                val key = restoreKey
+                restoreKey = null
+                if (key != null) {
+                    withFrameNanos { }
+                    if (hasFocus.value && lastKey.value == key) requesters[key]?.requestFocus()
+                }
+            }
+        }
+    }
+    return remember {
+        CatalogFocus(
+            modifier = Modifier
+                .onFocusChanged { hasFocus.value = it.hasFocus }
+                .focusProperties { onEnter = { requesters[lastKey.value]?.requestFocus() } }
+                .focusGroup(),
+            requesters = requesters,
+            onFocused = { lastKey.value = it },
+        )
     }
 }
 
@@ -122,29 +154,12 @@ fun PaginatedGrid(
     },
     content: @Composable (item: MediaLibraryItem, index: Int,  modifier: Modifier) -> Unit
 ) {
-    val focusRequesters = remember { mutableStateMapOf<String, FocusRequester>() }
-    var lastFocusedItemKey by rememberSaveable { mutableStateOf("") }
-    var focusRestored by rememberSaveable { mutableStateOf(false) }
-
-    LaunchedEffect(items.loadState.refresh) {
-        if (items.loadState.refresh is LoadState.Loading) {
-            focusRestored = false
-        }
-    }
-    val isRefreshing = items.loadState.refresh is LoadState.Loading
+    val focus = rememberCatalogFocus(items)
 
     CompositionLocalProvider(LocalBringIntoViewSpec provides TvGridBringIntoViewSpec) {
         LazyVerticalGrid(
             columns = columns,
-            modifier = modifier
-                .focusGroup()
-                .focusProperties {
-                    onEnter = {
-                        if (lastFocusedItemKey.isNotEmpty()) {
-                            focusRequesters[lastFocusedItemKey]?.requestFocus()
-                        }
-                    }
-                },
+            modifier = modifier.then(focus.modifier),
             verticalArrangement = verticalArrangement,
             horizontalArrangement = horizontalArrangement,
             contentPadding = contentPadding,
@@ -152,34 +167,24 @@ fun PaginatedGrid(
         ) {
             items(
                 count = items.itemCount,
-                key = items.itemKey { getItemKey(it) },
+                key = items.itemKey(::catalogKey),
                 contentType = items.itemContentType { it.itemType }
             ) { index ->
                 items[index]?.let { video ->
-                    val itemKey = getItemKey(video)
-                    val requester = rememberRegisteredFocusRequester(focusRequesters, itemKey)
-
-                    if (!focusRestored && itemKey == lastFocusedItemKey && !isRefreshing) {
-                        LaunchedEffect(itemKey) {
-                            requester.requestFocus()
-                            focusRestored = true
-                        }
-                    }
+                    val itemKey = catalogKey(video)
+                    val requester = rememberRegisteredFocusRequester(focus.requesters, itemKey)
 
                     content(
                         video, index, Modifier
                             .onFocusChanged {
-                                if (it.isFocused) {
-                                    lastFocusedItemKey = itemKey
-                                    focusRestored = true
-                                }
+                                if (it.isFocused) focus.onFocused(itemKey)
                             }
                             .focusRequester(requester))
                 } ?: appendPlaceholder()
             }
 
             if (items.loadState.append == LoadState.Loading) {
-                item {
+                item(key = "append", contentType = "paging-placeholder") {
                     appendPlaceholder()
                 }
             }
@@ -217,61 +222,34 @@ fun PaginatedList(
     },
     content: @Composable (item: MediaLibraryItem, index: Int, modifier: Modifier) -> Unit
 ) {
-    val focusRequesters = remember { mutableStateMapOf<String, FocusRequester>() }
-    var lastFocusedItemKey by rememberSaveable { mutableStateOf("") }
-    var focusRestored by rememberSaveable { mutableStateOf(false) }
-
-    LaunchedEffect(items.loadState.refresh) {
-        if (items.loadState.refresh is LoadState.Loading) {
-            focusRestored = false
-        }
-    }
-    val isRefreshing = items.loadState.refresh is LoadState.Loading
+    val focus = rememberCatalogFocus(items)
 
     LazyColumn(
-        modifier = modifier
-            .focusGroup()
-            .focusProperties {
-                onEnter = {
-                    if (lastFocusedItemKey.isNotEmpty()) {
-                        focusRequesters[lastFocusedItemKey]?.requestFocus()
-                    }
-                }
-            },
+        modifier = modifier.then(focus.modifier),
         verticalArrangement = verticalArrangement,
         contentPadding = contentPadding,
         state = listState
     ) {
         items(
             count = items.itemCount,
-            key = items.itemKey { getItemKey(it) },
+            key = items.itemKey(::catalogKey),
             contentType = items.itemContentType { it.itemType }
         ) { index ->
             items[index]?.let { video ->
-                val itemKey = getItemKey(video)
-                val requester = rememberRegisteredFocusRequester(focusRequesters, itemKey)
-
-                if (!focusRestored && itemKey == lastFocusedItemKey && !isRefreshing) {
-                    LaunchedEffect(itemKey) {
-                        requester.requestFocus()
-                        focusRestored = true
-                    }
-                }
+                val itemKey = catalogKey(video)
+                val requester = rememberRegisteredFocusRequester(focus.requesters, itemKey)
 
                 content(
                     video, index, Modifier
                         .onFocusChanged {
-                            if (it.isFocused) {
-                                lastFocusedItemKey = itemKey
-                                focusRestored = true
-                            }
+                            if (it.isFocused) focus.onFocused(itemKey)
                         }
                         .focusRequester(requester))
             } ?: appendPlaceholder()
         }
 
         if (items.loadState.append == LoadState.Loading) {
-            item {
+            item(key = "append", contentType = "paging-placeholder") {
                 appendPlaceholder()
             }
         }

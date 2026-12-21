@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_hud_audio">Audio</string>
+    <string name="tv_hud_subtitles">Subs</string>
+    <string name="tv_hud_aspect">Aspect</string>
+    <string name="tv_hud_aspect_description">Aspect ratio</string>
+    <string name="tv_hud_queue">Queue</string>
+    <string name="tv_hud_seek">Seek position</string>
+    <string name="tv_hud_rewind">Back 10 seconds</string>
+    <string name="tv_hud_forward">Forward 10 seconds</string>
+    <string name="tv_hud_rewind_label">−10s</string>
+    <string name="tv_hud_forward_label">+10s</string>
+    <string name="tv_hud_end_time">Ends at %1$s</string>
+    <string name="tv_hud_bitrate">%1$.1f Mbps</string>
+    <string name="tv_hud_no_tracks">No audio tracks</string>
+    <string name="tv_hud_disable_subtitles">Turn off subtitles</string>
+    <string name="tv_hud_sync">Subtitle sync · %1$.1fs</string>
+    <string name="tv_hud_sync_decrease">Decrease subtitle delay by 0.1 seconds</string>
+    <string name="tv_hud_sync_increase">Increase subtitle delay by 0.1 seconds</string>
+    <string name="tv_hud_sync_reset">Reset</string>
+    <string name="tv_hud_subtitle_style">Subtitle style</string>
+    <string name="tv_hud_subtitle_style_message">Opening subtitle settings may interrupt playback. Style changes take effect after the player restarts.</string>
+    <string name="tv_hud_open_settings">Open settings</string>
+    <string name="tv_hud_settings_unavailable">Subtitle settings are unavailable.</string>
+</resources>

@@ -31,12 +31,39 @@ import org.videolan.television.R
 
 @Serializable
 sealed class MainDestination(@StringRes val titleRes: Int) : NavKey {
+    @Serializable data object Home : MainDestination(R.string.tv_cinema_home)
     @Serializable data class Video(val subDestination: VideoDestination = VideoDestination.Videos) : MainDestination(R.string.video)
     @Serializable data class Audio(val subDestination: AudioDestination = AudioDestination.Artists) : MainDestination(R.string.audio)
     @Serializable data object Browse : MainDestination(R.string.browse)
     @Serializable data object Playlists : MainDestination(R.string.playlists)
     @Serializable data object More : MainDestination(R.string.more)
+    @Serializable data object Streams : MainDestination(R.string.streams)
 }
+
+enum class TvRoute(val preferenceKey: String, @StringRes val titleRes: Int) {
+    Home("home", R.string.tv_cinema_home),
+    Video("video", R.string.tv_cinema_video),
+    Audio("audio", R.string.tv_cinema_music),
+    Browse("browse", R.string.tv_cinema_sources),
+    Streams("streams", R.string.streams),
+    Playlists("playlists", R.string.playlists),
+    More("more", R.string.more);
+
+    companion object {
+        val topLevel = listOf(Home, Video, Audio, Browse, Streams)
+    }
+}
+
+val MainDestination.route: TvRoute
+    get() = when (this) {
+        MainDestination.Home -> TvRoute.Home
+        is MainDestination.Video -> TvRoute.Video
+        is MainDestination.Audio -> TvRoute.Audio
+        MainDestination.Browse -> TvRoute.Browse
+        MainDestination.Streams -> TvRoute.Streams
+        MainDestination.Playlists -> TvRoute.Playlists
+        MainDestination.More -> TvRoute.More
+    }
 
 @Serializable
 enum class VideoDestination(@StringRes val titleRes: Int) {

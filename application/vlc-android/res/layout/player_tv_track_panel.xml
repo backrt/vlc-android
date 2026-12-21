@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<org.videolan.vlc.gui.view.TvFocusFrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/tv_player_glass_panel"
+    android:clipToOutline="true"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="13dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_hud_audio_tab"
+                style="@style/VlcTvPlayerTab"
+                android:nextFocusRight="@+id/tv_hud_subtitle_tab"
+                android:text="@string/tv_hud_audio" />
+
+            <TextView
+                android:id="@id/tv_hud_subtitle_tab"
+                style="@style/VlcTvPlayerTab"
+                android:nextFocusLeft="@id/tv_hud_audio_tab"
+                android:text="@string/tv_hud_subtitles" />
+        </LinearLayout>
+
+        <View style="@style/VlcTvPlayerDivider" />
+
+        <TextView
+            android:id="@+id/tv_hud_tracks_empty"
+            style="@style/VlcTvPlayerSecondary"
+            android:layout_width="match_parent"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:padding="8dp"
+            android:text="@string/tv_hud_no_tracks"
+            android:visibility="gone" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/tv_hud_tracks"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:descendantFocusability="afterDescendants"
+            android:paddingVertical="8dp"
+            android:scrollbars="vertical" />
+
+        <LinearLayout
+            android:id="@+id/tv_hud_subtitle_actions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <View style="@style/VlcTvPlayerDivider" />
+
+            <TextView
+                android:id="@+id/tv_hud_sync"
+                style="@style/VlcTvPlayerAction"
+                android:layout_marginTop="8dp"
+                android:nextFocusDown="@+id/tv_hud_subtitle_style" />
+
+            <LinearLayout
+                android:id="@+id/tv_hud_sync_controls"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tv_hud_sync_minus"
+                    style="@style/VlcTvPlayerCapsule"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:contentDescription="@string/tv_hud_sync_decrease"
+                    android:nextFocusUp="@id/tv_hud_sync"
+                    android:nextFocusDown="@id/tv_hud_subtitle_style"
+                    android:text="−" />
+
+                <TextView
+                    android:id="@+id/tv_hud_sync_reset"
+                    style="@style/VlcTvPlayerCapsule"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:nextFocusUp="@id/tv_hud_sync"
+                    android:nextFocusDown="@id/tv_hud_subtitle_style"
+                    android:text="@string/tv_hud_sync_reset" />
+
+                <TextView
+                    android:id="@+id/tv_hud_sync_plus"
+                    style="@style/VlcTvPlayerCapsule"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:contentDescription="@string/tv_hud_sync_increase"
+                    android:nextFocusUp="@id/tv_hud_sync"
+                    android:nextFocusDown="@id/tv_hud_subtitle_style"
+                    android:text="+" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@id/tv_hud_subtitle_style"
+                style="@style/VlcTvPlayerAction"
+                android:nextFocusUp="@id/tv_hud_sync"
+                android:text="@string/tv_hud_subtitle_style" />
+        </LinearLayout>
+    </LinearLayout>
+</org.videolan.vlc.gui.view.TvFocusFrameLayout>

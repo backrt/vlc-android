@@ -25,6 +25,7 @@
 package org.videolan.television.ui.compose.composable.components
 
 import androidx.activity.compose.LocalActivity
+import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -89,11 +90,14 @@ fun Modifier.openDetailsOnKey(item: MediaLibraryItem): Modifier = composed {
     val context = LocalContext.current
     onKeyEvent { event ->
         if (event.key != Key.ButtonY && event.key != Key.MediaPlayPause) return@onKeyEvent false
-        if (item.id <= 0L || item.itemType !in detailsItemTypes) return@onKeyEvent false
-        // Consume the key down too so that the play/pause isn't handled by the activity
-        if (event.type == KeyEventType.KeyUp) MediaInfoActivity.start(context, item.id, item.itemType)
-        true
+        openCinemaDetails(context, item, event.type == KeyEventType.KeyUp)
     }
+}
+
+internal fun openCinemaDetails(context: Context, item: MediaLibraryItem, released: Boolean): Boolean {
+    if (item.id <= 0L || item.itemType !in detailsItemTypes) return false
+    if (released) MediaInfoActivity.start(context, item.id, item.itemType)
+    return true
 }
 
 /**

@@ -53,7 +53,7 @@ class StreamActivity : DefaultTvActivity() {
             isAppearanceLightStatusBars = false
         }
         setContent {
-            VlcTVTheme {
+            VlcTVTheme(cinema = true) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     StreamScreen()
                 }

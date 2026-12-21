@@ -24,6 +24,9 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.theme.CinemaControlFocusStroke
+import org.videolan.television.ui.compose.theme.CinemaFocusRim
+import androidx.compose.foundation.BorderStroke
 import android.content.Intent
 import android.util.Log
 import android.widget.Toast
@@ -57,8 +60,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -100,6 +101,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.videolan.television.ui.compose.composable.components.CinemaSwitchIndicator
 import org.videolan.television.ui.compose.composable.components.rememberRegisteredFocusRequester
 import org.videolan.television.ui.compose.theme.VlcTVSettingsTheme
 import org.videolan.television.ui.preferences.InputDialog
@@ -435,6 +437,7 @@ private fun EqualizerMenuDialog(actions: List<EqualizerMenuAction>, onDismiss: (
                         },
                         shape = RoundedCornerShape(40.dp),
                         color = if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        border = if (isFocused) BorderStroke(CinemaControlFocusStroke, CinemaFocusRim) else null,
                         interactionSource = interactionSource,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -483,6 +486,7 @@ private fun EqualizerPresetItem(
         onClick = onClick,
         shape = RoundedCornerShape(40.dp),
         color = backgroundColor,
+        border = if (isFocused) BorderStroke(CinemaControlFocusStroke, CinemaFocusRim) else null,
         interactionSource = interactionSource,
         modifier = modifier.graphicsLayer {
             scaleX = scale
@@ -559,6 +563,7 @@ private fun EqualizerIconButton(
         onClick = onClick,
         shape = CircleShape,
         color = if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
+        border = if (isFocused) BorderStroke(CinemaControlFocusStroke, CinemaFocusRim) else null,
         interactionSource = interactionSource,
         modifier = modifier.size(48.dp)
     ) {
@@ -586,6 +591,7 @@ private fun EqualizerSwitchButton(
         onClick = { onCheckedChange(!checked) },
         shape = RoundedCornerShape(24.dp),
         color = if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
+        border = if (isFocused) BorderStroke(CinemaControlFocusStroke, CinemaFocusRim) else null,
         interactionSource = interactionSource,
         modifier = modifier.height(48.dp)
     ) {
@@ -600,12 +606,7 @@ private fun EqualizerSwitchButton(
                 color = if (isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )
             Spacer(modifier = Modifier.width(12.dp))
-            // The checked track would blend into the focused background
-            Switch(
-                checked = checked,
-                onCheckedChange = null,
-                colors = if (isFocused) SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.inverseOnSurface) else SwitchDefaults.colors()
-            )
+            CinemaSwitchIndicator(checked)
         }
     }
 }

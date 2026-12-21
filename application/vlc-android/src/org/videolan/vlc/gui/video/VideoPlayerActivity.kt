@@ -42,6 +42,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.Message
 import android.os.Parcelable
 import android.os.PowerManager
@@ -194,6 +195,7 @@ import org.videolan.vlc.gui.dialogs.CONFIRM_BOOKMARK_RENAME_DIALOG_RESULT
 import org.videolan.vlc.gui.dialogs.CtxActionReceiver
 import org.videolan.vlc.gui.dialogs.EqualizerFragmentDialog
 import org.videolan.vlc.gui.dialogs.PlaybackSpeedDialog
+import org.videolan.vlc.gui.dialogs.VideoTracksDialog.TrackType
 import org.videolan.vlc.gui.dialogs.RENAME_DIALOG_MEDIA
 import org.videolan.vlc.gui.dialogs.RENAME_DIALOG_NEW_NAME
 import org.videolan.vlc.gui.dialogs.RenderersDialog
@@ -327,6 +329,17 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     private val playerKeyListenerDelegate: PlayerKeyListenerDelegate by lazy(LazyThreadSafetyMode.NONE) { PlayerKeyListenerDelegate(this@VideoPlayerActivity) }
     val tipsDelegate: VideoTipsDelegate by lazy(LazyThreadSafetyMode.NONE) { VideoTipsDelegate(this@VideoPlayerActivity) }
     var isTv: Boolean = false
+    internal val isLocalTvHudPlayback: Boolean
+        get() = isTv && displayManager.isPrimary && !displayManager.isOnRenderer &&
+            !isInPictureInPictureMode && !isBenchmark && !isNavMenu && menuIdx < 0 && fov == 0f &&
+            service?.let { !it.hasRenderer() && !it.isPlayingPopup } == true
+
+    internal val isLegacyPlayerControlOpen: Boolean
+        get() = isOptionsListShowing || isPlaylistVisible || resizeDelegate.isShowing() ||
+            orientationDelegate.isShowing() || isPlaybackSettingActive
+
+    private val handledTvKeyDowns = mutableSetOf<Int>()
+    private var lastTvRemoteSeek = 0L
 
     private val dialogsDelegate = DialogDelegate()
     private var baseContextWrappingDelegate: AppCompatDelegate? = null
@@ -375,7 +388,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         override fun handleMessage(msg: Message) {
             service?.run {
                 when (msg.what) {
-                    FADE_OUT -> overlayDelegate.hideOverlay(false)
+                    FADE_OUT -> overlayDelegate.onHudFadeOut()
                     FADE_OUT_INFO -> overlayDelegate.fadeOutInfo(overlayDelegate.overlayInfo)
                     FADE_OUT_BRIGHTNESS_INFO -> overlayDelegate.fadeOutInfo(overlayDelegate.getOverlayBrightness())
                     FADE_OUT_VOLUME_INFO -> overlayDelegate.fadeOutInfo(overlayDelegate.getOverlayVolume())
@@ -604,6 +617,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
         // Extra initialization when no secondary display is detected
         isTv = Settings.showTvUi
+        if (isTv) PlaybackService.renderer.observe(this) { overlayDelegate.invalidateTvHudIfUnavailable() }
         if (displayManager.isPrimary) {
             // Orientation
             // Tips
@@ -658,10 +672,17 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (isTv && overlayDelegate.closeTvTracks()) return
+                if (overlayDelegate.isTvHudVisible) {
+                    overlayDelegate.hideOverlay(true)
+                    return
+                }
                 if (optionsDelegate?.isShowing() == true) {
                     optionsDelegate?.hide()
+                    if (overlayDelegate.canUseTvHud()) overlayDelegate.showOverlay()
                 } else if (resizeDelegate.isShowing()) {
                     resizeDelegate.hideResizeOverlay()
+                    if (overlayDelegate.canUseTvHud()) overlayDelegate.showOverlay()
                 } else if (orientationDelegate.isShowing()) {
                     orientationDelegate.hideOrientationOverlay()
                 } else if (lockBackButton) {
@@ -670,6 +691,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                     Toast.makeText(applicationContext, getString(R.string.back_quit_lock), Toast.LENGTH_SHORT).show()
                 } else if (isPlaylistVisible) {
                     overlayDelegate.togglePlaylist()
+                    if (overlayDelegate.canUseTvHud()) overlayDelegate.showOverlay()
                 } else if (isPlaybackSettingActive) {
                     delayDelegate.endPlaybackSetting()
                 } else if (isShowing && service?.playlistManager?.videoStatsOn?.value == true) {
@@ -795,11 +817,11 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
     @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     override fun onPause() {
+        if (isTv) handledTvKeyDowns.clear()
         val finishing = isFinishing
         if (finishing)
             overridePendingTransition(0, 0)
-        else
-            overlayDelegate.hideOverlay(true)
+        if (!finishing || overlayDelegate.isTvHudVisible) overlayDelegate.hideOverlay(true)
         super.onPause()
         overlayDelegate.setListeners(false)
 
@@ -1232,10 +1254,55 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         return if (result) true else super.dispatchGenericMotionEvent(event)
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!isTv) return super.dispatchKeyEvent(event)
+        val code = event.keyCode
+        if (event.action == KeyEvent.ACTION_UP && handledTvKeyDowns.remove(code)) return true
+        if (event.action != KeyEvent.ACTION_DOWN || !event.hasNoModifiers() ||
+            !overlayDelegate.canUseTvHud()) return super.dispatchKeyEvent(event)
+
+        val wasHandled = code in handledTvKeyDowns
+        val visible = overlayDelegate.isTvHudVisible
+        val isNavigation = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT ||
+            code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
+            code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+        val shortcut = when (code) {
+            KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> TrackType.AUDIO
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_CAPTIONS -> TrackType.SPU
+            else -> null
+        }
+        if (!wasHandled && ((isLoading && !visible) || (shortcut == null && (!isNavigation || isShowing)))) {
+            if (visible) overlayDelegate.scheduleTvHudTimeout()
+            return super.dispatchKeyEvent(event)
+        }
+
+        handledTvKeyDowns.add(code)
+        if (shortcut != null) {
+            if (event.repeatCount == 0) overlayDelegate.openTvTracks(shortcut)
+        } else when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val now = SystemClock.uptimeMillis()
+                if (event.repeatCount == 0 || now - lastTvRemoteSeek >= 160L) {
+                    lastTvRemoteSeek = now
+                    seekTvBy(if (code == KeyEvent.KEYCODE_DPAD_LEFT) -10_000L else 10_000L)
+                }
+            }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (event.repeatCount == 0) overlayDelegate.showOverlay()
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (event.repeatCount == 0) doPlayPause()
+            }
+        }
+        return true
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (service == null || keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_BUTTON_B)
             return super.onKeyDown(keyCode, event)
         if (isOptionsListShowing) return false
+        if (overlayDelegate.isTvHudVisible && keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER)
+            return super.onKeyDown(keyCode, event)
         if (isPlaybackSettingActive && keyCode != KeyEvent.KEYCODE_J && keyCode != KeyEvent.KEYCODE_K
                 && keyCode != KeyEvent.KEYCODE_G && keyCode != KeyEvent.KEYCODE_H) return false
         if (isLoading) {
@@ -1562,11 +1629,14 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     }
 
     override fun update() {
+        if (isTv) overlayDelegate.refreshTvHud()
         if (service == null || !overlayDelegate.isPlaylistAdapterInitialized()) return
         playlistModel?.update()
     }
 
     override fun onMediaEvent(event: IMedia.Event) {
+        if (isTv && (event.type == IMedia.Event.ParsedChanged || event.type == IMedia.Event.MetaChanged))
+            overlayDelegate.onTvMetadataChanged()
         when (event.type) {
             IMedia.Event.ParsedChanged -> updateNavStatus()
             IMedia.Event.MetaChanged -> {
@@ -1578,8 +1648,13 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         service?.let { service ->
             when (event.type) {
                 MediaPlayer.Event.Playing -> onPlaying()
-                MediaPlayer.Event.Paused -> overlayDelegate.updateOverlayPausePlay()
+                MediaPlayer.Event.Paused -> {
+                    if (isTv) overlayDelegate.onTvPlaybackReady()
+                    overlayDelegate.updateOverlayPausePlay()
+                }
+                MediaPlayer.Event.MediaChanged -> if (isTv) overlayDelegate.onTvPlaybackOpening()
                 MediaPlayer.Event.Opening -> {
+                    if (isTv) overlayDelegate.onTvPlaybackOpening()
                     forcedTime = -1
                     if (!subtitlesExtraPath.isNullOrEmpty()) {
                         service.addSubtitleTrack(subtitlesExtraPath!!, true)
@@ -1693,6 +1768,10 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                     }
                 }
             }
+            if (isTv && (event.type == MediaPlayer.Event.ESAdded || event.type == MediaPlayer.Event.ESDeleted ||
+                        event.type == MediaPlayer.Event.ESSelected)) {
+                overlayDelegate.onTvTracksChanged(event.esChangedType == IMedia.Track.Type.Video)
+            }
         }
     }
 
@@ -1709,9 +1788,14 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         service?.let { service ->
             val allTracks= ArrayList<IMedia.Track>()
             service.mediaplayer.media?.let { media ->
-                if (currentTracks?.first == media.uri.toString()) return currentTracks!!.second
-                allTracks.addAll(media.getAllTracks())
-                currentTracks = Pair(media.uri.toString(), allTracks)
+                try {
+                    val location = media.uri.toString()
+                    currentTracks?.takeIf { it.first == location }?.let { return it.second }
+                    allTracks.addAll(media.getAllTracks())
+                    currentTracks = Pair(location, allTracks)
+                } finally {
+                    media.release()
+                }
             }
             return allTracks
         }
@@ -1724,11 +1808,18 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         overlayDelegate.hasPlaylist = service?.hasPlaylist() == true
         setPlaybackParameters()
         stopLoading()
+        if (isTv) {
+            service?.currentVideoTrack?.let {
+                fov = if (it.getProjection() == IMedia.VideoTrack.Projection.Rectangular) 0f else DEFAULT_FOV
+            }
+            overlayDelegate.onTvPlaybackReady()
+        }
         overlayDelegate.updateOverlayPausePlay()
         updateNavStatus()
-        if (!mw.hasFlag(MediaWrapper.MEDIA_PAUSED) && Settings.videoHudDelay != -1)
-            handler.sendEmptyMessageDelayed(FADE_OUT, Settings.videoHudDelay.toLong() * 1000)
-        else {
+        if (!mw.hasFlag(MediaWrapper.MEDIA_PAUSED) && Settings.videoHudDelay != -1) {
+            if (overlayDelegate.isTvHudVisible) overlayDelegate.scheduleTvHudTimeout()
+            else handler.sendEmptyMessageDelayed(FADE_OUT, Settings.videoHudDelay.toLong() * 1000)
+        } else {
             mw.removeFlags(MediaWrapper.MEDIA_PAUSED)
             wasPaused = false
         }
@@ -1803,6 +1894,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
+        if (isTv && isInPictureInPictureMode && overlayDelegate.isTvHudVisible) overlayDelegate.hideOverlay(true)
         service?.isInPiPMode?.value = isInPictureInPictureMode
         service?.mediaplayer?.updateVideoSurfaces()
     }
@@ -1903,6 +1995,10 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     }
 
     open fun onAudioSubClick(anchor: View?) {
+        if (overlayDelegate.canUseTvHud()) {
+            overlayDelegate.openTvTracks(TrackType.SPU)
+            return
+        }
         overlayDelegate.showTracks()
         overlayDelegate.hideOverlay(false)
     }
@@ -2070,6 +2166,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     }
 
     fun toggleLock() {
+        overlayDelegate.prepareLegacyTvHud()
         if (isLocked)
             overlayDelegate.unlockScreen()
         else
@@ -2087,6 +2184,12 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
     fun doPlayPause() {
         if (service?.isPausable != true) return
+        if (overlayDelegate.canUseTvHud()) {
+            if (service?.isPlaying == true) pause() else play()
+            overlayDelegate.refreshTvHud()
+            overlayDelegate.scheduleTvHudTimeout()
+            return
+        }
         if (service?.isPlaying == true) {
             overlayDelegate.showOverlayTimeout(OVERLAY_INFINITE)
             pause()
@@ -2094,6 +2197,16 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
             if (Settings.videoHudDelay != -1) handler.sendEmptyMessageDelayed(FADE_OUT, 800L)
             play()
         }
+    }
+
+    internal fun seekTvBy(delta: Long): Long? {
+        val service = service ?: return null
+        val length = service.length
+        if (!overlayDelegate.canUseTvHud() || length <= 0L || !service.isSeekable) return null
+        val time = service.getTime()
+        val target = (time.coerceIn(0L, length) + delta).coerceIn(0L, length)
+        if (target != time) seek(target, length, fromUser = true)
+        return target
     }
 
     fun seek(position: Long, fromUser: Boolean = false) {
@@ -2520,6 +2633,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                 overlayDelegate.hideOverlay(false)
             } else if (menuIdx != -1) setESTracks()
 
+            if (isTv) overlayDelegate.invalidateTvHudIfUnavailable()
             if (overlayDelegate.isHudRightBindingInitialized()) overlayDelegate.hudRightBinding.playerOverlayNavmenu.setVisibility(if (menuIdx >= 0) View.VISIBLE else View.GONE)
             supportInvalidateOptionsMenu()
         }
@@ -2527,6 +2641,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
     open fun onServiceChanged(service: PlaybackService?) {
         if (service != null) {
+            if (this.service !== service && overlayDelegate.isTvHudVisible) overlayDelegate.hideOverlay(true)
             this.service = service
             if (savedMediaList != null && service.currentMediaWrapper == null) {
                 service.append(savedMediaList!!, savedMediaIndex)
@@ -2548,6 +2663,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
             this.service?.removeCallback(this)
             this.service?.playlistManager?.waitForConfirmation?.removeObserver(resumeDialogObserver)
             this.service = null
+            if (isTv) overlayDelegate.invalidateTvHudIfUnavailable()
             handler.sendEmptyMessage(AUDIO_SERVICE_CONNECTION_FAILED)
             removeDownloadedSubtitlesObserver()
             previousMediaPath = null

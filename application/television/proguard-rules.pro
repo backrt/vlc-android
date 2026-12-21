@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+-keep class me.jessyan.autosize.** { *; }
+-dontwarn me.jessyan.autosize.**
+-dontwarn android.support.v4.app.Fragment*
+-keep class * implements me.jessyan.autosize.internal.CustomAdapt { *; }

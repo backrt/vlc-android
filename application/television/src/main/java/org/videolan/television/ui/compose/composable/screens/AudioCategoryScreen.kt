@@ -29,7 +29,6 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -99,7 +98,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -108,7 +106,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.fragment.app.FragmentActivity
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -142,18 +139,16 @@ import org.videolan.television.ui.compose.composable.components.LabeledIconButto
 import org.videolan.television.ui.compose.composable.components.VLCTabRow
 import org.videolan.television.ui.compose.composable.items.AudioItemCard
 import org.videolan.television.ui.compose.composable.items.AudioItemList
-import org.videolan.television.ui.compose.theme.BackgroundColorDark
+import org.videolan.television.ui.compose.theme.CinemaBlack
 import org.videolan.television.ui.compose.theme.Grey900Transparent
 import org.videolan.television.ui.compose.theme.Transparent
 import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.television.ui.compose.theme.White
 import org.videolan.television.ui.compose.theme.WhiteTransparent10
 import org.videolan.television.ui.compose.theme.WhiteTransparent25
-import org.videolan.television.ui.compose.theme.WhiteTransparent50
 import org.videolan.television.ui.compose.theme.WhiteTransparent90
 import org.videolan.television.ui.compose.utils.LocalMainContentFocusRequester
 import org.videolan.television.ui.compose.utils.fadingMarquee
-import org.videolan.television.viewmodel.MainActivityViewModel
 import org.videolan.television.util.TvSettings
 import org.videolan.vlc.media.PlaylistManager
 import org.videolan.vlc.gui.dialogs.ConfirmDeleteDialog
@@ -184,7 +179,6 @@ sealed class CategoryDestination(@param:StringRes val titleRes: Int) : NavKey {
 fun AudioCategoryScreen(
     item: MediaLibraryItem,
     viewModel: AlbumSongsViewModel = viewModel(factory = AlbumSongsViewModel.Factory(LocalContext.current, item)),
-    mainActivityViewModel: MainActivityViewModel? = if (LocalInspectionMode.current) null else hiltViewModel()
 ) {
     val albums = viewModel.albumsProvider.pager.collectAsLazyPagingItems()
     val tracksPaged = viewModel.tracksProvider.pagedList.observeAsState()
@@ -265,7 +259,6 @@ fun AudioCategoryScreen(
         albums = albums,
         trackList = trackList,
         backStack = backStack,
-        mainActivityViewModel = mainActivityViewModel,
         coverBitmap = coverBitmap,
         blurredCover = blurredCover,
         darkMutedColor = darkMutedColor,
@@ -334,7 +327,6 @@ fun AudioCategoryScreenContent(
     albums: LazyPagingItems<Album>,
     trackList: List<MediaWrapper>,
     backStack: NavBackStack<NavKey>,
-    mainActivityViewModel: MainActivityViewModel? = null,
     coverBitmap: Bitmap? = null,
     blurredCover: Bitmap? = null,
     darkMutedColor: Color? = null,
@@ -384,7 +376,7 @@ fun AudioCategoryScreenContent(
     }
 
     CompositionLocalProvider(LocalMainContentFocusRequester provides contentFocusRequester) {
-        Box(modifier = Modifier.fillMaxSize().background(BackgroundColorDark)) {
+        Box(modifier = Modifier.fillMaxSize().background(CinemaBlack)) {
             blurredCover?.let {
                 Image(
                     modifier = Modifier.fillMaxSize(),
@@ -394,7 +386,7 @@ fun AudioCategoryScreenContent(
                     contentDescription = null,
                     colorFilter = ColorFilter.tint(Grey900Transparent, BlendMode.SrcAtop)
                 )
-                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(BackgroundColorDark.copy(alpha = 0.8f), Transparent, BackgroundColorDark.copy(alpha = 0.9f)))))
+                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(CinemaBlack.copy(alpha = 0.8f), Transparent, CinemaBlack.copy(alpha = 0.9f)))))
             }
 
             var focusedIndex by remember { mutableIntStateOf(-1) }
@@ -441,8 +433,8 @@ fun AudioCategoryScreenContent(
                                         destinations = destinations,
                                         backStack = backStack,
                                         tabsFocusRequester = tabsFocusRequester,
+                                        listFocusRequester = listFocusRequester,
                                         darkMutedColor = darkMutedColor,
-                                        mainActivityViewModel = mainActivityViewModel
                                     )
                                     Spacer(modifier = Modifier.height(16.dp))
                                 } else {
@@ -601,23 +593,19 @@ private fun AudioCategoryTabs(
     destinations: List<CategoryDestination>,
     backStack: NavBackStack<NavKey>,
     tabsFocusRequester: FocusRequester,
+    listFocusRequester: FocusRequester,
     darkMutedColor: Color?,
-    mainActivityViewModel: MainActivityViewModel?
 ) {
     VLCTabRow(
+        labels = destinations.map { stringResource(it.titleRes).uppercase() },
         selectedTabIndex = destinations.indexOf(backStack.lastOrNull()),
-        onSelected = { index -> backStack.clear(); backStack.add(destinations[index]) },
-        modifier = Modifier.focusRequester(tabsFocusRequester),
-        tabNumber = destinations.size,
-        indicator = { hasFocus -> Box(Modifier.fillMaxSize().background(if (hasFocus) White else WhiteTransparent50, RoundedCornerShape(50))) },
-        key = "category_tabs",
+        entryFocus = tabsFocusRequester,
         containerColor = darkMutedColor ?: WhiteTransparent10,
-        mainActivityViewModel = mainActivityViewModel,
-        getTab = { index, focused ->
-            val tab = destinations[index]
-            val animatedColor by animateColorAsState(targetValue = if (focused) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface.copy(0.6F), label = "color")
-            Text(text = stringResource(tab.titleRes).uppercase(), style = MaterialTheme.typography.labelLarge, color = animatedColor, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        }
+        onEnterContent = { listFocusRequester.requestFocus() },
+        onSelected = { index ->
+            backStack.clear()
+            backStack.add(destinations[index])
+        },
     )
 }
 

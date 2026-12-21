@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:visibility="gone">
+
+    <View
+        android:layout_width="0dp"
+        android:layout_height="106dp"
+        android:background="@drawable/tv_player_scrim_top"
+        android:importantForAccessibility="no"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <View
+        android:layout_width="0dp"
+        android:layout_height="116dp"
+        android:background="@drawable/tv_player_scrim_bottom"
+        android:importantForAccessibility="no"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent" />
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/tv_hud_header"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="@dimen/tv_overscan_horizontal_progressbar"
+        android:layout_marginTop="@dimen/tv_overscan_vertical"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="16dp"
+            android:orientation="vertical"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toStartOf="@+id/tv_hud_clock_group"
+            app:layout_constraintTop_toTopOf="parent">
+
+            <TextView
+                android:id="@+id/tv_hud_title"
+                style="@style/VlcTvPlayerText"
+                android:layout_width="match_parent"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_hud_specs"
+                style="@style/VlcTvPlayerSecondary"
+                android:layout_width="match_parent"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/tv_hud_clock_group"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:orientation="vertical"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="parent">
+
+            <TextClock
+                android:id="@+id/tv_hud_clock"
+                style="@style/VlcTvPlayerText"
+                android:format12Hour="HH:mm"
+                android:format24Hour="HH:mm"
+                android:textSize="24sp" />
+
+            <TextView
+                android:id="@+id/tv_hud_end_time"
+                style="@style/VlcTvPlayerSecondary"
+                android:layout_marginTop="3dp"
+                android:visibility="gone" />
+        </LinearLayout>
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <androidx.constraintlayout.widget.Guideline
+        android:id="@+id/tv_hud_panel_start"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        app:layout_constraintGuide_percent="0.70" />
+
+    <LinearLayout
+        android:id="@+id/tv_hud_bottom"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="@dimen/tv_overscan_horizontal_progressbar"
+        android:layout_marginBottom="@dimen/tv_overscan_vertical"
+        android:orientation="vertical"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent">
+
+        <org.videolan.vlc.gui.video.TvPlayerSeekBar
+            android:id="@+id/tv_hud_seek"
+            android:layout_width="match_parent"
+            android:layout_height="43dp"
+            android:contentDescription="@string/tv_hud_seek"
+            android:defaultFocusHighlightEnabled="false"
+            android:focusable="true"
+            android:nextFocusDown="@+id/tv_hud_play" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layoutDirection="ltr"
+            android:paddingHorizontal="6dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_hud_elapsed"
+                style="@style/VlcTvPlayerSecondary"
+                android:layout_width="0dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/tv_hud_remaining"
+                style="@style/VlcTvPlayerSecondary"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/tv_hud_controls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:layout_width="35dp"
+                android:layout_height="34dp">
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/tv_hud_rewind"
+                    style="@style/VlcTvPlayerIcon"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@string/tv_hud_rewind"
+                    android:nextFocusUp="@id/tv_hud_seek"
+                    android:padding="1dp"
+                    app:srcCompat="@drawable/ic_player_rewind_10"
+                    app:tint="#FFFFFF" />
+
+                <TextView
+                    style="@style/VlcTvPlayerText"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:text="@string/tv_hud_rewind_label"
+                    android:textSize="7sp" />
+            </FrameLayout>
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/tv_hud_play"
+                style="@style/VlcTvPlayerIcon"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:layout_marginHorizontal="4dp"
+                android:background="@drawable/tv_player_glass_control"
+                android:contentDescription="@string/play"
+                android:nextFocusUp="@id/tv_hud_seek"
+                android:padding="9dp"
+                app:srcCompat="@drawable/ic_play_player"
+                app:tint="#FFFFFF" />
+
+            <FrameLayout
+                android:layout_width="35dp"
+                android:layout_height="34dp">
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/tv_hud_forward"
+                    style="@style/VlcTvPlayerIcon"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@string/tv_hud_forward"
+                    android:nextFocusUp="@id/tv_hud_seek"
+                    android:padding="1dp"
+                    app:srcCompat="@drawable/ic_player_forward_10"
+                    app:tint="#FFFFFF" />
+
+                <TextView
+                    style="@style/VlcTvPlayerText"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:text="@string/tv_hud_forward_label"
+                    android:textSize="7sp" />
+            </FrameLayout>
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/tv_hud_audio"
+                style="@style/VlcTvPlayerCapsule"
+                android:contentDescription="@string/track_audio"
+                android:nextFocusUp="@id/tv_hud_seek"
+                android:text="@string/tv_hud_audio" />
+
+            <TextView
+                android:id="@+id/tv_hud_subtitles"
+                style="@style/VlcTvPlayerCapsule"
+                android:contentDescription="@string/subtitles"
+                android:nextFocusUp="@id/tv_hud_seek"
+                android:text="@string/tv_hud_subtitles" />
+
+            <TextView
+                android:id="@+id/tv_hud_speed"
+                style="@style/VlcTvPlayerCapsule"
+                android:nextFocusUp="@id/tv_hud_seek" />
+
+            <TextView
+                android:id="@+id/tv_hud_aspect"
+                style="@style/VlcTvPlayerCapsule"
+                android:contentDescription="@string/tv_hud_aspect_description"
+                android:nextFocusUp="@id/tv_hud_seek"
+                android:text="@string/tv_hud_aspect" />
+
+            <TextView
+                android:id="@+id/tv_hud_queue"
+                style="@style/VlcTvPlayerCapsule"
+                android:contentDescription="@string/playlist"
+                android:nextFocusUp="@id/tv_hud_seek"
+                android:text="@string/tv_hud_queue"
+                android:visibility="gone" />
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/tv_hud_options"
+                style="@style/VlcTvPlayerIcon"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/tv_player_glass_control"
+                android:contentDescription="@string/advanced_options"
+                android:nextFocusUp="@id/tv_hud_seek"
+                app:srcCompat="@drawable/ic_settings"
+                app:tint="#FFFFFF" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <include
+        android:id="@+id/tv_hud_panel"
+        layout="@layout/player_tv_track_panel"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="@dimen/tv_overscan_horizontal_progressbar"
+        android:layout_marginTop="16dp"
+        android:layout_marginBottom="@dimen/tv_overscan_vertical"
+        android:visibility="gone"
+        app:layout_constraintStart_toStartOf="@id/tv_hud_panel_start"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/tv_hud_header"
+        app:layout_constraintBottom_toBottomOf="parent" />
+
+</androidx.constraintlayout.widget.ConstraintLayout>

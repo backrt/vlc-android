@@ -24,25 +24,27 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.theme.CinemaIdleStroke
+import org.videolan.television.ui.compose.theme.CinemaControlFocusStroke
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -51,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -58,6 +61,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -68,15 +72,19 @@ import kotlinx.coroutines.launch
 import org.videolan.resources.SCHEME_PACKAGE
 import org.videolan.resources.util.canReadStorage
 import org.videolan.television.ui.compose.composable.components.VLCButton
-import org.videolan.television.ui.compose.theme.BackgroundColorDark
 import org.videolan.television.ui.compose.theme.VlcTVTheme
-import org.videolan.television.ui.compose.theme.Orange500
+import org.videolan.television.ui.compose.composable.components.cinemaAtmosphere
+import org.videolan.television.ui.compose.theme.CinemaCopper
+import org.videolan.television.ui.compose.theme.CinemaCopperLight
+import org.videolan.television.ui.compose.theme.CinemaFocusRim
 import org.videolan.television.ui.compose.utils.VlcPreview
 import org.videolan.tools.isCallable
 import org.videolan.vlc.R as vlcR
 
-enum class PermissionLevel {
-    NONE, MEDIA, ALL
+private enum class PermissionLevel(val icon: Int, val label: Int, val description: Int) {
+    NONE(vlcR.drawable.ic_perm_none, vlcR.string.permission_no_access, vlcR.string.permission_onboarding_no_perm),
+    MEDIA(vlcR.drawable.ic_perm_media, vlcR.string.permission_media_title, vlcR.string.permission_onboarding_perm_media),
+    ALL(vlcR.drawable.ic_perm_all, vlcR.string.permission_all_title, vlcR.string.permission_onboarding_perm_all),
 }
 
 @Composable
@@ -88,30 +96,23 @@ fun OnboardingScreen(onFinish: () -> Unit) {
     var permissionGranted by remember { mutableStateOf(canReadStorage(context)) }
     var selectedLevel by rememberSaveable { mutableStateOf(PermissionLevel.ALL) }
     var hasDeniedPermission by rememberSaveable { mutableStateOf(false) }
-    var waitingForPermission by rememberSaveable { mutableStateOf(false) }
+    var waitingForSettings by rememberSaveable { mutableStateOf(false) }
 
-    // Re-check permission status when returning to the app
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         permissionGranted = canReadStorage(context)
-        if (pagerState.currentPage == 1) {
-            if (permissionGranted) {
-                scope.launch { pagerState.animateScrollToPage(2) }
-            } else if (waitingForPermission) {
-                hasDeniedPermission = true
-            }
-        }
-        waitingForPermission = false
+        if (waitingForSettings && !permissionGranted) hasDeniedPermission = true
+        waitingForSettings = false
     }
 
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
-        // Logic handled in ON_RESUME
+        permissionGranted = canReadStorage(context)
+        hasDeniedPermission = !permissionGranted
     }
 
-    LaunchedEffect(pagerState.currentPage) {
-        permissionGranted = canReadStorage(context)
-        if (pagerState.currentPage == 1 && permissionGranted) {
+    LaunchedEffect(pagerState.settledPage, permissionGranted) {
+        if (pagerState.settledPage == 1 && permissionGranted) {
             pagerState.animateScrollToPage(2)
         }
     }
@@ -119,7 +120,7 @@ fun OnboardingScreen(onFinish: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BackgroundColorDark)
+            .cinemaAtmosphere()
     ) {
         HorizontalPager(
             state = pagerState,
@@ -127,57 +128,56 @@ fun OnboardingScreen(onFinish: () -> Unit) {
             userScrollEnabled = false
         ) { page ->
             when (page) {
-                0 -> WelcomePage(onNext = {
+                0 -> WelcomePage(isVisible = pagerState.settledPage == 0, onNext = {
                     scope.launch {
                         val targetPage = if (permissionGranted) 2 else 1
                         pagerState.animateScrollToPage(targetPage)
                     }
                 })
                 1 -> PermissionsPage(
-                    isVisible = pagerState.currentPage == 1,
+                    isVisible = pagerState.settledPage == 1,
                     permissionGranted = permissionGranted,
                     hasDeniedPermission = hasDeniedPermission,
                     selectedLevel = selectedLevel,
                     onLevelFocused = { selectedLevel = it },
                     onResetDenial = { hasDeniedPermission = false },
                     onNext = { scope.launch { pagerState.animateScrollToPage(2) } },
-                    onRequestPermission = {
+                    onRequestPermission = { level ->
                         val mediaPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
                         } else {
                             arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
                         }
-                        when (selectedLevel) {
+                        when (level) {
                             PermissionLevel.NONE -> {
                                 hasDeniedPermission = true
                             }
-                            PermissionLevel.MEDIA -> {
-                                waitingForPermission = true
-                                launcher.launch(mediaPermissions)
-                            }
+                            PermissionLevel.MEDIA -> launcher.launch(mediaPermissions)
                             PermissionLevel.ALL -> {
-                                waitingForPermission = true
                                 val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
                                     Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.fromParts(SCHEME_PACKAGE, context.packageName, null))
                                 else null
                                 // Many TV devices don't provide the all files access settings screen
-                                if (intent?.isCallable(context) == true) context.startActivity(intent)
-                                else launcher.launch(mediaPermissions)
+                                if (intent?.isCallable(context) == true) {
+                                    waitingForSettings = true
+                                    context.startActivity(intent)
+                                } else launcher.launch(mediaPermissions)
                             }
                         }
                     }
                 )
-                2 -> AllSetPage(pagerState.currentPage == 2, permissionGranted, onFinish)
+                2 -> AllSetPage(pagerState.settledPage == 2, permissionGranted, onFinish)
             }
         }
     }
 }
 
 @Composable
-private fun WelcomePage(onNext: () -> Unit) {
+private fun WelcomePage(isVisible: Boolean, onNext: () -> Unit) {
     OnboardingPage(
         buttonText = vlcR.string.next,
-        onButtonClick = onNext
+        onButtonClick = onNext,
+        autofocusButton = isVisible,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -186,9 +186,9 @@ private fun WelcomePage(onNext: () -> Unit) {
             Image(
                 painter = painterResource(id = vlcR.drawable.ic_launcher_foreground),
                 contentDescription = null,
-                modifier = Modifier.size(200.dp)
+                modifier = Modifier.size(152.dp)
             )
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = stringResource(id = vlcR.string.welcome_title),
                 style = MaterialTheme.typography.headlineLarge,
@@ -199,7 +199,6 @@ private fun WelcomePage(onNext: () -> Unit) {
                 style = MaterialTheme.typography.bodyLarge,
                 color = Color.White.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 48.dp)
             )
         }
     }
@@ -214,10 +213,10 @@ private fun PermissionsPage(
     onLevelFocused: (PermissionLevel) -> Unit,
     onResetDenial: () -> Unit,
     onNext: () -> Unit,
-    onRequestPermission: () -> Unit
+    onRequestPermission: (PermissionLevel) -> Unit,
 ) {
     if (hasDeniedPermission && !permissionGranted) {
-        NoPermissionView(onResetDenial, onNext)
+        NoPermissionView(isVisible, onResetDenial, onNext)
     } else {
         PermissionSelectionView(isVisible, selectedLevel, onLevelFocused, onRequestPermission)
     }
@@ -228,17 +227,24 @@ private fun PermissionSelectionView(
     isVisible: Boolean,
     selectedLevel: PermissionLevel,
     onLevelFocused: (PermissionLevel) -> Unit,
-    onRequestPermission: () -> Unit
+    onRequestPermission: (PermissionLevel) -> Unit,
 ) {
-    val allFilesFocusRequester = remember { FocusRequester() }
+    val options = PermissionLevel.entries
+    val optionFocus = remember { options.associateWith { FocusRequester() } }
+    val nextFocus = remember { FocusRequester() }
 
     LaunchedEffect(isVisible) {
-        if (isVisible) {
-            allFilesFocusRequester.requestFocus()
-        }
+        if (isVisible) optionFocus.getValue(selectedLevel).requestFocus()
     }
 
-    OnboardingPage {
+    OnboardingPage(
+        buttonText = vlcR.string.next,
+        onButtonClick = { onRequestPermission(selectedLevel) },
+        buttonModifier = Modifier.focusRequester(nextFocus).focusProperties {
+            up = optionFocus.getValue(selectedLevel)
+            down = FocusRequester.Cancel
+        },
+    ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -254,55 +260,39 @@ private fun PermissionSelectionView(
                 style = MaterialTheme.typography.bodyLarge,
                 color = Color.White.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 48.dp)
             )
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PermissionOption(
-                    icon = vlcR.drawable.ic_perm_none,
-                    isSelected = selectedLevel == PermissionLevel.NONE,
-                    onFocused = { onLevelFocused(PermissionLevel.NONE) },
-                    onClick = onRequestPermission
-                )
-                Spacer(modifier = Modifier.width(24.dp))
-                PermissionOption(
-                    icon = vlcR.drawable.ic_perm_media,
-                    isSelected = selectedLevel == PermissionLevel.MEDIA,
-                    onFocused = { onLevelFocused(PermissionLevel.MEDIA) },
-                    onClick = onRequestPermission
-                )
-                Spacer(modifier = Modifier.width(24.dp))
-                PermissionOption(
-                    icon = vlcR.drawable.ic_perm_all,
-                    isSelected = selectedLevel == PermissionLevel.ALL,
-                    onFocused = { onLevelFocused(PermissionLevel.ALL) },
-                    onClick = onRequestPermission,
-                    modifier = Modifier.focusRequester(allFilesFocusRequester)
-                )
+                options.forEachIndexed { index, level ->
+                    PermissionOption(
+                        level = level,
+                        isSelected = selectedLevel == level,
+                        onFocused = { onLevelFocused(level) },
+                        onClick = { onRequestPermission(level) },
+                        modifier = Modifier.focusRequester(optionFocus.getValue(level)).focusProperties {
+                            start = options.getOrNull(index - 1)?.let(optionFocus::getValue) ?: FocusRequester.Cancel
+                            end = options.getOrNull(index + 1)?.let(optionFocus::getValue) ?: FocusRequester.Cancel
+                            up = FocusRequester.Cancel
+                            down = nextFocus
+                        },
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            val description = when (selectedLevel) {
-                PermissionLevel.NONE -> vlcR.string.permission_onboarding_no_perm
-                PermissionLevel.MEDIA -> vlcR.string.permission_onboarding_perm_media
-                PermissionLevel.ALL -> vlcR.string.permission_onboarding_perm_all
-            }
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = stringResource(id = description),
+                text = stringResource(selectedLevel.description),
                 style = MaterialTheme.typography.bodyMedium,
-                color = Orange500,
+                color = CinemaCopperLight,
                 textAlign = TextAlign.Center,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .padding(horizontal = 64.dp)
-                    .height(48.dp)
+                modifier = Modifier.heightIn(min = 44.dp),
             )
         }
     }
@@ -311,14 +301,14 @@ private fun PermissionSelectionView(
 @Composable
 private fun PermissionOption(
     modifier: Modifier = Modifier,
-    icon: Int,
+    level: PermissionLevel,
     isSelected: Boolean,
     onFocused: () -> Unit,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (isFocused || isSelected) 1.1f else 0.8f, label = "scale")
-    val tint by animateColorAsState(if (isFocused || isSelected) Orange500 else Color.White, label = "tint")
+    val tint by animateColorAsState(if (isFocused || isSelected) CinemaCopperLight else Color.White, label = "tint")
 
     Box(
         modifier = modifier
@@ -327,39 +317,47 @@ private fun PermissionOption(
                 isFocused = it.isFocused
                 if (it.isFocused) onFocused()
             }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+            .selectable(
+                selected = isSelected,
+                role = Role.RadioButton,
+                interactionSource = null,
                 indication = null,
                 onClick = onClick
             )
-            .padding(16.dp)
+            .padding(12.dp)
             .then(
                 if (isFocused || isSelected) {
-                    Modifier.border(2.dp, Orange500, RoundedCornerShape(8.dp))
+                    Modifier.border(if (isFocused) CinemaControlFocusStroke else CinemaIdleStroke,
+                        if (isFocused) CinemaFocusRim else CinemaCopper, RoundedCornerShape(8.dp))
                 } else Modifier
             ),
         contentAlignment = Alignment.Center
     ) {
         Image(
-            painter = painterResource(id = icon),
-            contentDescription = null,
-            modifier = Modifier.size(64.dp),
+            painter = painterResource(level.icon),
+            contentDescription = stringResource(level.label),
+            modifier = Modifier.size(56.dp),
             colorFilter = ColorFilter.tint(tint)
         )
     }
 }
 
 @Composable
-private fun NoPermissionView(onBackToSelection: () -> Unit, onNext: () -> Unit) {
+private fun NoPermissionView(isVisible: Boolean, onBackToSelection: () -> Unit, onNext: () -> Unit) {
     val askAgainFocusRequester = remember { FocusRequester() }
+    val nextFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) {
-        askAgainFocusRequester.requestFocus()
+    LaunchedEffect(isVisible) {
+        if (isVisible) askAgainFocusRequester.requestFocus()
     }
 
     OnboardingPage(
         buttonText = vlcR.string.next,
-        onButtonClick = onNext
+        onButtonClick = onNext,
+        buttonModifier = Modifier.focusRequester(nextFocusRequester).focusProperties {
+            up = askAgainFocusRequester
+            down = FocusRequester.Cancel
+        },
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -368,9 +366,9 @@ private fun NoPermissionView(onBackToSelection: () -> Unit, onNext: () -> Unit) 
             Image(
                 painter = painterResource(id = vlcR.drawable.ic_onboarding_no_permission),
                 contentDescription = null,
-                modifier = Modifier.size(120.dp)
+                modifier = Modifier.size(88.dp)
             )
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = stringResource(id = vlcR.string.permission_not_granted),
                 style = MaterialTheme.typography.headlineLarge,
@@ -381,22 +379,22 @@ private fun NoPermissionView(onBackToSelection: () -> Unit, onNext: () -> Unit) 
                 icon = null,
                 text = vlcR.string.permission_ask_again,
                 onClick = onBackToSelection,
-                modifier = Modifier.focusRequester(askAgainFocusRequester)
+                modifier = Modifier.focusRequester(askAgainFocusRequester).focusProperties {
+                    down = nextFocusRequester
+                },
             )
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = stringResource(id = vlcR.string.permission_expanation_no_allow),
                 style = MaterialTheme.typography.bodyLarge,
                 color = Color.White.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 48.dp)
             )
             Text(
                 text = stringResource(id = vlcR.string.permission_expanation_allow),
                 style = MaterialTheme.typography.bodyLarge,
                 color = Color.White.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 48.dp)
             )
         }
     }
@@ -404,18 +402,10 @@ private fun NoPermissionView(onBackToSelection: () -> Unit, onNext: () -> Unit) 
 
 @Composable
 private fun AllSetPage(isVisible: Boolean, permissionGranted: Boolean, onFinish: () -> Unit) {
-    val startVlcFocusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(isVisible) {
-        if (isVisible) {
-            startVlcFocusRequester.requestFocus()
-        }
-    }
-
     OnboardingPage(
         buttonText = vlcR.string.start_vlc,
         onButtonClick = onFinish,
-        buttonModifier = Modifier.focusRequester(startVlcFocusRequester)
+        autofocusButton = isVisible,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -437,7 +427,6 @@ private fun AllSetPage(isVisible: Boolean, permissionGranted: Boolean, onFinish:
                 style = MaterialTheme.typography.bodyLarge,
                 color = Color.White.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 48.dp)
             )
         }
     }
@@ -447,34 +436,39 @@ private fun AllSetPage(isVisible: Boolean, permissionGranted: Boolean, onFinish:
  * Common layout wrapper for onboarding pages to ensure consistent button placement.
  */
 @Composable
-fun OnboardingPage(
-    modifier: Modifier = Modifier,
-    buttonText: Int? = null,
-    onButtonClick: (() -> Unit)? = null,
+private fun OnboardingPage(
+    buttonText: Int,
+    onButtonClick: () -> Unit,
     buttonModifier: Modifier = Modifier,
+    autofocusButton: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(bottom = VlcTVTheme.dimens.overscanVertical)
+    val dimens = VlcTVTheme.dimens
+    val initialFocus = remember { FocusRequester() }
+    LaunchedEffect(autofocusButton) {
+        if (autofocusButton) initialFocus.requestFocus()
+    }
+
+    Column(
+        Modifier.fillMaxSize().padding(
+            horizontal = dimens.overscanHorizontal,
+            vertical = dimens.overscanVertical,
+        ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = if (buttonText != null) 64.dp else 0.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f),
             contentAlignment = Alignment.Center,
-            content = content
-        )
-
-        if (buttonText != null && onButtonClick != null) {
-            VLCButton(
-                icon = null,
-                text = buttonText,
-                onClick = onButtonClick,
-                modifier = buttonModifier.align(Alignment.BottomCenter)
-            )
+        ) {
+            Box(Modifier.verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center, content = content)
         }
+        VLCButton(
+            icon = null,
+            text = buttonText,
+            onClick = onButtonClick,
+            modifier = if (autofocusButton) buttonModifier.focusRequester(initialFocus) else buttonModifier,
+        )
     }
 }
 
@@ -490,7 +484,7 @@ private fun OnboardingScreenPreview() {
 @Composable
 private fun WelcomePagePreview() {
     VlcPreview {
-        WelcomePage(onNext = {})
+        WelcomePage(isVisible = false, onNext = {})
     }
 }
 

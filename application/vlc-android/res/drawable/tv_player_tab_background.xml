@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:state_selected="true">
+        <layer-list>
+            <item android:bottom="6dp">
+                <shape>
+                    <corners android:radius="100dp" />
+                    <gradient android:angle="270" android:startColor="@color/tv_player_ivory_top" android:endColor="@color/tv_player_ivory_bottom" />
+                    <stroke android:width="@dimen/tv_player_control_focus_stroke" android:color="@color/tv_player_ivory_rim" />
+                </shape>
+            </item>
+            <item android:width="22dp" android:height="3dp" android:gravity="bottom|center_horizontal" android:drawable="@drawable/tv_player_tab_indicator" />
+        </layer-list>
+    </item>
+    <item android:state_selected="true">
+        <layer-list>
+            <item android:bottom="6dp">
+                <shape>
+                    <corners android:radius="100dp" />
+                    <solid android:color="@color/tv_player_glass_selected" />
+                </shape>
+            </item>
+            <item android:width="22dp" android:height="3dp" android:gravity="bottom|center_horizontal" android:drawable="@drawable/tv_player_tab_indicator" />
+        </layer-list>
+    </item>
+    <item android:state_focused="true">
+        <inset android:insetBottom="6dp">
+            <shape>
+                <corners android:radius="100dp" />
+                <solid android:color="@color/tv_player_glass_focus" />
+                <stroke android:width="@dimen/tv_player_control_focus_stroke" android:color="@color/tv_player_ivory_rim" />
+            </shape>
+        </inset>
+    </item>
+    <item android:drawable="@android:color/transparent" />
+</selector>

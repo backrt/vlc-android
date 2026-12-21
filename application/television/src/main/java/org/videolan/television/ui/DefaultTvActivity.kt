@@ -30,7 +30,6 @@ import android.os.Bundle
 import android.util.Log
 import android.view.KeyEvent
 import androidx.activity.viewModels
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
@@ -74,9 +73,9 @@ import org.videolan.vlc.util.isSchemeStreaming
 private const val TAG = "VLC/DefaultTvActivity"
 
 @AndroidEntryPoint
-open class DefaultTvActivity : AppCompatActivity(), IDialogManager {
-    private val horizontalThrottler = EventThrottler(75L)
-    private val verticalThrottler = EventThrottler(100L)
+open class DefaultTvActivity : TvAutoSizeActivity(), IDialogManager {
+    protected open val limitDpadRepeats = true
+    private val directionRepeats = EventThrottler(32L)
     private val dialogsDelegate = DialogDelegate()
 
     override fun attachBaseContext(newBase: Context?) {
@@ -84,23 +83,14 @@ open class DefaultTvActivity : AppCompatActivity(), IDialogManager {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
-
-        val isThrottled = when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT,
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                horizontalThrottler.throttleEvent()
+        if (limitDpadRepeats && event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN ->
+                    if (directionRepeats.throttleRepeat(event)) return true
             }
-
-            KeyEvent.KEYCODE_DPAD_UP,
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                verticalThrottler.throttleEvent()
-            }
-
-            else -> false
         }
-
-        return isThrottled || super.dispatchKeyEvent(event)
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

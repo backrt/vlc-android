@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tv_cinema_window">#090709</color>
+    <color name="tv_cinema_accent">#DF7C60</color>
+
+    <style name="Theme.VLC.TV.Copper" parent="Theme.VLC">
+        <item name="colorAccent">@color/tv_cinema_accent</item>
+        <item name="android:colorAccent">@color/tv_cinema_accent</item>
+        <item name="android:colorBackground">@color/tv_cinema_window</item>
+        <item name="android:windowBackground">@color/tv_cinema_window</item>
+    </style>
+
+    <style name="Theme.VLC.TV.Copper.Black" parent="Theme.VLC.Black">
+        <item name="colorAccent">@color/tv_cinema_accent</item>
+        <item name="android:colorAccent">@color/tv_cinema_accent</item>
+        <item name="android:colorBackground">@color/tv_cinema_window</item>
+        <item name="android:windowBackground">@color/tv_cinema_window</item>
+    </style>
+
+    <style name="Theme.VLC.TV.Copper.Onboarding" parent="Theme.VLC.TV.Onboarding">
+        <item name="colorAccent">@color/tv_cinema_accent</item>
+        <item name="android:colorAccent">@color/tv_cinema_accent</item>
+        <item name="android:colorBackground">@color/tv_cinema_window</item>
+        <item name="android:windowBackground">@color/tv_cinema_window</item>
+    </style>
+
+    <style name="Theme.VLC.TV.Copper.Material" parent="Theme.VLC.Material.TV">
+        <item name="android:background">@color/tv_cinema_window</item>
+        <item name="colorAccent">@color/tv_cinema_accent</item>
+        <item name="android:colorAccent">@color/tv_cinema_accent</item>
+        <item name="android:colorBackground">@color/tv_cinema_window</item>
+        <item name="android:windowBackground">@color/tv_cinema_window</item>
+    </style>
+</resources>

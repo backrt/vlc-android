@@ -24,9 +24,15 @@
 
 package org.videolan.television.ui.preferences
 
+import org.videolan.television.ui.compose.theme.CinemaFocusRim
+import androidx.compose.foundation.border
+import org.videolan.television.ui.compose.theme.CinemaControlFocusStroke
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -43,45 +49,47 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -89,11 +97,11 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
@@ -101,83 +109,94 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.flow.first
+import org.videolan.television.ui.compose.composable.components.CinemaAction
+import org.videolan.television.ui.compose.composable.components.CinemaCardGlass
+import org.videolan.television.ui.compose.composable.components.CinemaSearchField
+import org.videolan.television.ui.compose.composable.components.CinemaSwitchIndicator
+import org.videolan.television.ui.compose.composable.components.CinemaTab
+import org.videolan.television.ui.compose.composable.components.GlassSurface
+import org.videolan.television.ui.compose.theme.CinemaCopperLight
+import org.videolan.television.ui.compose.theme.CinemaBlack
+import org.videolan.television.ui.compose.theme.CinemaTextMuted
+import org.videolan.television.ui.compose.theme.CinemaTextPrimary
+import org.videolan.television.ui.compose.theme.CinemaCopper
+import org.videolan.television.ui.compose.theme.CinemaCopperStart
+import org.videolan.television.ui.compose.theme.CinemaCopperEnd
+import org.videolan.television.ui.compose.theme.CinemaFocusTop
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.preferences.search.PreferenceItem
+
+private val SettingRowRadius = 22.dp
+private val SettingRowShape = RoundedCornerShape(SettingRowRadius)
+
+@Composable
+private fun SettingGlassRow(
+    modifier: Modifier,
+    interaction: Modifier,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val raised = focused && enabled
+    val focus = animateFloatAsState(if (raised) 1f else 0f, label = "Setting focus")
+    val lifting by remember { derivedStateOf { focus.value > 0f } }
+    Box(
+        modifier.fillMaxWidth()
+            .zIndex(if (raised) 1f else 0f)
+            .onFocusChanged { focused = it.isFocused }
+            .graphicsLayer {
+                val scale = 1f + 0.025f * focus.value
+                scaleX = scale
+                scaleY = scale
+                shape = SettingRowShape
+                shadowElevation = 5.dp.toPx() * focus.value
+            }
+            .clip(SettingRowShape)
+            .then(interaction),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (raised || lifting || selected) {
+            CinemaCardGlass(
+                SettingRowRadius,
+                Modifier.matchParentSize().graphicsLayer { alpha = if (selected) 1f else focus.value },
+                focusAmount = focus,
+                focusWidth = CinemaControlFocusStroke,
+            )
+        }
+        content()
+    }
+}
 
 @Composable
 fun CategoryItem(
     category: SettingCategory,
     isSelected: Boolean,
-    onSelected: () -> Unit,
+    onFocus: (Boolean) -> Unit,
     onAction: () -> Unit,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester = remember { FocusRequester() }
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
-
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1f,
-        label = "scale"
-    )
-
-    val backgroundColor by animateColorAsState(
-        targetValue = when {
-            isFocused -> MaterialTheme.colorScheme.primary
-            isSelected -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
-            else -> Color.Transparent
-        },
-        label = "backgroundColor"
-    )
-
-    val contentColor by animateColorAsState(
-        targetValue = if (isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        label = "contentColor"
-    )
-
-    LaunchedEffect(isFocused) {
-        if (isFocused && !isSelected) {
-            onSelected()
-        }
-    }
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .height(56.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .focusRequester(focusRequester)
-            .selectable(
-                selected = isSelected,
-                onClick = onAction,
-                interactionSource = interactionSource,
-                indication = null
-            ),
-        color = backgroundColor,
-        shape = RoundedCornerShape(40.dp) // Capsule shape for TV
+    CinemaTab(
+        selected = isSelected,
+        onClick = onAction,
+        onFocus = onFocus,
+        modifier = modifier.fillMaxWidth().heightIn(min = 44.dp).focusRequester(focusRequester),
+        textStyle = MaterialTheme.typography.bodyLarge,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            category.icon?.let { iconRes ->
-                Icon(
-                    painter = painterResource(id = iconRes),
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(16.dp))
+            category.icon?.let {
+                Icon(painterResource(it), null, Modifier.size(19.dp))
             }
             Text(
-                text = stringResource(id = category.title),
-                style = MaterialTheme.typography.titleMedium,
-                color = contentColor,
-                fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Normal
+                stringResource(category.title),
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -309,11 +328,11 @@ fun SettingItemContent(
 @Composable
 fun SettingHeader(title: String) {
     Text(
-        text = title.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = CinemaCopperLight,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 3.dp)
     )
 }
 
@@ -331,14 +350,11 @@ fun ToggleSettingItem(
         summary = summary,
         icon = item.icon,
         enabled = enabled,
+        checked = checked,
         onClick = { onCheckedChange(!checked) },
         modifier = modifier
     ) {
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = enabled
-        )
+        CinemaSwitchIndicator(checked, enabled)
     }
 }
 
@@ -393,8 +409,8 @@ fun MultiOptionsSettingItem(
     enabled: Boolean = true
 ) {
     val displayValue = summary ?: remember(currentValues, item.entries, item.entryValues) {
-        val selectedEntries = item.entryValues.mapIndexedNotNull { index, value ->
-            if (currentValues.contains(value)) item.entries[index] else null
+        val selectedEntries = item.entries.zip(item.entryValues).mapNotNull { (entry, value) ->
+            entry.takeIf { value in currentValues }
         }
         if (selectedEntries.isEmpty()) "-" else selectedEntries.joinToString(", ")
     }
@@ -469,91 +485,46 @@ fun SliderSettingItem(
         icon = item.icon,
         enabled = enabled,
         onClick = onClick,
-        modifier = modifier
-    )
+        modifier = modifier,
+    ) {
+        Text(sliderValueLabel(item, currentValue), color = CinemaCopper, style = MaterialTheme.typography.labelLarge)
+    }
 }
 
+private fun sliderValueLabel(item: SettingItem.Slider, value: Int) =
+    if (item.valueDisplay == SliderValueDisplay.PERCENT && item.max != 0) "${value * 100 / item.max}%" else value.toString()
+
 @Composable
-fun BaseSettingItem(
+private fun BaseSettingItem(
     title: String,
     summary: String?,
     icon: Int? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable (() -> Unit)? = null
+    checked: Boolean? = null,
+    content: @Composable (() -> Unit)? = null,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
-
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused && enabled) 1.05f else 1f,
-        label = "scale"
+    val interaction = if (checked != null) Modifier.toggleable(
+        value = checked, enabled = enabled, role = Role.Switch,
+        interactionSource = null, indication = null, onValueChange = { onClick() },
+    ) else Modifier.clickable(
+        enabled = enabled, role = Role.Button, interactionSource = null, indication = null, onClick = onClick,
     )
-
-    val backgroundColor by animateColorAsState(
-        targetValue = if (isFocused) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f) else Color.Transparent,
-        label = "backgroundColor"
-    )
-
-    val contentColor by animateColorAsState(
-        targetValue = if (isFocused) MaterialTheme.colorScheme.inverseOnSurface else MaterialTheme.colorScheme.onSurface,
-        label = "contentColor"
-    )
-
-    val summaryColor by animateColorAsState(
-        targetValue = if (isFocused) MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant,
-        label = "summaryColor"
-    )
-
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(40.dp), // Capsule shape for TV
-        color = backgroundColor,
-        interactionSource = interactionSource,
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .alpha(if (enabled) 1f else 0.5f)
-    ) {
+    SettingGlassRow(modifier.heightIn(min = 46.dp).alpha(if (enabled) 1f else 0.5f), interaction, enabled = enabled) {
         Row(
-            modifier = Modifier
-                .padding(16.dp)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            icon?.let {
-                Icon(
-                    painter = painterResource(id = it),
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                    tint = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = contentColor,
-                    fontWeight = FontWeight.Medium
-                )
+            icon?.let { Icon(painterResource(it), null, Modifier.size(20.dp), tint = CinemaCopperLight) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, color = CinemaTextPrimary, fontWeight = FontWeight.Medium)
                 if (!summary.isNullOrEmpty()) {
-                    Text(
-                        text = summary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = summaryColor
-                    )
+                    Text(summary, style = MaterialTheme.typography.bodyMedium, color = CinemaTextMuted)
                 }
             }
-            if (content != null) {
-                Spacer(modifier = Modifier.width(16.dp))
-                content()
-            }
+            content?.invoke()
         }
     }
 }
@@ -590,29 +561,47 @@ fun VlcDialogButton(
         label = "contentColor"
     )
 
-    Surface(
-        onClick = onClick,
+    val shape = RoundedCornerShape(24.dp)
+    Box(
         modifier = modifier
             .focusRequester(focusRequester)
             .height(48.dp)
-            .widthIn(min = 120.dp),
-        color = backgroundColor,
-        shape = RoundedCornerShape(24.dp),
-        interactionSource = interactionSource
+            .widthIn(min = 120.dp)
+            .clip(shape)
+            .background(backgroundColor)
+            .then(if (isFocused) Modifier.border(CinemaControlFocusStroke, CinemaFocusRim, shape) else Modifier)
+            .clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 24.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = text.uppercase(),
-                style = MaterialTheme.typography.labelLarge,
-                color = contentColor,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-        }
+        Text(
+            text = text.uppercase(),
+            style = MaterialTheme.typography.labelLarge,
+            color = contentColor,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
     }
+}
+
+@Composable
+private fun SettingsDialogButton(
+    text: String,
+    onClick: () -> Unit,
+    isPrimary: Boolean = false,
+    focusRequester: FocusRequester? = null,
+) {
+    CinemaAction(
+        label = text, icon = null, prominent = isPrimary,
+        modifier = if (focusRequester == null) Modifier else Modifier.focusRequester(focusRequester),
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun SettingsDialogSurface(content: @Composable BoxScope.() -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
+    GlassSurface(24.dp, Modifier.width(480.dp).background(CinemaBlack, shape), subtle = true, content = content)
 }
 
 @Composable
@@ -623,92 +612,53 @@ fun SelectionDialog(
     onValueSelected: (String) -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .width(480.dp)
-                .wrapContentHeight()
-        ) {
-            Column(modifier = Modifier.padding(24.dp)) {
-                Text(
-                    text = stringResource(id = item.title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                )
-                
-                val listState = rememberLazyListState()
-                val selectedIndex = item.entryValues.indexOf(currentValue)
-                val focusRequesters = remember(item.entryValues) { List(item.entries.size) { FocusRequester() } }
+        SettingsDialogSurface {
+            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(stringResource(item.title), style = MaterialTheme.typography.titleLarge)
 
-                LaunchedEffect(Unit) {
-                    if (selectedIndex != -1) {
-                        listState.scrollToItem(selectedIndex)
-                        focusRequesters[selectedIndex].requestFocus()
+                val listState = rememberLazyListState()
+                val entries = remember(item.entries, item.entryValues) { item.entries.zip(item.entryValues) }
+                val selectedIndex = entries.indexOfFirst { it.second == currentValue }
+                val initialIndex = selectedIndex.coerceAtLeast(0)
+                val initialFocus = remember { FocusRequester() }
+                LaunchedEffect(entries, initialIndex) {
+                    if (entries.isNotEmpty()) {
+                        listState.scrollToItem(initialIndex)
+                        snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.index == initialIndex } }.first { it }
+                        withFrameNanos { }
+                        initialFocus.requestFocus()
                     }
                 }
 
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.heightIn(max = 400.dp)
+                    modifier = Modifier.heightIn(max = 310.dp).focusRestorer().focusGroup(),
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    items(item.entries.size) { index ->
-                        val entry = item.entries[index]
-                        val value = item.entryValues[index]
-                        val isSelected = value == currentValue
-
-                        val interactionSource = remember { MutableInteractionSource() }
-                        val isFocused by interactionSource.collectIsFocusedAsState()
-
-                        Surface(
-                            onClick = {
-                                onValueSelected(value)
-                                onDismiss()
-                            },
-                            shape = RoundedCornerShape(40.dp),
-                            color = when {
-                                isFocused -> MaterialTheme.colorScheme.primary
-                                isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                                else -> Color.Transparent
-                            },
-                            interactionSource = interactionSource,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequesters[index])
+                    itemsIndexed(entries) { index, (entry, value) ->
+                        val selected = index == selectedIndex
+                        SettingGlassRow(
+                            modifier = if (index == initialIndex) Modifier.focusRequester(initialFocus) else Modifier,
+                            selected = selected,
+                            interaction = Modifier.selectable(
+                                selected = selected, role = Role.RadioButton, indication = null, interactionSource = null,
+                                onClick = {
+                                    onValueSelected(value)
+                                    onDismiss()
+                                },
+                            ),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = entry,
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = if (isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                                )
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = if (isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
-                                    )
-                                }
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(entry, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                                if (selected) Icon(Icons.Default.Check, null, Modifier.size(20.dp), tint = CinemaCopper)
                             }
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(24.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    VlcDialogButton(
-                        text = stringResource(id = R.string.cancel),
-                        onClick = onDismiss
-                    )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    SettingsDialogButton(stringResource(R.string.cancel), onClick = onDismiss)
                 }
             }
         }
@@ -725,80 +675,43 @@ fun MultiSelectionDialog(
     var selectedValues by remember { mutableStateOf(currentValues) }
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .width(400.dp)
-                .wrapContentHeight()
-        ) {
-            Column(modifier = Modifier.padding(24.dp)) {
-                Text(
-                    text = stringResource(id = item.title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(bottom = 16.dp)
-                )
+        SettingsDialogSurface {
+            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(stringResource(item.title), style = MaterialTheme.typography.titleLarge)
 
-                val listState = rememberLazyListState()
-
+                val entries = remember(item.entries, item.entryValues) { item.entries.zip(item.entryValues) }
                 LazyColumn(
-                    state = listState,
-                    modifier = Modifier.heightIn(max = 400.dp)
+                    modifier = Modifier.heightIn(max = 310.dp).focusRestorer().focusGroup(),
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    items(item.entries.size) { index ->
-                        val entry = item.entries[index]
-                        val value = item.entryValues[index]
-                        val isChecked = selectedValues.contains(value)
-
-                        Surface(
-                            onClick = {
-                                selectedValues = if (isChecked) {
-                                    selectedValues - value
-                                } else {
-                                    selectedValues + value
-                                }
-                            },
-                            shape = RoundedCornerShape(40.dp),
-                            color = Color.Transparent,
-                            modifier = Modifier.fillMaxWidth()
+                    items(entries) { (entry, value) ->
+                        val checked = value in selectedValues
+                        SettingGlassRow(
+                            modifier = Modifier,
+                            interaction = Modifier.toggleable(
+                                value = checked, role = Role.Checkbox, indication = null, interactionSource = null,
+                                onValueChange = { selectedValues = if (it) selectedValues + value else selectedValues - value },
+                            ),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = entry,
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(entry, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                                 Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = null // Handled by Surface click
+                                    checked = checked, onCheckedChange = null,
+                                    colors = CheckboxDefaults.colors(checkedColor = CinemaCopper, checkmarkColor = CinemaBlack),
                                 )
                             }
                         }
                     }
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 24.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(id = R.string.cancel))
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(onClick = {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    SettingsDialogButton(stringResource(R.string.cancel), onClick = onDismiss)
+                    SettingsDialogButton(stringResource(R.string.ok), isPrimary = true, onClick = {
                         onValuesSelected(selectedValues)
                         onDismiss()
-                    }) {
-                        Text(stringResource(id = R.string.ok))
-                    }
+                    })
                 }
             }
         }
@@ -820,14 +733,7 @@ fun InputDialog(
     val okButtonFocusRequester = remember { FocusRequester() }
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .width(480.dp)
-                .wrapContentHeight()
-        ) {
+        SettingsDialogSurface {
             Column(modifier = Modifier.padding(24.dp)) {
                 Text(
                     text = stringResource(id = item.title),
@@ -841,42 +747,48 @@ fun InputDialog(
                     onValueConfirmed(textValue.text)
                     onDismiss()
                 }
-                OutlinedTextField(
-                    value = textValue,
-                    onValueChange = { newValue ->
-                        val cursorMovedToEnd = newValue.text == textValue.text && newValue.selection == TextRange(newValue.text.length)
-                        if (keepSelection && cursorMovedToEnd) {
-                            textValue = newValue.copy(selection = selectAll)
-                        } else {
-                            keepSelection = false
-                            textValue = newValue
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusProperties { down = okButtonFocusRequester }
-                        // Hardware keyboards / remotes with an Enter key
-                        .onPreviewKeyEvent {
-                            if (it.type == KeyEventType.KeyUp && (it.key == Key.Enter || it.key == Key.NumPadEnter)) {
-                                confirm()
-                                true
-                            } else false
+                var inputFocused by remember { mutableStateOf(false) }
+                GlassSurface(SettingRowRadius, Modifier.fillMaxWidth().height(46.dp), highlighted = inputFocused, subtle = true) {
+                    BasicTextField(
+                        value = textValue,
+                        onValueChange = { newValue ->
+                            val cursorMovedToEnd = newValue.text == textValue.text &&
+                                newValue.selection == TextRange(newValue.text.length)
+                            if (keepSelection && cursorMovedToEnd) {
+                                textValue = newValue.copy(selection = selectAll)
+                            } else {
+                                keepSelection = false
+                                textValue = newValue
+                            }
                         },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = when (item.inputKind) {
-                            InputKind.NUMBER -> KeyboardType.Number
-                            InputKind.SIGNED_DECIMAL -> KeyboardType.Decimal
-                            InputKind.TEXT -> KeyboardType.Text
+                        modifier = Modifier.fillMaxSize().clip(SettingRowShape)
+                            .onFocusChanged { inputFocused = it.isFocused }
+                            .focusProperties { down = okButtonFocusRequester }
+                            .onPreviewKeyEvent {
+                                if (it.type == KeyEventType.KeyUp && (it.key == Key.Enter || it.key == Key.NumPadEnter)) {
+                                    confirm()
+                                    true
+                                } else false
+                            },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = CinemaTextPrimary),
+                        cursorBrush = SolidColor(CinemaCopperLight),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = when (item.inputKind) {
+                                InputKind.NUMBER -> KeyboardType.Number
+                                InputKind.SIGNED_DECIMAL -> KeyboardType.Decimal
+                                InputKind.TEXT -> KeyboardType.Text
+                            },
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { confirm() }),
+                        decorationBox = { inner ->
+                            Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+                                inner()
+                            }
                         },
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { confirm() }),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
                     )
-                )
+                }
 
                 Spacer(modifier = Modifier.height(24.dp))
 
@@ -884,12 +796,12 @@ fun InputDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    VlcDialogButton(
+                    SettingsDialogButton(
                         text = stringResource(id = R.string.cancel),
                         onClick = onDismiss
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    VlcDialogButton(
+                    SettingsDialogButton(
                         text = stringResource(id = R.string.ok),
                         onClick = confirm,
                         isPrimary = true,
@@ -901,6 +813,7 @@ fun InputDialog(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SliderDialog(
     item: SettingItem.Slider,
@@ -912,14 +825,7 @@ fun SliderDialog(
     val okButtonFocusRequester = remember { FocusRequester() }
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp,
-            modifier = Modifier
-                .width(480.dp)
-                .wrapContentHeight()
-        ) {
+        SettingsDialogSurface {
             Column(
                 modifier = Modifier.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -932,42 +838,45 @@ fun SliderDialog(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
                 )
 
-                val displayValue = if (item.valueDisplay == SliderValueDisplay.PERCENT) {
-                    "${(sliderValue.toInt() * 100 / item.max)}%"
-                } else {
-                    sliderValue.toInt().toString()
-                }
-
                 Text(
-                    text = displayValue,
-                    style = MaterialTheme.typography.displayMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    text = sliderValueLabel(item, sliderValue.toInt()),
+                    style = MaterialTheme.typography.displaySmall,
+                    color = CinemaCopper,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(vertical = 24.dp)
                 )
 
-                Slider(
-                    value = sliderValue,
-                    onValueChange = { sliderValue = it },
-                    valueRange = item.min.toFloat()..item.max.toFloat(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .onPreviewKeyEvent {
-                            if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) {
-                                okButtonFocusRequester.requestFocus()
-                                true
-                            } else {
-                                false
+                var sliderFocused by remember { mutableStateOf(false) }
+                GlassSurface(
+                    SettingRowRadius, Modifier.fillMaxWidth(), highlighted = sliderFocused, subtle = true,
+                ) {
+                    Slider(
+                        value = sliderValue,
+                        onValueChange = { sliderValue = it },
+                        valueRange = item.min.toFloat()..item.max.toFloat(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
+                            .onFocusChanged { sliderFocused = it.isFocused }
+                            .clip(SettingRowShape)
+                            .onPreviewKeyEvent {
+                                if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) {
+                                    okButtonFocusRequester.requestFocus()
+                                    true
+                                } else false
                             }
-                        }
-                        .focusProperties { down = okButtonFocusRequester },
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                        inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant
+                            .focusProperties { down = okButtonFocusRequester },
+                        thumb = { Box(Modifier.size(14.dp).background(CinemaFocusTop, CircleShape)) },
+                        track = { state ->
+                            val range = state.valueRange
+                            val width = range.endInclusive - range.start
+                            val fraction = if (width > 0f) ((state.value - range.start) / width).coerceIn(0f, 1f) else 0f
+                            Box(Modifier.fillMaxWidth().height(4.dp).background(CinemaTextMuted.copy(alpha = .30f), CircleShape)) {
+                                Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(
+                                    Brush.horizontalGradient(listOf(CinemaCopperStart, CinemaCopperEnd)), CircleShape,
+                                ))
+                            }
+                        },
                     )
-                )
+                }
 
                 Spacer(modifier = Modifier.height(32.dp))
 
@@ -976,12 +885,12 @@ fun SliderDialog(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    VlcDialogButton(
+                    SettingsDialogButton(
                         text = stringResource(id = R.string.cancel),
                         onClick = onDismiss
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    VlcDialogButton(
+                    SettingsDialogButton(
                         text = stringResource(id = R.string.ok),
                         onClick = {
                             onValueConfirmed(sliderValue.toInt())
@@ -1003,87 +912,39 @@ fun SearchPane(
     onQueryChanged: (String) -> Unit,
     onResultClick: (PreferenceItem) -> Unit,
     focusRequester: FocusRequester,
-    modifier: Modifier = Modifier
+    left: FocusRequester? = null,
+    up: FocusRequester? = null,
 ) {
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
-
-    Column(modifier = modifier.fillMaxSize()) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChanged,
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(focusRequester)
-                // The text field keeps the D-pad down: move to the results
-                .onPreviewKeyEvent {
-                    if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) focusManager.moveFocus(FocusDirection.Down)
-                    else false
-                },
-            placeholder = { Text(stringResource(id = R.string.search)) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() })
+    val resultFocus = remember { FocusRequester() }
+    val matches = remember(results) { results.distinctBy { it.parentScreen to it.key } }
+    Column(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        CinemaSearchField(
+            query, onQueryChanged, stringResource(R.string.search), focusRequester, Modifier.fillMaxWidth(),
+            up = up, down = resultFocus.takeIf { matches.isNotEmpty() }, left = left,
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        if (results.isEmpty() && query.length >= 2) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = stringResource(id = R.string.search_no_result),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        if (matches.isEmpty() && query.length >= 2) {
+            Text(
+                stringResource(R.string.search_no_result), Modifier.padding(top = 12.dp),
+                style = MaterialTheme.typography.bodyLarge, color = CinemaTextMuted,
+            )
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.weight(1f).focusRequester(resultFocus).focusRestorer().focusGroup(),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(results) { item ->
-                    SearchResultItem(item = item, onClick = { onResultClick(item) })
+                itemsIndexed(matches, key = { _, item -> "${item.parentScreen}:${item.key}" }) { index, item ->
+                    BaseSettingItem(
+                        title = item.title,
+                        summary = item.category,
+                        modifier = Modifier.focusProperties {
+                            if (index == 0) this.up = focusRequester
+                            left?.let { this.left = it }
+                        },
+                        onClick = { onResultClick(item) },
+                    )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-fun SearchResultItem(
-    item: PreferenceItem,
-    onClick: () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
-
-    val backgroundColor by animateColorAsState(
-        targetValue = if (isFocused) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f) else Color.Transparent,
-        label = "backgroundColor"
-    )
-
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(40.dp),
-        color = backgroundColor,
-        interactionSource = interactionSource,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (isFocused) MaterialTheme.colorScheme.inverseOnSurface else MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold
-            )
-            if (item.category.isNotEmpty()) {
-                Text(
-                    text = item.category,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (isFocused) MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }

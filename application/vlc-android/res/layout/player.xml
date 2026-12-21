@@ -112,6 +112,12 @@
                 android:layout="@layout/player_hud"
                 android:layout_gravity="bottom" />
 
+        <androidx.appcompat.widget.ViewStubCompat
+                android:id="@+id/player_tv_hud_stub"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout="@layout/player_tv_hud" />
+
         <ImageView
                 android:id="@+id/hinge_go_left"
                 android:layout_width="wrap_content"

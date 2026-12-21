@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
@@ -199,66 +200,91 @@ fun MoreScreenContent(
     val isPreview = LocalInspectionMode.current
     val canReadStorage = if (isPreview) true else Permissions.canReadStorage(LocalContext.current)
 
-    CompositionLocalProvider(LocalBringIntoViewSpec provides TvContentLineBringIntoViewSpec) {
+    val historyTitle = remember { FocusRequester() }
+    val streamsTitle = remember { FocusRequester() }
+    val scroll = rememberScrollState()
+    val laneFocus = rememberCinemaLaneFocus()
+    val showHistory = historyLoading || isWorking || !history.isNullOrEmpty()
+    val hasHistoryCards = !historyLoading && !history.isNullOrEmpty()
+    val hasStreamCards = !streamsLoading && !streams.isNullOrEmpty()
+    laneFocus.trackOrder(buildList {
+        if (hasHistoryCards) add("history")
+        if (hasStreamCards) add("streams")
+    })
+
+    InvalidationComposable(streams) { invalidate ->
+        if (invalidateEntry == MediaListEntry.STREAMS) {
+            onInvalidate { invalidate() }
+            onRefreshDone()
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalBringIntoViewSpec provides TvContentLineBringIntoViewSpec,
+        LocalCinemaShelfFocusFallback provides firstItemFocusRequester,
+    ) {
         Column(
-            modifier = Modifier
-                .focusProperties {
-                    onExit = { onFocusExit() }
-                }
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 96.dp)
-                .focusGroup()
+            Modifier.verticalScroll(scroll).padding(bottom = 96.dp)
+                .focusProperties { onExit = { onFocusExit() } }.focusGroup(),
         ) {
             Row(
                 horizontalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.CenterHorizontally)
-                    .focusProperties {
-                        onEnter = { firstItemFocusRequester.requestFocus() }
+                modifier = Modifier.fillMaxWidth()
+                    .onShelfDpad(Key.DirectionDown) {
+                        if (showHistory) laneFocus.focusControl(historyTitle)
+                        else laneFocus.focusControl(streamsTitle)
                     }
-                    .focusGroup()
+                    .focusProperties { onEnter = { firstItemFocusRequester.requestFocus() } }
+                    .focusGroup(),
             ) {
                 VLCButton(R.drawable.ic_settings, R.string.preferences, modifier = Modifier.focusRequester(firstItemFocusRequester)) {
                     onSettingsClick()
                 }
-                if (canReadStorage)
+                if (canReadStorage) {
                     VLCButton(R.drawable.ic_medialibrary_scan, R.string.refresh) {
-                        if (isPreview || !Medialibrary.getInstance().isWorking) {
-                            onRefreshClick()
+                        if (isPreview || !Medialibrary.getInstance().isWorking) onRefreshClick()
+                    }
+                }
+                VLCButton(R.drawable.ic_more_about, R.string.about) { onAboutClick() }
+            }
+
+            if (showHistory) {
+                ContentLine(
+                    items = history, entry = MediaListEntry.HISTORY,
+                    historyLoading = historyLoading, text = R.string.history,
+                    selection = laneFocus.rememberSelection("history"),
+                    titleModifier = Modifier.focusRequester(historyTitle)
+                        .onShelfDpad(Key.DirectionUp) { laneFocus.focusControl(firstItemFocusRequester) }
+                        .onShelfDpad(Key.DirectionDown) {
+                            if (hasHistoryCards) laneFocus.focusLane("history")
+                            else laneFocus.focusControl(streamsTitle)
+                        },
+                    onMoveUp = { laneFocus.focusControl(historyTitle) },
+                    onMoveDown = { laneFocus.focusControl(streamsTitle) },
+                    onItemClick = { index -> history?.get(index)?.let { onItemClick(it, index) } },
+                )
+            }
+
+            ContentLine(
+                items = streams, entry = MediaListEntry.STREAMS,
+                historyLoading = streamsLoading, text = R.string.streams,
+                selection = laneFocus.rememberSelection("streams"),
+                titleModifier = Modifier.focusRequester(streamsTitle)
+                    .onShelfDpad(Key.DirectionUp) {
+                        when {
+                            hasHistoryCards -> laneFocus.focusLane("history")
+                            showHistory -> laneFocus.focusControl(historyTitle)
+                            else -> laneFocus.focusControl(firstItemFocusRequester)
                         }
                     }
-                VLCButton(R.drawable.ic_more_about, R.string.about) {
-                    onAboutClick()
-                }
-            }
-
-            if (historyLoading || isWorking || !history.isNullOrEmpty()) {
-                ContentLine(
-                    items = history,
-                    entry = MediaListEntry.HISTORY,
-                    historyLoading = historyLoading,
-                    text = R.string.history,
-                    onItemClick = { index -> history?.get(index)?.let { onItemClick(it, index) } }
-                )
-            }
-
-            InvalidationComposable(streams) { invalidate ->
-                if (invalidateEntry == MediaListEntry.STREAMS) {
-                    onInvalidate {
-                        invalidate()
-                    }
-                    onRefreshDone()
-                }
-                ContentLine(
-                    items = streams,
-                    entry = MediaListEntry.STREAMS,
-                    historyLoading = streamsLoading,
-                    text = R.string.streams,
-                    onItemClick = { index -> streams?.get(index)?.let { onItemClick(it, index) } },
-                    onClick = onStreamsTitleClick
-                )
-            }
+                    .onShelfDpad(Key.DirectionDown) {
+                        if (hasStreamCards) laneFocus.focusLane("streams") else true
+                    },
+                onMoveUp = { laneFocus.focusControl(streamsTitle) },
+                onMoveDown = { true },
+                onItemClick = { index -> streams?.get(index)?.let { onItemClick(it, index) } },
+                onClick = onStreamsTitleClick,
+            )
         }
     }
 }

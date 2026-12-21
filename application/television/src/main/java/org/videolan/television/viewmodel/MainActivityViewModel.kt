@@ -38,7 +38,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.videolan.medialibrary.media.MediaLibraryItem
-import org.videolan.television.R
 import org.videolan.television.ui.compose.MainDestination
 import org.videolan.vlc.gui.dialogs.CtxMenuItem
 import org.videolan.tools.KEY_SHOW_WHATS_NEW
@@ -60,29 +59,6 @@ class MainActivityViewModel @Inject constructor(
     private val contextMenuDelegate: ContextMenuDelegate,
     private val medialibraryDelegate: MedialibraryDelegate
 ) : AndroidViewModel(app) {
-
-    val tabs = listOf(
-//        Pair(R.string.search, R.drawable.ic_search),
-        Pair(R.string.video, R.drawable.ic_video),
-        Pair(R.string.audio, R.drawable.ic_menu_audio),
-        Pair(R.string.browse, R.drawable.ic_folder),
-        Pair(R.string.playlists, R.drawable.ic_playlist),
-        Pair(R.string.more, R.drawable.ic_nav_more),
-    )
-
-    val audioTabs = listOf(
-        R.string.artists,
-        R.string.albums,
-        R.string.tracks,
-        R.string.genres,
-        R.string.playlists,
-    )
-
-    val videoTabs = listOf(
-        R.string.video,
-        R.string.playlists,
-    )
-
 
     private val _currentMediaListEntry: MutableStateFlow<MediaListEntry?> = MutableStateFlow(null)
     val currentMediaListEntry: StateFlow<MediaListEntry?> = _currentMediaListEntry.asStateFlow()
@@ -116,8 +92,8 @@ class MainActivityViewModel @Inject constructor(
      *
      * @param show True to show the tabs, false to hide them.
      */
-    fun setShowTabs(show: Boolean) = viewModelScope.launch {
-        _showTabs.emit(show)
+    fun setShowTabs(show: Boolean) {
+        _showTabs.value = show
     }
 
     /**
@@ -163,9 +139,6 @@ class MainActivityViewModel @Inject constructor(
         _currentMediaListEntry.emit(entry)
     }
 
-    private val tabsInfo = mutableMapOf<String, TabInfo>()
-
-
     /**
      * Toggles the editing state of the audio player queue.
      */
@@ -187,20 +160,6 @@ class MainActivityViewModel @Inject constructor(
      * Exposes the medialibrary parsing progress.
      */
     val progress = medialibraryDelegate.progress
-
-    /**
-     * Retrieves the stored tab layout information for a specific key.
-     */
-    fun getTabInfo(key: String): TabInfo? {
-        return tabsInfo[key]
-    }
-
-    /**
-     * Stores tab layout information (position and size) for smooth animations.
-     */
-    fun setTabInfo(key: String, info: TabInfo) {
-        tabsInfo[key] = info
-    }
 
     /**
      * Open the display settings UI for the given media list entry
@@ -291,11 +250,3 @@ data class DisplaySettingsChange(val entry: MediaListEntry, val value: Int)
  * Data class for snackbar notifications.
  */
 data class SnackbarContent(val message:String, val duration:SnackbarDuration = SnackbarDuration.Short)
-
-/**
- * Data class storing the layout information of a tab for focus and animation purposes.
- * @property x The horizontal position in pixels.
- * @property width The width in pixels.
- * @property height The height in pixels.
- */
-data class TabInfo(val x: Int, val width: Int, val height: Int)

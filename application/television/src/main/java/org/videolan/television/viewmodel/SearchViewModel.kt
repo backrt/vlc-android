@@ -25,16 +25,26 @@
 package org.videolan.television.viewmodel
 
 import android.app.Application
+import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.*
+import org.videolan.medialibrary.interfaces.Medialibrary
 import org.videolan.medialibrary.media.SearchAggregate
 import org.videolan.resources.util.getFromMl
 import org.videolan.tools.Settings
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
+
+internal const val MIN_TV_SEARCH_LENGTH = 2
+
+internal data class TvSearchResult(
+    val query: String,
+    val matches: SearchAggregate,
+    val scanning: Boolean,
+)
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
@@ -43,11 +53,17 @@ class SearchViewModel @Inject constructor(app: Application) : TvMediaViewModel(a
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 
-    val searchResult: StateFlow<SearchAggregate?> = _query
-        .debounce(500.milliseconds)
-        .mapLatest { q ->
-            if (q.length < 3) null
-            else getContext().getFromMl { search(q, Settings.includeMissing, false) }
+    internal val searchResult: StateFlow<TvSearchResult?> = combine(
+        query.map { it.trim() }.distinctUntilChanged().debounce(500.milliseconds),
+        Medialibrary.getState().asFlow().onStart { emit(false) }.distinctUntilChanged(),
+        ::Pair,
+    )
+        .mapLatest { (query, scanning) ->
+            if (query.length < MIN_TV_SEARCH_LENGTH) null
+            else {
+                val matches = getContext().getFromMl { search(query, Settings.includeMissing, false) }
+                TvSearchResult(query, matches ?: SearchAggregate(), scanning)
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 

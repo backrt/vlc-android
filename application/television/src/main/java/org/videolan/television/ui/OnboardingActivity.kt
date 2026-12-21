@@ -26,7 +26,6 @@ package org.videolan.television.ui
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import org.videolan.resources.TV_MAIN_ACTIVITY
 import org.videolan.television.ui.compose.composable.screens.OnboardingScreen
@@ -35,7 +34,7 @@ import org.videolan.tools.KEY_TV_ONBOARDING_DONE
 import org.videolan.tools.Settings
 import org.videolan.tools.putSingle
 
-class OnboardingActivity : ComponentActivity() {
+class OnboardingActivity : TvAutoSizeActivity() {
     public override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {

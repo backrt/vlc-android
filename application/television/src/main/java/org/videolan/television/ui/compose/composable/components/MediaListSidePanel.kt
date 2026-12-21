@@ -88,7 +88,7 @@ import androidx.compose.ui.zIndex
 import androidx.core.content.edit
 import kotlinx.coroutines.launch
 import org.videolan.television.R
-import org.videolan.television.ui.compose.theme.Orange500
+import org.videolan.television.ui.compose.theme.CinemaCopper
 import org.videolan.television.ui.compose.utils.VlcPreview
 import org.videolan.television.util.KEY_SIDE_PANEL_DISCOVERED
 import org.videolan.tools.Settings
@@ -208,7 +208,7 @@ fun MediaListSidePanel(modifier: Modifier = Modifier, content: MediaListSidePane
                             scaleY = pulseScale
                             alpha = pulseAlpha * chevronAlphaBase
                         }
-                        .background(Orange500, CircleShape)
+                        .background(CinemaCopper, CircleShape)
                 )
 
             // The Chevron Hint (Visible only when collapsed)

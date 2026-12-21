@@ -24,17 +24,14 @@
 
 package org.videolan.television.ui.compose.composable.items
 
+import org.videolan.television.ui.compose.theme.CinemaCardFocusStroke
 import android.util.Log
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,12 +58,12 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -74,11 +71,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -89,6 +88,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.videolan.medialibrary.interfaces.media.Artist
 import org.videolan.medialibrary.interfaces.media.Genre
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
@@ -102,7 +103,10 @@ import org.videolan.resources.HEADER_ADD_STREAM
 import org.videolan.resources.HEADER_SERVER
 import org.videolan.television.R
 import org.videolan.television.ui.compose.composable.components.ItemOptions
+import org.videolan.television.ui.compose.composable.components.LocalCinemaBrowseAction
+import org.videolan.television.ui.compose.composable.components.specularRim
 import org.videolan.television.ui.compose.composable.components.MiniVisualizer
+import org.videolan.television.ui.compose.theme.CinemaFocusRim
 import org.videolan.television.ui.compose.theme.BlackTransparent50
 import org.videolan.television.ui.compose.theme.BlackTransparent70
 import org.videolan.television.ui.compose.theme.Transparent
@@ -174,55 +178,36 @@ fun AudioItemCard(
     description: String? = null,
     containerColor: Color? = null,
     topStartContent: @Composable (BoxScope.() -> Unit)? = null,
+    cinema: Boolean = LocalCinemaBrowseAction.current != null,
+    focusScale: Float = if (cinema) 1.055f else 1.12f,
+    artworkAspect: Float? = null,
     onClick: () -> Unit
 ) {
     val thumbnail = rememberThumbnail(item, 320)
+    val image = remember(thumbnail) { thumbnail?.asImageBitmap() }
     var focused by remember { mutableStateOf(initialFocused) }
+    val ambient = cinemaCardTint(item, thumbnail, cinema && focused)
     var expanded by remember { mutableStateOf(false) }
 
-    val animDuration = 180
-    val animEasing = FastOutSlowInEasing
-
-    // Pure GPU transform animations - NO layout measurement shifts so grid scroll never jumps!
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.12f else 1.0f,
-        animationSpec = tween(durationMillis = animDuration, easing = animEasing),
-        label = "cardScale"
-    )
-    val cardElevation by animateDpAsState(
-        targetValue = if (focused) 14.dp else 0.dp,
-        animationSpec = tween(durationMillis = animDuration, easing = animEasing),
-        label = "shadowElevation"
-    )
-    val shadowAlpha by animateFloatAsState(
-        targetValue = if (focused) 1f else 0f,
-        animationSpec = tween(durationMillis = animDuration, easing = animEasing),
-        label = "shadowAlpha"
-    )
-    val activeContainerColor by animateColorAsState(
-        targetValue = if (focused) (containerColor ?: MaterialTheme.colorScheme.surfaceVariant) else Transparent,
-        animationSpec = tween(durationMillis = animDuration, easing = animEasing),
-        label = "containerColor"
-    )
-    val outerBorderColor by animateColorAsState(
-        targetValue = if (focused) MaterialTheme.colorScheme.onSurface else Transparent,
-        animationSpec = tween(durationMillis = animDuration, easing = animEasing),
-        label = "outerBorderColor"
-    )
-    val titleTextColor by animateColorAsState(
-        targetValue = if (focused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = tween(durationMillis = animDuration, easing = animEasing),
-        label = "titleTextColor"
-    )
+    val focusLevel = animateFloatAsState(if (focused) 1f else 0f, tween(180), label = "Card focus")
+    val lift = focusScale - 1f
+    val focusContainer = containerColor ?: MaterialTheme.colorScheme.surfaceVariant
+    val focusBorder = CinemaFocusRim
+    val mutedTitle = MaterialTheme.colorScheme.onSurfaceVariant
 
     val isRound = item is Artist || item is Genre
-    val outerShape = RoundedCornerShape(12.dp)
+    val aspectRatio = artworkAspect ?: when {
+        !cinema || isRound -> 1f
+        entry == MediaListEntry.VIDEO_PLAYLISTS -> 16f / 9f
+        else -> 2f / 3f
+    }
+    val corner = if (cinema) 15.dp else 12.dp
+    val outerShape = remember(corner) { RoundedCornerShape(corner) }
 
     // Outer unscaled Box anchors focus and bringIntoView to fixed unscaled grid cell bounds
     // so DPAD LEFT/RIGHT navigation across a row NEVER triggers unpredictable vertical scroll!
     // Only recompose when these change, not on every frame of the focus animation
-    val raised by remember { derivedStateOf { focused || scale > 1.001f } }
-    val showShadow by remember { derivedStateOf { shadowAlpha > 0f } }
+    val raised by remember { derivedStateOf { focused || focusLevel.value > 0f } }
     Box(
         modifier = modifier
             .zIndex(if (raised) 100f else 0f)
@@ -230,11 +215,13 @@ fun AudioItemCard(
                 focused = it.isFocused
             }
     ) {
-        if (showShadow) {
+        if (raised && cinema) {
+            Box(Modifier.matchParentSize().homeCardGlow(ambient) { focusLevel.value * 0.7f })
+        } else if (raised) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .cardShadowLayer({ scale }, { shadowAlpha }, { cardElevation }, outerShape)
+                    .cardShadowLayer({ 1f + lift * focusLevel.value }, { focusLevel.value }, { 14.dp * focusLevel.value }, outerShape)
                     .background(containerColor ?: MaterialTheme.colorScheme.surfaceVariant, outerShape)
             )
         }
@@ -243,10 +230,15 @@ fun AudioItemCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
+                    val scale = 1f + lift * focusLevel.value
                     scaleX = scale
                     scaleY = scale
                 }
-                .cardBackgroundAndBorder(12.dp, 2.5.dp, { activeContainerColor }, { outerBorderColor })
+                .then(if (cinema) Modifier.cinemaCardFilm(corner) { 0.26f + 0.74f * focusLevel.value }
+                    else Modifier.cardBackgroundAndBorder(12.dp, CinemaCardFocusStroke,
+                        { focusContainer.copy(alpha = focusContainer.alpha * focusLevel.value) },
+                        { focusBorder.copy(alpha = focusBorder.alpha * focusLevel.value) },
+                    ))
                 .clip(outerShape)
                 .openDetailsOnKey(item)
                 .combinedClickable(
@@ -270,21 +262,21 @@ fun AudioItemCard(
                 },
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            val thumbShape = if (isRound) CircleShape else RoundedCornerShape(8.dp)
+            val thumbShape = if (isRound) CircleShape else AudioThumbnailShape
                 Box(
                 contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(1F)
+                        .aspectRatio(aspectRatio)
                     .padding(if (isRound) 10.dp else 0.dp)
                     .clip(thumbShape)
-                    .background(if (isRound) Transparent else (containerColor ?: MaterialTheme.colorScheme.surfaceVariant))
+                    .background(if (isRound || cinema) Transparent else (containerColor ?: MaterialTheme.colorScheme.surfaceVariant))
                 ) {
-                    if (thumbnail != null) {
+                    if (image != null) {
                         Image(
-                            bitmap = thumbnail.asImageBitmap(),
+                            bitmap = image,
                             contentDescription = null,
-                            contentScale = ContentScale.Crop,
+                            contentScale = if (cinema && !isRound && aspectRatio < 1f) ContentScale.Fit else ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -293,8 +285,8 @@ fun AudioItemCard(
                             contentDescription = null,
                             colorFilter = ColorFilter.tint(if (item.itemType == MediaLibraryItem.TYPE_DUMMY && (item.id == HEADER_ADD_STREAM || item.id == HEADER_SERVER)) MaterialTheme.colorScheme.primary else WhiteTransparent70),
                             modifier = Modifier
-                                .padding(if (isRound) 12.dp else 24.dp)
-                                .fillMaxSize()
+                                .then(if (cinema) Modifier.size(42.dp)
+                                    else Modifier.padding(if (isRound) 12.dp else 24.dp).fillMaxSize())
                         )
                     }
                     if (item is MediaWrapper && browserRoot)
@@ -316,7 +308,7 @@ fun AudioItemCard(
                                 painter = painterResource(id = R.drawable.ic_check),
                                 contentDescription = stringResource(R.string.media_seen),
                                 modifier = Modifier
-                                    .background(BlackTransparent50, RoundedCornerShape(4.dp))
+                                    .background(BlackTransparent50, AudioBadgeShape)
                                     .padding(4.dp),
                             )
                         }
@@ -347,25 +339,40 @@ fun AudioItemCard(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // The animated color is only read when drawing
+                    val baseStyle = MaterialTheme.typography.labelLarge
+                    val titleStyle = remember(baseStyle, cinema) {
+                        baseStyle.copy(fontWeight = FontWeight.Medium, textAlign = if (cinema) TextAlign.Start else TextAlign.Center)
+                    }
                     BasicText(
                         item.title ?: "",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
-                        color = { titleTextColor },
+                        style = titleStyle,
+                        color = { lerp(mutedTitle, focusBorder, focusLevel.value) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .fadingMarquee(edgeWidth = 4.dp, marqueeOnlyOnFocus = true, isFocused = focused)
+                            .fadingMarquee(edgeWidth = 4.dp, marqueeOnlyOnFocus = true, isFocused = focused, fadeEdges = false)
                     )
                     val context = LocalContext.current
-                    val finalDescription = if (isRound) {
-                        when (item) {
-                            is Artist -> context.resources.getQuantityString(org.videolan.vlc.R.plurals.albums_quantity, item.albumsCount, item.albumsCount)
-                            is Genre -> context.resources.getQuantityString(org.videolan.vlc.R.plurals.track_quantity, item.tracksCount, item.tracksCount)
-                            else -> description ?: item.description
+                    val configuration = LocalConfiguration.current
+                    val summary by produceState<String?>(null, item, configuration) {
+                        if (!isRound) return@produceState
+                        value = withContext(Dispatchers.IO) {
+                            when (item) {
+                                is Artist -> item.albumsCount.let { count ->
+                                    context.resources.getQuantityString(org.videolan.vlc.R.plurals.albums_quantity, count, count)
+                                }
+                                is Genre -> item.tracksCount.let { count ->
+                                    context.resources.getQuantityString(org.videolan.vlc.R.plurals.track_quantity, count, count)
+                                }
+                                else -> null
+                            }
                         }
-                    } else description ?: item.description
-                    val annotatedDescription = if (spannableDescription) finalDescription.getDescriptionAnnotated() else AnnotatedString(finalDescription ?: "")
+                    }
+                    val finalDescription = summary ?: description ?: item.description
+                    val annotatedDescription = remember(finalDescription, spannableDescription) {
+                        if (spannableDescription) finalDescription.getDescriptionAnnotated() else AnnotatedString(finalDescription.orEmpty())
+                    }
                     if (annotatedDescription.isNotEmpty()) {
                         Text(
                             text = annotatedDescription,
@@ -375,10 +382,10 @@ fun AudioItemCard(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
+                            textAlign = if (cinema) TextAlign.Start else TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .fadingMarquee(edgeWidth = 4.dp, marqueeOnlyOnFocus = true, isFocused = focused)
+                                .fadingMarquee(edgeWidth = 4.dp, marqueeOnlyOnFocus = true, isFocused = focused, fadeEdges = false)
                         )
                     }
                 }
@@ -406,13 +413,16 @@ fun AudioItemList(
     onClick: () -> Unit
 ) {
     val thumbnail = rememberThumbnail(item, 320)
+    val image = remember(thumbnail) { thumbnail?.asImageBitmap() }
     var itemHasFocus by remember { mutableStateOf(false) }
     var infoPartHasFocus by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (itemHasFocus) 1.05f else 1f, label = "scale")
-    val baseCornerRadius = 12.dp
-    val topCornerRadius by animateDpAsState(if (itemHasFocus || isFirst) baseCornerRadius else 0.dp, label = "topCornerRadius")
-    val bottomCornerRadius by animateDpAsState(if (itemHasFocus || isLast) baseCornerRadius else 0.dp, label = "bottomCornerRadius")
-    val shape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius, bottomStart = bottomCornerRadius, bottomEnd = bottomCornerRadius)
+    val focusLevel = animateFloatAsState(if (itemHasFocus) 1f else 0f, label = "List card focus")
+    val shape = when {
+        itemHasFocus || isFirst && isLast -> AudioListShape
+        isFirst -> AudioListTopShape
+        isLast -> AudioListBottomShape
+        else -> AudioListMiddleShape
+    }
 
     var expanded by remember { mutableStateOf(false) }
 
@@ -429,11 +439,11 @@ fun AudioItemList(
                 .fillMaxSize()
                 .padding(horizontal = 48.dp)
                 .graphicsLayer {
+                    val scale = 1f + 0.05f * focusLevel.value
                     scaleX = scale
                     scaleY = scale
                 }
-                .shadow(if (itemHasFocus) 12.dp else 0.dp, shape)
-                .border(if (itemHasFocus) 1.dp else 0.dp, WhiteTransparent10, shape)
+                .specularRim(12.dp, subtle = true, focusWidth = CinemaCardFocusStroke, focus = { focusLevel.value }) { 1f }
                 .background(containerColor ?: MaterialTheme.colorScheme.surfaceVariant, shape)
                 .clip(shape)
                 .then(if (actionContent == null) Modifier.openDetailsOnKey(item).combinedClickable(
@@ -478,7 +488,7 @@ fun AudioItemList(
                                     indication = null,
                                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                                 )
-                                .background(if (infoPartHasFocus) WhiteTransparent25 else Transparent, RoundedCornerShape(baseCornerRadius))
+                                .background(if (infoPartHasFocus) WhiteTransparent25 else Transparent, AudioListShape)
                             else Modifier
                         ),
                     contentAlignment = Alignment.CenterStart
@@ -494,9 +504,9 @@ fun AudioItemList(
                             Box(
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                if (thumbnail != null) {
+                                if (image != null) {
                                     Image(
-                                        bitmap = thumbnail.asImageBitmap(),
+                                        bitmap = image,
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
@@ -521,7 +531,7 @@ fun AudioItemList(
                                             painter = painterResource(id = R.drawable.ic_check),
                                             contentDescription = stringResource(R.string.media_seen),
                                             modifier = Modifier
-                                                .background(BlackTransparent50, RoundedCornerShape(4.dp))
+                                                .background(BlackTransparent50, AudioBadgeShape)
                                                 .padding(4.dp),
                                         )
                                     }
@@ -535,7 +545,7 @@ fun AudioItemList(
                                         Box(
                                             Modifier
                                                 .fillMaxSize()
-                                                .background(BlackTransparent50, RoundedCornerShape(4.dp)),
+                                                .background(BlackTransparent50, AudioBadgeShape),
                                             contentAlignment = Alignment.BottomCenter
                                         ) {
                                             MiniVisualizer(MaterialTheme.colorScheme.onSurface, playlistModel)
@@ -559,10 +569,12 @@ fun AudioItemList(
                                 color = if (itemHasFocus) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .fadingMarquee(edgeWidth = 8.dp, marqueeOnlyOnFocus = true, isFocused = itemHasFocus)
+                                    .fadingMarquee(edgeWidth = 8.dp, marqueeOnlyOnFocus = true, isFocused = itemHasFocus, fadeEdges = false)
                             )
                             val finalDescription = description ?: item.description
-                            val annotatedDescription = if (spannableDescription) finalDescription.getDescriptionAnnotated() else AnnotatedString(finalDescription ?: "")
+                            val annotatedDescription = remember(finalDescription, spannableDescription) {
+                                if (spannableDescription) finalDescription.getDescriptionAnnotated() else AnnotatedString(finalDescription.orEmpty())
+                            }
                             if (annotatedDescription.isNotEmpty()) {
                                 Text(
                                     text = annotatedDescription,
@@ -608,6 +620,13 @@ fun AudioItemList(
             expanded = false
         })
 }
+
+private val AudioThumbnailShape = RoundedCornerShape(8.dp)
+private val AudioBadgeShape = RoundedCornerShape(4.dp)
+private val AudioListShape = RoundedCornerShape(12.dp)
+private val AudioListTopShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomEnd = 0.dp, bottomStart = 0.dp)
+private val AudioListBottomShape = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
+private val AudioListMiddleShape = RoundedCornerShape(0.dp)
 
 @Preview(device = "id:tv_1080p")
 @Composable

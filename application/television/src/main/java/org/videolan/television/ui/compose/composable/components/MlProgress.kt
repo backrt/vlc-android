@@ -106,7 +106,7 @@ fun MlProgressContent(
     }
 }
 
-@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF34434e)
+@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF090709)
 @Composable
 private fun MlProgressPreview() {
     VlcPreview {
@@ -118,7 +118,7 @@ private fun MlProgressPreview() {
     }
 }
 
-@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF34434e)
+@Preview(device = "id:tv_1080p", showBackground = true, backgroundColor = 0xFF090709)
 @Composable
 private fun MlProgressDiscoveryPreview() {
     VlcPreview {

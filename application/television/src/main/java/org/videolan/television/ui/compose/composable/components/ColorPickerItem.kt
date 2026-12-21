@@ -24,6 +24,10 @@
 
 package org.videolan.television.ui.compose.composable.components
 
+import org.videolan.television.ui.compose.theme.CinemaTextMuted
+import org.videolan.television.ui.compose.theme.CinemaFocusRim
+import org.videolan.television.ui.compose.theme.CinemaIdleStroke
+import org.videolan.television.ui.compose.theme.CinemaControlFocusStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,7 +73,8 @@ fun ColorPickerItem(
                 onClick = onClick
             )
             .padding(4.dp)
-            .border(1.dp, if (isFocused) Color.White else Color(0xFF9E9E9E), CircleShape)
+            .border(if (isFocused) CinemaControlFocusStroke else CinemaIdleStroke,
+                if (isFocused) CinemaFocusRim else CinemaTextMuted, CircleShape)
             .background(Color(color), CircleShape),
         contentAlignment = Alignment.Center
     ) {

@@ -29,12 +29,22 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+internal val CinemaCardFocusStroke = 3.dp
+internal val CinemaControlFocusStroke = 2.5.dp
+internal val CinemaIdleStroke = 1.dp
+
 @Immutable
 data class VlcDimens(
     val itemFocusGlowRadius: Dp = 16.dp,
     val overscanHorizontal: Dp = 56.dp,
     val overscanVertical: Dp = 28.dp,
-    val miniPlayerWidth: Dp = 212.dp
+    val miniPlayerWidth: Dp = 212.dp,
+    val cinemaOverscanFraction: Float = 0.05f,
+    val cinemaHeroFraction: Float = 0.54f,
+    val cinemaNavigationHeight: Dp = 36.dp,
+    val cinemaFocusScale: Float = 1.07f,
+    val cinemaVideoWidth: Dp = 212.dp,
+    val cinemaSquareWidth: Dp = 128.dp,
 )
 
 val LocalVlcDimens = staticCompositionLocalOf { VlcDimens() }

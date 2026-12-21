@@ -24,6 +24,9 @@
 
 package org.videolan.television.ui.compose.composable.items
 
+import org.videolan.television.ui.compose.theme.CinemaControlFocusStroke
+import org.videolan.television.ui.compose.theme.CinemaFocusRim
+import androidx.compose.foundation.border
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -101,6 +104,7 @@ fun BookmarkItem(
 
                 }
                 .background(if (isFocused) WhiteTransparent10 else Transparent, RoundedCornerShape(8.dp))
+                .then(if (isFocused) Modifier.border(CinemaControlFocusStroke, CinemaFocusRim, RoundedCornerShape(8.dp)) else Modifier)
                 .padding(vertical = 16.dp)
                 .focusable()
         ) {

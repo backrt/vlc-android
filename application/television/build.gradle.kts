@@ -44,6 +44,7 @@ android {
 }
 
 dependencies {
+    implementation("com.github.JessYanCoding:AndroidAutoSize:v1.2.1")
     implementation(project(":application:vlc-android"))
     api(project(":application:moviepedia"))
     implementation(libs.tv.lifecycle.runtime.ktx)
@@ -57,6 +58,8 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.paging.compose)
+    implementation(libs.androidx.leanback)
+    implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.compose.animation.graphics)
     implementation(libs.kotlinx.collections.immutable)
 
