@@ -24,23 +24,32 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.lists.CinemaNativeShelf
+import org.videolan.television.ui.compose.composable.lists.LeanbackVerticalShelves
+import org.videolan.television.ui.compose.composable.lists.rememberCinemaShelvesMemory
+import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
+import org.videolan.television.ui.compose.composable.lists.catalogArtwork
+import org.videolan.television.ui.compose.composable.lists.shelfCard
+import org.videolan.television.ui.compose.composable.lists.openMedia
+import org.videolan.television.viewmodel.isTvSearchable
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
@@ -71,8 +80,6 @@ import org.videolan.medialibrary.stubs.StubArtist
 import org.videolan.medialibrary.stubs.StubGenre
 import org.videolan.medialibrary.stubs.StubMediaWrapper
 import org.videolan.television.R
-import org.videolan.television.metadata.ArtworkPalette
-import org.videolan.television.metadata.MediaArtwork
 import org.videolan.television.showcase.LocalTvShowcaseCatalog
 import org.videolan.television.ui.TvUtil
 import org.videolan.television.ui.compose.composable.components.CinemaAction
@@ -82,29 +89,25 @@ import org.videolan.television.ui.compose.composable.components.CinemaSubpageBar
 import org.videolan.television.ui.compose.composable.components.CinemaSubpageInset
 import org.videolan.television.ui.compose.composable.components.GlassIconButton
 import org.videolan.television.ui.compose.composable.components.cinemaAtmosphere
-import org.videolan.television.ui.compose.composable.components.ItemOptions
+import org.videolan.television.ui.compose.composable.components.PlaybackItemOptions
+import org.videolan.television.ui.compose.composable.components.hasCinemaDetails
 import org.videolan.television.ui.compose.composable.components.openCinemaDetails
 import org.videolan.television.ui.compose.composable.items.getVideoDescription
 import org.videolan.television.ui.compose.composable.lists.CinemaShelfCard
-import org.videolan.television.ui.compose.composable.lists.CinemaShelfSelection
 import org.videolan.television.ui.compose.composable.lists.onShelfDpad
-import org.videolan.television.ui.compose.composable.lists.rememberCinemaLaneFocus
-import org.videolan.television.ui.compose.composable.lists.LeanbackCinemaShelf
 import org.videolan.television.ui.compose.composable.lists.LocalCinemaShelfFocusFallback
-import org.videolan.television.ui.compose.composable.lists.ShowcaseMediaRow
 import org.videolan.television.ui.compose.composable.lists.shelfAudioDescription
 import org.videolan.television.ui.compose.theme.CinemaCopperLight
 import org.videolan.television.ui.compose.theme.CinemaTextMuted
 import org.videolan.television.ui.compose.theme.CinemaTextPrimary
 import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.television.ui.compose.utils.homeMediaKey
-import org.videolan.television.viewmodel.MIN_TV_SEARCH_LENGTH
 import org.videolan.television.viewmodel.SearchViewModel
 import org.videolan.television.util.FAVORITE_FLAG
 import org.videolan.tools.firstLetterUppercase
 import org.videolan.vlc.gui.helpers.getTvIconRes
+import org.videolan.vlc.media.MediaUtils
 import org.videolan.vlc.util.MediaListEntry
-import org.videolan.vlc.util.ThumbnailsProvider
 import org.videolan.vlc.util.generateResolutionClass
 
 @Composable
@@ -138,10 +141,10 @@ private fun SearchScreen(
     val back = remember { FocusRequester() }
     val voice = remember { FocusRequester() }
     val suggestions = remember { FocusRequester() }
-    val scroll = rememberScrollState()
-    val laneFocus = rememberCinemaLaneFocus()
+    val memory = rememberCinemaShelvesMemory()
+    var menu by remember { mutableStateOf<MediaLibraryItem?>(null) }
     val dims = VlcTVTheme.dimens
-    val initial = query.trim().length < MIN_TV_SEARCH_LENGTH
+    val initial = !query.isTvSearchable()
     val lanes = remember(searchResult) { searchResult?.lanes().orEmpty() }
     val loading = !initial && (searchResult == null || (lanes.isEmpty() && scanning))
     val demo = remember(catalog, query, initial, loading, lanes) {
@@ -152,13 +155,25 @@ private fun SearchScreen(
         }
     }
     val showSuggestions = query.isBlank() && catalog.enabled
-    val laneKeys = if (loading) emptyList() else if (demo.isNotEmpty()) listOf("showcase") else lanes.map { it.entry.name }
-    laneFocus.trackOrder(laneKeys)
-    val suggestionFocus = suggestions.takeIf { showSuggestions }
-    val enterResults: () -> Boolean = {
-        val first = laneKeys.firstOrNull()
-        first != null && laneFocus.focusLane(first)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val open: (MediaLibraryItem) -> Unit = { item ->
+        activity?.let {
+            TvUtil.openMedia(it, item)
+            it.finish()
+        }
     }
+    val shelves = if (loading) emptyList() else if (demo.isNotEmpty()) {
+        val cards = remember(demo, catalog, dims.cinemaVideoWidth) {
+            demo.map { it.shelfCard(catalog, dims.cinemaVideoWidth) }
+        }
+        listOf(CinemaNativeShelf(
+            "showcase", stringResource(R.string.tv_search_showcase_results), cards,
+            dims.cinemaVideoWidth / (16f / 9f),
+        ) { key -> demo.firstOrNull { it.id == key }?.let { catalog.openMedia(context, it) } })
+    } else lanes.map { lane -> searchShelf(lane, onMenu = { menu = it }, onClick = open) }
+    val suggestionFocus = suggestions.takeIf { showSuggestions }
+    val enterResults = { shelves.isNotEmpty() && memory.enter() }
 
     if (!LocalInspectionMode.current) LaunchedEffect(Unit) { field.requestFocus() }
 
@@ -175,7 +190,7 @@ private fun SearchScreen(
                     onMoveDown = enterResults,
                 )
                 GlassIconButton(
-                    Icons.Default.Mic, R.string.tv_search_voice, down = suggestionFocus, subtle = true,
+                    Icons.Default.Mic, R.string.tv_search_voice, down = suggestionFocus,
                     modifier = Modifier.focusRequester(voice).focusProperties { left = field }
                         .onShelfDpad(Key.DirectionDown, enterResults),
                     onClick = onVoiceSearchClick,
@@ -199,7 +214,7 @@ private fun SearchScreen(
                         repeat(3) { CinemaCatalogSkeleton(true, Modifier.width(dims.cinemaVideoWidth)) }
                     }
                 }
-                laneKeys.isEmpty() -> Column(
+                shelves.isEmpty() -> Column(
                     Modifier.padding(horizontal = CinemaSubpageInset).padding(top = 72.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -209,33 +224,29 @@ private fun SearchScreen(
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
-                else -> Column(
-                    Modifier.weight(1f).verticalScroll(scroll).padding(top = 24.dp, bottom = dims.overscanVertical).focusGroup(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    for (lane in lanes) key(lane.entry) {
-                        val laneKey = lane.entry.name
-                        SearchCategory(
-                            lane, laneFocus.rememberSelection(laneKey),
-                            onMoveUp = { laneFocus.move(laneKeys, laneKey, -1) { laneFocus.focusControl(field) } },
-                            onMoveDown = { laneFocus.move(laneKeys, laneKey, 1) { true } },
-                        ) { item ->
-                            activity?.let {
-                                TvUtil.openMedia(it, item)
-                                it.finish()
-                            }
-                        }
-                    }
-                    if (demo.isNotEmpty()) {
-                        ShowcaseMediaRow(
-                            stringResource(R.string.tv_search_showcase_results), demo,
-                            CinemaSubpageInset, 16f / 9f, dims.cinemaVideoWidth, showDetail = true,
-                            selection = laneFocus.rememberSelection("showcase"),
-                            onMoveUp = { laneFocus.focusControl(field) }, onMoveDown = { true },
-                        )
-                    }
+                else -> LeanbackVerticalShelves(
+                    shelves, memory, CinemaSubpageInset, dims.overscanVertical,
+                    Modifier.weight(1f).padding(top = 12.dp), onFocus = {}, onUp = field::tryCinemaFocus,
+                )
+            }
+        }
+        menu?.let { item ->
+            fun queue(next: Boolean) {
+                scope.launch {
+                    val tracks = if (item is MediaWrapper) arrayOf(item) else withContext(Dispatchers.IO) { item.tracks }
+                    if (next) MediaUtils.insertNext(context, tracks) else MediaUtils.appendMedia(context, tracks)
                 }
             }
+            val playable = item is MediaWrapper || item.tracksCount > 0
+            PlaybackItemOptions(
+                item, onDismiss = { menu = null },
+                onPlay = if (playable) ({
+                    if (item is MediaWrapper) open(item) else MediaUtils.playTracks(context, item, 0)
+                }) else null,
+                onNext = if (playable) ({ queue(next = true) }) else null,
+                onAppend = if (playable) ({ queue(next = false) }) else null,
+                onDetails = if (item.hasCinemaDetails()) ({ openCinemaDetails(context, item, released = true) }) else null,
+            )
         }
     }
 }
@@ -290,13 +301,11 @@ private fun SearchAggregate.lanes() = listOf(
 ).filter { it.media.isNotEmpty() }
 
 @Composable
-private fun SearchCategory(
+private fun searchShelf(
     lane: SearchLane,
-    selection: CinemaShelfSelection,
-    onMoveUp: () -> Boolean,
-    onMoveDown: () -> Boolean,
+    onMenu: (MediaLibraryItem) -> Unit,
     onClick: (MediaLibraryItem) -> Unit,
-) {
+): CinemaNativeShelf {
     val dims = VlcTVTheme.dimens
     val context = LocalContext.current
     val wide = lane.entry == MediaListEntry.VIDEO
@@ -317,27 +326,16 @@ private fun SearchCategory(
             )
         }
     }
-    var menu by remember { mutableStateOf<Pair<MediaLibraryItem, Int>?>(null) }
-    Column {
-        Text(stringResource(lane.title).firstLetterUppercase(), Modifier.padding(horizontal = CinemaSubpageInset),
-            style = MaterialTheme.typography.titleLarge)
-        Box {
-            LeanbackCinemaShelf(
-                cards, CinemaSubpageInset, artworkHeight = if (wide) width / (16f / 9f) else width,
-                selection = selection, onMoveUp = onMoveUp, onMoveDown = onMoveDown,
-                loadArtwork = { card ->
-                    items[card.key]?.let { ThumbnailsProvider.obtainBitmap(it, pixels) }
-                        ?.let { MediaArtwork(it, ArtworkPalette.fallback) }
-                },
-                onOptions = { key, position ->
-                    items[key]?.let { menu = it to position } != null
-                },
-                onDetails = { key, released -> items[key]?.let { openCinemaDetails(context, it, released) } == true },
-                onClick = { items[it]?.let(onClick) },
-            )
-            menu?.let { (item, position) -> ItemOptions(item, position, lane.entry, onDismiss = { menu = null }) }
-        }
-    }
+    return CinemaNativeShelf(
+        lane.entry.name, stringResource(lane.title).firstLetterUppercase(), cards,
+        if (wide) width / (16f / 9f) else width,
+        loadArtwork = { card -> items[card.key]?.catalogArtwork(wide) },
+        onOptions = { key, _ ->
+            items[key]?.takeIf { it is MediaWrapper || it.tracksCount > 0 || it.hasCinemaDetails() }
+                ?.let(onMenu) != null
+        },
+        onDetails = { key, released -> items[key]?.let { openCinemaDetails(context, it, released) } == true },
+    ) { items[it]?.let(onClick) }
 }
 
 @Preview(device = "id:tv_1080p")

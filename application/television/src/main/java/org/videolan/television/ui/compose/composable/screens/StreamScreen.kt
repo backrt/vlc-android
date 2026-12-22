@@ -24,22 +24,21 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.lists.CinemaShelfCard
+import org.videolan.television.ui.compose.composable.lists.CinemaShelfDevice
+import org.videolan.television.ui.compose.composable.lists.CinemaGridItem
+import org.videolan.television.ui.compose.composable.lists.LeanbackVerticalGrid
+import org.videolan.television.ui.compose.composable.lists.rememberCinemaVerticalSelection
+import org.videolan.television.ui.compose.composable.lists.onShelfDpad
+import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
 import android.content.ClipboardManager
+import android.widget.Toast
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.*
@@ -47,22 +46,20 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -85,19 +82,20 @@ import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.television.R
 import org.videolan.television.showcase.LocalTvShowcaseCatalog
 import org.videolan.television.showcase.showSelection
+import org.videolan.television.ui.compose.composable.components.CinemaButton
 import org.videolan.television.ui.compose.composable.components.CinemaAction
-import org.videolan.television.ui.compose.composable.components.CinemaWideCard
 import org.videolan.television.ui.compose.composable.components.GlassSurface
-import org.videolan.television.ui.compose.composable.components.ItemOptions
-import org.videolan.television.ui.compose.composable.components.openDetailsOnKey
+import org.videolan.television.ui.compose.composable.components.PlaybackItemOptions
+import org.videolan.television.ui.compose.composable.components.hasCinemaDetails
+import org.videolan.television.ui.compose.composable.components.openCinemaDetails
 import org.videolan.television.ui.compose.composable.components.cinemaAtmosphere
 import org.videolan.television.ui.compose.theme.CinemaTextMuted
-import org.videolan.television.ui.compose.utils.TvGridBringIntoViewSpec
 import org.videolan.television.ui.compose.utils.homeMediaKey
 import org.videolan.television.ui.compose.utils.VlcPreview
-import org.videolan.tools.isValidUrl
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.videolan.vlc.media.MediaUtils
-import org.videolan.vlc.util.MediaListEntry
 import org.videolan.vlc.viewmodels.StreamsModel
 import java.util.Locale
 
@@ -119,8 +117,8 @@ fun StreamScreen(
         clipboardChecked = true
         val clipBoardManager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val text = clipBoardManager?.primaryClip?.getItemAt(0)?.text?.toString()
-        if (text.isValidUrl()) {
-            urlText = text
+        text?.let(::normalizedStreamAddress)?.let {
+            urlText = it
             showClipboardHint = true
         }
     }
@@ -134,21 +132,23 @@ fun StreamScreen(
             showClipboardHint = false
         },
         onPlayClick = {
-            if (it.isNotBlank()) {
-                val mw = MLServiceLocator.getAbstractMediaWrapper(it.trim().toUri())
-                MediaUtils.openMedia(context, mw)
-                urlText = ""
-            }
+            MediaUtils.openMedia(context, MLServiceLocator.getAbstractMediaWrapper(it.toUri()))
+            urlText = ""
+            showClipboardHint = false
         },
         onItemClick = {
             MediaUtils.openMedia(context, it as? MediaWrapper)
         },
         embeddedInTvShell = embeddedInTvShell,
         navFocus = navFocus,
+        onRemoveHistory = { media ->
+            val removed = withContext(Dispatchers.IO) { media.removeFromHistory() }
+            if (removed) streamsModel.refresh()
+            removed
+        },
     )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StreamScreen(
     dataset: List<MediaLibraryItem>,
@@ -159,11 +159,25 @@ fun StreamScreen(
     onItemClick: (MediaLibraryItem) -> Unit,
     embeddedInTvShell: Boolean = false,
     navFocus: FocusRequester? = null,
+    onRemoveHistory: (suspend (MediaWrapper) -> Boolean)? = null,
 ) {
     val address = remember { FocusRequester() }
     val play = remember { FocusRequester() }
-    val historyFocus = remember { FocusRequester() }
+    val historyFocus = rememberCinemaVerticalSelection()
+    var returnToPlay by remember { mutableStateOf(false) }
+    val enterHistory: (Boolean) -> Boolean = {
+        returnToPlay = it
+        historyFocus.enter()
+    }
+    val leaveHistory = { if (returnToPlay) play.tryCinemaFocus() else address.tryCinemaFocus() }
     var editing by remember { mutableStateOf(false) }
+    var invalidAddress by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun submit() {
+        val addressToPlay = normalizedStreamAddress(urlText)
+        invalidAddress = addressToPlay == null
+        addressToPlay?.let(onPlayClick)
+    }
     if (!embeddedInTvShell) LaunchedEffect(Unit) { address.requestFocus() }
     val catalog = LocalTvShowcaseCatalog.current
     val context = LocalContext.current
@@ -181,24 +195,33 @@ fun StreamScreen(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             StreamUrlField(
-                value = urlText, onValueChange = onUrlChange,
+                value = urlText, onValueChange = {
+                    invalidAddress = false
+                    onUrlChange(it)
+                },
+                onSubmit = ::submit,
                 editing = editing, onEditingChange = { editing = it },
                 address = address, play = play, nav = navFocus,
-                history = historyFocus.takeIf { hasHistory }, modifier = Modifier.weight(1f),
+                onHistory = if (hasHistory) ({ enterHistory(false) }) else null, modifier = Modifier.weight(1f),
             )
             CinemaAction(
                 R.string.tv_cinema_open_stream, Icons.AutoMirrored.Filled.Send,
                 modifier = Modifier.focusRequester(play).focusProperties {
                     left = address
                     if (navFocus != null) up = navFocus
-                    if (hasHistory) down = historyFocus
-                },
+                }.onShelfDpad(Key.DirectionDown) { hasHistory && enterHistory(true) },
                 prominent = true,
             ) {
-                if (urlText.isBlank()) editing = true else onPlayClick(urlText)
+                submit()
             }
         }
-        if (showClipboardHint) {
+        if (invalidAddress) {
+            Text(
+                stringResource(if (urlText.isBlank()) R.string.tv_stream_address_required else R.string.tv_stream_address_invalid),
+                color = Color(0xFFE5A096), style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        } else if (showClipboardHint) {
             Text(stringResource(org.videolan.vlc.R.string.copied_from_clipboard),
                 color = CinemaCopperLight, style = MaterialTheme.typography.bodySmall)
         }
@@ -208,43 +231,47 @@ fun StreamScreen(
             Text(stringResource(R.string.tv_cinema_stream_empty), color = CinemaTextMuted,
                 style = MaterialTheme.typography.bodyMedium)
         } else {
-            val history = remember(dataset) { dataset.distinctBy { it.homeMediaKey() } }
-            CompositionLocalProvider(LocalBringIntoViewSpec provides TvGridBringIntoViewSpec) {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(260.dp),
-                    modifier = Modifier.weight(1f).fillMaxWidth().focusRequester(historyFocus).focusRestorer().focusGroup(),
-                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 26.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    items(showcaseHistory, key = { it.id }, contentType = { "showcase-stream" }) { stream ->
-                        CinemaWideCard(
-                            title = stream.title, detail = AnnotatedString(stream.detail),
-                            icon = painterResource(R.drawable.ic_stream_big),
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { catalog.showSelection(context, stream.title) },
-                        )
-                    }
-                    itemsIndexed(history, key = { _, item -> item.homeMediaKey() }, contentType = { _, _ -> "stream" }) { index, item ->
-                        val uri = (item as? MediaWrapper)?.uri
-                        val networkLabel = listOfNotNull(
-                            uri?.scheme?.uppercase(Locale.ROOT),
-                            uri?.host?.takeIf { it.isNotBlank() },
-                        ).joinToString(" · ")
-                        var showOptions by remember { mutableStateOf(false) }
-                        Box {
-                            CinemaWideCard(
-                                title = item.title.orEmpty(),
-                                detail = AnnotatedString(networkLabel),
-                                icon = painterResource(R.drawable.ic_stream_big),
-                                modifier = Modifier.fillMaxWidth().openDetailsOnKey(item),
-                                onLongClick = { showOptions = true },
-                                onClick = { onItemClick(item) },
-                            )
-                            if (showOptions) ItemOptions(item, index, MediaListEntry.STREAMS, onDismiss = { showOptions = false })
-                        }
-                    }
+            val history = remember(dataset) { dataset.associateBy { it.homeMediaKey() } }
+            val demo = remember(showcaseHistory) { showcaseHistory.associateBy { it.id } }
+            val cells = remember(history, demo) {
+                val cards = demo.values.map { stream ->
+                    CinemaShelfCard(stream.id, stream.title, 0.dp, R.drawable.ic_stream_big,
+                        detail = stream.detail, device = CinemaShelfDevice())
+                } + history.map { (key, item) ->
+                    val uri = (item as? MediaWrapper)?.uri
+                    val label = listOfNotNull(uri?.scheme?.uppercase(Locale.ROOT), uri?.host?.takeIf { it.isNotBlank() })
+                        .joinToString(" · ")
+                    CinemaShelfCard(key, item.title.orEmpty(), 0.dp, R.drawable.ic_stream_big,
+                        detail = label, device = CinemaShelfDevice())
                 }
+                cards.mapIndexed { index, card -> CinemaGridItem(card, index) }
+            }
+            var options by remember { mutableStateOf<MediaWrapper?>(null) }
+            LeanbackVerticalGrid(
+                cells, historyFocus, Modifier.weight(1f), fixedColumns = 3, cardHeight = 92.dp,
+                inset = 12.dp, bottomInset = 26.dp, up = leaveHistory,
+                onOptions = { cell -> (history[cell.card.key] as? MediaWrapper)?.let { options = it } != null },
+                onDetails = { cell, released ->
+                    history[cell.card.key]?.let { openCinemaDetails(context, it, released) } == true
+                },
+            ) { cell ->
+                history[cell.card.key]?.let(onItemClick)
+                demo[cell.card.key]?.let { catalog.showSelection(context, it.title) }
+            }
+            options?.let { media ->
+                PlaybackItemOptions(
+                    media, onDismiss = { options = null },
+                    onPlay = { onItemClick(media) },
+                    onNext = { MediaUtils.insertNext(context, media) },
+                    onAppend = { MediaUtils.appendMedia(context, media) },
+                    onDetails = if (media.hasCinemaDetails()) ({ openCinemaDetails(context, media, released = true) }) else null,
+                    onRemoveHistory = if (onRemoveHistory != null && media.id > 0L) ({
+                        scope.launch {
+                            if (onRemoveHistory(media)) address.tryCinemaFocus()
+                            else Toast.makeText(context, R.string.tv_stream_remove_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    }) else null,
+                )
             }
         }
     }
@@ -255,19 +282,19 @@ fun StreamScreen(
 private fun StreamUrlField(
     value: String,
     onValueChange: (String) -> Unit,
+    onSubmit: () -> Unit,
     editing: Boolean,
     onEditingChange: (Boolean) -> Unit,
     address: FocusRequester,
     play: FocusRequester,
     nav: FocusRequester?,
-    history: FocusRequester?,
+    onHistory: (() -> Boolean)?,
     modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val editor = remember { FocusRequester() }
     val hint = stringResource(R.string.tv_stream_url_hint)
     val textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
-    var focused by remember { mutableStateOf(false) }
     var imeShown by remember { mutableStateOf(false) }
     var editorFocused by remember { mutableStateOf(false) }
     var returnToAddress by remember { mutableStateOf(false) }
@@ -299,8 +326,8 @@ private fun StreamUrlField(
         }
     }
 
-    GlassSurface(radius = 18.dp, modifier = modifier.height(52.dp), highlighted = focused || editing, subtle = true) {
-        if (editing) {
+    if (editing) {
+        GlassSurface(radius = 18.dp, modifier = modifier.height(52.dp), highlighted = true, subtle = true) {
             BasicTextField(
                 value = value, onValueChange = onValueChange,
                 modifier = Modifier.fillMaxSize().focusRequester(editor).onFocusChanged {
@@ -308,15 +335,15 @@ private fun StreamUrlField(
                     else if (editorFocused) finishEditing(restoreFocus = false)
                 }.onPreviewKeyEvent { event ->
                     val target = when (event.key) {
-                        Key.DirectionUp -> nav
-                        Key.DirectionDown -> history
+                        Key.DirectionUp -> nav?.let { it::tryCinemaFocus }
+                        Key.DirectionDown -> onHistory
                         else -> null
                     }
                     if (imeVisible || target == null) false
                     else {
                         if (event.type == KeyEventType.KeyUp) {
                             finishEditing(restoreFocus = false)
-                            target.requestFocus()
+                            target()
                         }
                         true
                     }
@@ -327,7 +354,10 @@ private fun StreamUrlField(
                     autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done,
                     showKeyboardOnFocus = false,
                 ),
-                keyboardActions = KeyboardActions(onDone = { finishEditing() }),
+                keyboardActions = KeyboardActions(onDone = {
+                    finishEditing()
+                    onSubmit()
+                }),
                 decorationBox = { inner ->
                     Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
                         if (value.isEmpty()) Text(hint, style = textStyle, color = CinemaTextWeak)
@@ -335,28 +365,26 @@ private fun StreamUrlField(
                     }
                 },
             )
-        } else {
-            Box(
-                Modifier.fillMaxSize().focusRequester(address).focusProperties {
-                    if (nav != null) up = nav
-                    if (history != null) down = history
-                    right = play
-                }.onFocusChanged { focused = it.isFocused }
-                    .clip(StreamFieldShape)
-                    .clickable(interactionSource = null, indication = null, role = Role.Button) { onEditingChange(true) }
-                    .semantics { if (value.isNotEmpty()) contentDescription = hint }
-                    .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(value.ifEmpty { hint }, style = textStyle,
-                    color = if (value.isEmpty()) CinemaTextWeak else textStyle.color,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        }
+    } else {
+        CinemaButton(
+            onClick = { onEditingChange(true) },
+            modifier = modifier.height(52.dp).focusRequester(address).focusProperties {
+                if (nav != null) up = nav
+                right = play
+            }.onShelfDpad(Key.DirectionDown) { onHistory?.invoke() == true }.semantics { if (value.isNotEmpty()) contentDescription = hint },
+            radius = 18.dp,
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                value.ifEmpty { hint }, modifier = Modifier.padding(horizontal = 16.dp),
+                fontSize = textStyle.fontSize,
+                color = if (value.isEmpty()) CinemaTextMuted else LocalContentColor.current,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
-
-private val StreamFieldShape = RoundedCornerShape(18.dp)
 
 @Preview(device = "id:tv_1080p")
 @Composable

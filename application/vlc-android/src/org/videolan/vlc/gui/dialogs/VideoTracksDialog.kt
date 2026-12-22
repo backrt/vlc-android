@@ -24,6 +24,8 @@
 
 package org.videolan.vlc.gui.dialogs
 
+import org.videolan.vlc.gui.applyTvActionChrome
+import org.videolan.vlc.gui.applyTvFocusableChrome
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -55,13 +57,19 @@ import org.videolan.vlc.util.isTalkbackIsEnabled
 import org.videolan.vlc.isVLC4
 
 class VideoTracksDialog : VLCBottomSheetDialogFragment() {
+    override val cinemaTvDialog = true
+
     override fun getDefaultState(): Int = STATE_EXPANDED
 
     override fun needToManageOrientation(): Boolean = true
 
     private lateinit var binding: PlayerOverlayTracksBinding
 
-    override fun initialFocusedView(): View = binding.subtitleTracks.emptyView
+    override fun initialFocusedView(): View {
+        if (!useCinemaTvDialog) return binding.subtitleTracks.emptyView
+        return listOf(binding.subtitleTracks.trackMore, binding.audioTracks.trackMore, binding.subtitleTracks.emptyView)
+            .firstOrNull { it.isShown } ?: binding.root
+    }
 
     override fun allowRemote() = true
 
@@ -131,7 +139,7 @@ class VideoTracksDialog : VLCBottomSheetDialogFragment() {
     } else trackList as Array<VlcTrack>
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
-        binding = PlayerOverlayTracksBinding.inflate(layoutInflater, container, false)
+        binding = PlayerOverlayTracksBinding.inflate(if (useCinemaTvDialog) inflater else layoutInflater, container, false)
         return binding.root
     }
 
@@ -190,6 +198,7 @@ class VideoTracksDialog : VLCBottomSheetDialogFragment() {
             binding.audioTracks.options.collapse()
         }
         super.onViewCreated(view, savedInstanceState)
+        if (useCinemaTvDialog) view.applyTvFocusableChrome()
         PlaybackService.serviceFlow.onEach { onServiceChanged(it) }.launchIn(lifecycleScope)
     }
 
@@ -207,7 +216,10 @@ class VideoTracksDialog : VLCBottomSheetDialogFragment() {
     }
 
     private fun generateOptionItem(parent: ViewGroup, title: String, @DrawableRes icon: Int, optionId: VideoTrackOption) {
-        val view = layoutInflater.inflate(R.layout.player_overlay_track_option_item, null)
+        val view = if (useCinemaTvDialog)
+            LayoutInflater.from(parent.context).inflate(R.layout.player_overlay_track_option_item, parent, false)
+        else layoutInflater.inflate(R.layout.player_overlay_track_option_item, null)
+        if (useCinemaTvDialog) view.applyTvActionChrome()
         view.findViewById<TextView>(R.id.option_title).text = title
         view.findViewById<ImageView>(R.id.option_icon).setImageBitmap(requireContext().getBitmapFromDrawable(icon))
         view.setOnClickListener {

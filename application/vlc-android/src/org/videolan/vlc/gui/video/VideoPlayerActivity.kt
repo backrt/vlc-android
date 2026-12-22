@@ -20,6 +20,7 @@
 
 package org.videolan.vlc.gui.video
 
+import org.videolan.vlc.gui.tvUiInflater
 import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.app.Activity
@@ -329,6 +330,8 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     private val playerKeyListenerDelegate: PlayerKeyListenerDelegate by lazy(LazyThreadSafetyMode.NONE) { PlayerKeyListenerDelegate(this@VideoPlayerActivity) }
     val tipsDelegate: VideoTipsDelegate by lazy(LazyThreadSafetyMode.NONE) { VideoTipsDelegate(this@VideoPlayerActivity) }
     var isTv: Boolean = false
+    internal fun tvHudLayoutInflater() = if (isLocalTvHudPlayback) tvUiInflater() else layoutInflater
+
     internal val isLocalTvHudPlayback: Boolean
         get() = isTv && displayManager.isPrimary && !displayManager.isOnRenderer &&
             !isInPictureInPictureMode && !isBenchmark && !isNavMenu && menuIdx < 0 && fov == 0f &&

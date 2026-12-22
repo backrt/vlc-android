@@ -1,5 +1,7 @@
 package org.videolan.vlc.gui.dialogs
 
+import org.videolan.vlc.gui.tvUiContext
+import org.videolan.vlc.gui.applyTvDialogChrome
 import android.app.Dialog
 import android.content.DialogInterface
 import android.content.res.Configuration
@@ -27,8 +29,13 @@ import org.videolan.vlc.util.isTalkbackIsEnabled
 
 abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
 
+    protected open val cinemaTvDialog = false
+    protected val useCinemaTvDialog get() = cinemaTvDialog && Settings.showTvUi
+    private var tvDialogOrigin: View? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (Settings.showTvUi) {
+        if (useCinemaTvDialog) tvDialogOrigin = requireActivity().currentFocus
+        if (Settings.showTvUi && !useCinemaTvDialog) {
             requireActivity().setTheme(R.style.Theme_VLC_Black_BottomSheet)
         }
         super.onCreate(savedInstanceState)
@@ -82,21 +89,24 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         lifecycleScope.launchWhenStarted {
-            dialog?.window?.setLayout(resources.getDimensionPixelSize(R.dimen.default_context_width), ViewGroup.LayoutParams.MATCH_PARENT)
+            if (useCinemaTvDialog) dialog?.applyTvDialogChrome(requireActivity())
+            else dialog?.window?.setLayout(resources.getDimensionPixelSize(R.dimen.default_context_width), ViewGroup.LayoutParams.MATCH_PARENT)
             dialog?.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let {
                 val bsb = BottomSheetBehavior.from(it)
                 if (bsb.state == BottomSheetBehavior.STATE_COLLAPSED) bsb.state = getDefaultState()
             }
             dialog?.findViewById<View>(R.id.touch_outside)?.isFocusable = false
             dialog?.findViewById<View>(R.id.touch_outside)?.isFocusableInTouchMode = false
-            if (AndroidDevices.isTv) applyOverscanMargin(view)
+            if (AndroidDevices.isTv && !useCinemaTvDialog) applyOverscanMargin(view)
         }
 
 
     }
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val bottomSheetDialog = super.onCreateDialog(savedInstanceState) as BottomSheetDialog
+        val bottomSheetDialog = if (useCinemaTvDialog) BottomSheetDialog(
+            requireActivity().tvUiContext(), R.style.Theme_CineVault_Tv_BottomSheet,
+        ) else super.onCreateDialog(savedInstanceState) as BottomSheetDialog
         if (AndroidDevices.isChromeBook) bottomSheetDialog.setOnShowListener {
             bottomSheetDialog.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)
                 ?.let { bottomSheet ->
@@ -122,6 +132,12 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
     override fun onDismiss(dialog: DialogInterface) {
         super.onDismiss(dialog)
         onDismissListener?.onDismiss(dialog)
+        tvDialogOrigin?.let { origin ->
+            origin.post {
+                if (origin.isAttachedToWindow && origin.isShown && origin.hasWindowFocus()) origin.requestFocus()
+            }
+        }
+        tvDialogOrigin = null
     }
 
     override fun onResume() {

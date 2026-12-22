@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -128,6 +127,8 @@ internal fun MediaInfoScreen(
     onInfo: () -> Unit,
     onTile: (DetailTile) -> Unit,
     loadArtwork: (suspend (MediaWrapper) -> Bitmap?)? = null,
+    tracksFocus: FocusRequester? = null,
+    infoFocus: FocusRequester? = null,
 ) {
     val backFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
@@ -159,7 +160,7 @@ internal fun MediaInfoScreen(
                 ) {
                     GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, R.string.tv_detail_back,
                         down = playFocus, modifier = Modifier.focusRequester(backFocus),
-                        size = 34.dp, subtle = true, onClick = onBack)
+                        size = 34.dp, onClick = onBack)
                     Text(header.breadcrumb, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                         color = CinemaTextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     TvClock()
@@ -168,7 +169,7 @@ internal fun MediaInfoScreen(
                     DetailStage(
                         header, inset, stageHeight, playFocus, backFocus,
                         { laneFocus.focusControl(tabsFocus) },
-                        onPlay, onPlayFromStart, onTracks, onFavorite, onInfo,
+                        onPlay, onPlayFromStart, onTracks, onFavorite, onInfo, tracksFocus, infoFocus,
                     )
                     CinemaFilterTabs(
                         DetailTabs, tab,
@@ -228,6 +229,8 @@ private fun DetailStage(
     onTracks: (() -> Unit)?,
     onFavorite: () -> Unit,
     onInfo: () -> Unit,
+    tracksFocus: FocusRequester?,
+    infoFocus: FocusRequester?,
 ) {
     Column(
         Modifier.fillMaxWidth().height(height).padding(start = inset, end = inset, top = 10.dp, bottom = 12.dp),
@@ -269,13 +272,17 @@ private fun DetailStage(
                 prominent = true, onClick = onPlay,
             )
             if (onPlayFromStart != null) CinemaAction(R.string.play_from_start, null, directions, onClick = onPlayFromStart)
-            if (onTracks != null) CinemaAction(R.string.tv_detail_tracks, null, directions, onClick = onTracks)
+            if (onTracks != null) CinemaAction(
+                R.string.tv_detail_tracks, null,
+                if (tracksFocus != null) directions.focusRequester(tracksFocus) else directions, onClick = onTracks,
+            )
             if (header.favorite != null) GlassIconButton(
                 if (header.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                 if (header.favorite) R.string.tv_detail_favorite_remove else R.string.tv_detail_favorite_add,
-                modifier = directions, subtle = true, onClick = onFavorite,
+                modifier = directions, selected = header.favorite, onClick = onFavorite,
             )
-            GlassIconButton(Icons.Default.Info, R.string.info, modifier = directions, subtle = true, onClick = onInfo)
+            GlassIconButton(Icons.Default.Info, R.string.info,
+                modifier = if (infoFocus != null) directions.focusRequester(infoFocus) else directions, onClick = onInfo)
         }
     }
 }

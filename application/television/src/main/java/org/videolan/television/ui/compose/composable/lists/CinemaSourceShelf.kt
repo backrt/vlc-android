@@ -73,12 +73,7 @@ internal fun CinemaSourceShelf(
     val endCards = shortcuts.map { it.card }
     val cards = remember(index, cardWidth, discoveredLabel, startCards, endCards) {
         startCards + index.values.map { source ->
-            CinemaShelfCard(
-                source.key, source.item.title.orEmpty(), cardWidth, source.icon(),
-                detail = source.description(),
-                tint = (if (source.discovered) SourceGreen else CinemaCopperLight).toArgb(),
-                device = CinemaShelfDevice(discoveredLabel.takeIf { source.discovered }),
-            )
+            source.shelfCard(cardWidth, discoveredLabel)
         } + endCards
     }
     val actions = (leading + shortcuts).associateBy { it.card.key }
@@ -100,6 +95,12 @@ internal fun CinemaSourceShelf(
         menu?.let { (item, position) -> ItemOptions(item, position, MediaListEntry.BROWSER, onDismiss = { menu = null }) }
     }
 }
+
+internal fun CinemaSource.shelfCard(width: Dp, discoveredLabel: String) = CinemaShelfCard(
+    key, item.title.orEmpty(), width, icon(), detail = description(),
+    tint = (if (discovered) SourceGreen else CinemaCopperLight).toArgb(),
+    device = CinemaShelfDevice(discoveredLabel.takeIf { discovered }),
+)
 
 private fun CinemaSource.description(): String {
     val uri = (item as? MediaWrapper)?.uri

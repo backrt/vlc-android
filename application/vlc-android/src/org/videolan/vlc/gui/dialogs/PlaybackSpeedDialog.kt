@@ -21,6 +21,9 @@
  */
 package org.videolan.vlc.gui.dialogs
 
+import org.videolan.vlc.gui.applyTvActionChrome
+import org.videolan.vlc.gui.applyTvSliderChrome
+import androidx.core.content.ContextCompat
 import android.annotation.SuppressLint
 import android.content.SharedPreferences
 import android.os.Bundle
@@ -62,8 +65,11 @@ class PlaybackSpeedDialog : PlaybackBottomSheetDialogFragment(), PlaybackService
 
     private var textColor: Int = 0
 
-    private val orangeColor:Int
+    override val cinemaTvDialog = true
+
+    private val valueAccentColor: Int
         get() {
+                if (useCinemaTvDialog) return ContextCompat.getColor(requireContext(), R.color.tv_player_copper)
                 val typedValue = TypedValue()
                 val theme = requireActivity().theme
                 theme.resolveAttribute(R.attr.colorPrimary, typedValue, true)
@@ -115,6 +121,13 @@ class PlaybackSpeedDialog : PlaybackBottomSheetDialogFragment(), PlaybackService
                               savedInstanceState: Bundle?): View {
         binding = DialogPlaybackSpeedBinding.inflate(inflater, container, false)
         settings = Settings.getInstance(requireActivity())
+        if (useCinemaTvDialog) with(binding) {
+            playbackSpeedSeek.applyTvSliderChrome()
+            listOf(playbackSpeedValue, buttonSpeedMinus, buttonSpeedPlus, buttonSpeed08, buttonSpeed1,
+                buttonSpeed125, buttonSpeed15, buttonSpeed2, thisMedia, allMedia).forEach { it.applyTvActionChrome() }
+            streamWarning.setBackgroundResource(R.drawable.tv_player_glass_panel)
+            streamWarning.setTextColor(ContextCompat.getColor(requireContext(), R.color.tv_player_copper_light))
+        }
 
         binding.playbackSpeedSeek.setOnSeekBarChangeListener(seekBarListener)
         binding.playbackSpeedValue.setOnClickListener(resetListener)
@@ -260,7 +273,7 @@ class PlaybackSpeedDialog : PlaybackBottomSheetDialogFragment(), PlaybackService
         val rate = playbackService!!.rate
         binding.playbackSpeedValue.text = rate.formatRateString()
         if (rate != 1.0f) {
-            binding.playbackSpeedValue.setTextColor(orangeColor)
+            binding.playbackSpeedValue.setTextColor(valueAccentColor)
         } else {
             binding.playbackSpeedValue.setTextColor(textColor)
         }

@@ -1,9 +1,12 @@
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.components.CineVaultMark
+import org.videolan.television.ui.compose.composable.lists.CinemaCatalogEntry
+import org.videolan.television.ui.compose.composable.lists.LocalCinemaCatalogEntry
+import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
 import org.videolan.television.ui.compose.theme.CinemaWarmLight
 import org.videolan.television.ui.compose.theme.CinemaGlass
 import org.videolan.television.ui.compose.theme.CinemaFocusTop
-import org.videolan.television.ui.compose.theme.CinemaFocusInk
 import org.videolan.television.ui.compose.theme.CinemaDepth
 import org.videolan.television.ui.compose.theme.CinemaCopperStart
 import org.videolan.television.ui.compose.theme.CinemaCopperGlow
@@ -11,11 +14,9 @@ import org.videolan.television.ui.compose.theme.CinemaCopperEnd
 import android.support.v4.media.session.PlaybackStateCompat
 import android.text.format.DateUtils
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -27,11 +28,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -69,7 +68,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -81,7 +79,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -91,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.videolan.television.R
 import org.videolan.television.metadata.ArtworkLighting
+import org.videolan.television.ui.compose.composable.components.CinemaButton
 import org.videolan.television.ui.compose.composable.components.CinemaTab
 import org.videolan.television.ui.compose.composable.components.cinemaTabKeys
 import org.videolan.television.ui.compose.composable.components.rememberCinemaTabSelection
@@ -101,7 +99,6 @@ import org.videolan.television.ui.compose.composable.components.GlassSurface
 import org.videolan.television.ui.compose.composable.components.TvClock
 import org.videolan.television.ui.compose.composable.components.specularRim
 import org.videolan.television.ui.compose.composable.items.homeCardGlow
-import org.videolan.television.ui.compose.theme.CinemaCopperLight
 import org.videolan.television.ui.compose.theme.CinemaFocus
 import org.videolan.television.ui.compose.theme.CinemaBlack
 import org.videolan.television.ui.compose.theme.CinemaTextMuted
@@ -134,6 +131,7 @@ internal fun CinemaAudioPlayer(
     tab: AudioTab,
     onTab: (AudioTab) -> Unit,
     onBack: () -> Unit,
+    seekable: Boolean,
     progress: @Composable (Modifier) -> Unit,
     panel: @Composable (FocusRequester, FocusRequester, FocusRequester) -> Unit,
     options: @Composable ((Modifier) -> Unit)? = null,
@@ -143,7 +141,10 @@ internal fun CinemaAudioPlayer(
     val seek = remember { FocusRequester() }
     val tabs = remember { FocusRequester() }
     val pane = remember { FocusRequester() }
-    val tabSelection = rememberCinemaTabSelection(tab, onTab) { pane.requestFocus() }
+    val panelEntry = remember { CinemaCatalogEntry() }
+    val tabSelection = rememberCinemaTabSelection(tab, onTab) {
+        if (!panelEntry.requestFocus()) pane.tryCinemaFocus()
+    }
     val tabFocus = remember { AudioTab.entries.associateWith { FocusRequester() } }
     var enterEqualizer by remember { mutableStateOf(false) }
     LaunchedEffect(enterEqualizer, tab) {
@@ -163,8 +164,8 @@ internal fun CinemaAudioPlayer(
                 Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, R.string.tv_detail_back, down = play,
-                        modifier = Modifier.focusRequester(back), size = 33.dp, subtle = true, onClick = onBack)
-                    Image(painterResource(R.drawable.icon), null, Modifier.size(28.dp))
+                        modifier = Modifier.focusRequester(back), size = 33.dp, onClick = onBack)
+                    CineVaultMark(Modifier.size(28.dp))
                     Text(stringResource(R.string.app_name), Modifier.weight(1f), color = CinemaTextPrimary,
                         style = MaterialTheme.typography.titleMedium)
                     if (!format.isNullOrBlank()) {
@@ -207,7 +208,7 @@ internal fun CinemaAudioPlayer(
                             up = back
                             down = play
                         })
-                        AudioTransportRow(transport, play, seek, tabs, {
+                        AudioTransportRow(transport, play, if (seekable) seek else back, tabs, {
                             enterEqualizer = true
                             onTab(AudioTab.Equalizer)
                         }, options)
@@ -218,7 +219,7 @@ internal fun CinemaAudioPlayer(
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
                         Box(Modifier.align(Alignment.CenterHorizontally)) {
-                            GlassSurface(23.dp, Modifier.matchParentSize(), subtle = true) {}
+                            GlassSurface(24.dp, Modifier.matchParentSize(), subtle = true) {}
                             Row(
                                 Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                                     .preferTabOnEnter(tabFocus.getValue(tab))
@@ -230,7 +231,7 @@ internal fun CinemaAudioPlayer(
                                         selected = tab == entry,
                                         onClick = { tabSelection.commit(entry) },
                                         onFocus = { tabSelection.onFocus(entry, it) },
-                                        modifier = Modifier.heightIn(min = 38.dp)
+                                        modifier = Modifier
                                             .tabItemFocus(tabFocus.getValue(entry), tabs.takeIf { tab == entry })
                                             .focusProperties {
                                                 up = back
@@ -241,7 +242,7 @@ internal fun CinemaAudioPlayer(
                                     ) {
                                         Text(
                                             stringResource(entry.label),
-                                            Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                                            Modifier.padding(horizontal = 14.dp),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -249,7 +250,9 @@ internal fun CinemaAudioPlayer(
                                 }
                             }
                         }
-                        Box(Modifier.weight(1f).fillMaxWidth()) { panel(tabs, pane, play) }
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            CompositionLocalProvider(LocalCinemaCatalogEntry provides panelEntry) { panel(tabs, pane, play) }
+                        }
                     }
                 }
             }
@@ -288,7 +291,7 @@ private fun AudioTransportRow(
                 this.up = seek
                 if (options == null) right = tabs
             },
-            glass = true, onClick = onEqualizer)
+            onClick = onEqualizer)
         options?.invoke(Modifier.focusProperties {
             this.up = seek
             right = tabs
@@ -302,29 +305,14 @@ private fun AudioControl(
     label: Int,
     modifier: Modifier = Modifier,
     primary: Boolean = false,
-    glass: Boolean = false,
     active: Boolean = false,
     onClick: () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val scale = animateFloatAsState(if (focused && primary) 1.08f else 1f, tween(160), label = "Audio control focus")
-    Box(modifier.size(if (primary) 48.dp else 32.dp), contentAlignment = Alignment.Center) {
-        if (primary && focused) Box(Modifier.matchParentSize().homeCardGlow(CinemaCopperLight) { .52f })
-        Box(
-            Modifier.matchParentSize().graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
-            }.onFocusChanged { focused = it.isFocused }
-                .clip(CircleShape)
-                .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (primary || glass || focused) GlassSurface(
-                24.dp, Modifier.matchParentSize(), highlighted = focused, bright = primary, subtle = !primary,
-            ) {}
-            Icon(icon, stringResource(label), Modifier.size(if (primary) 27.dp else 22.dp),
-                tint = if (primary) CinemaFocusInk else if (active) CinemaCopperLight else CinemaTextPrimary)
-        }
+    CinemaButton(
+        onClick, modifier.size(if (primary) 48.dp else 32.dp),
+        primary = primary, coreIcon = true, selected = true.takeIf { active },
+    ) {
+        Icon(icon, stringResource(label), Modifier.size(if (primary) 27.dp else 22.dp))
     }
 }
 
@@ -373,7 +361,7 @@ internal fun AudioTimeline(
                         true
                     }
                 }
-                .focusable()
+                .focusable(enabled = duration > 0)
                 .drawWithCache {
                     val fill = Brush.horizontalGradient(listOf(CinemaCopperStart, CinemaCopperEnd))
                     val radius = 2.dp.toPx()

@@ -23,6 +23,7 @@
 
 package org.videolan.vlc.gui
 
+import org.videolan.tools.Settings
 import android.os.Bundle
 import android.view.View
 import androidx.lifecycle.MutableLiveData
@@ -41,6 +42,7 @@ class DialogActivity : BaseActivity() {
     private var preventFinish = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (intent.action == KEY_SERVER && Settings.showTvUi) setTheme(R.style.Theme_CineVault_Tv_DialogHost)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.transparent)
         val key = intent.action
@@ -73,6 +75,7 @@ class DialogActivity : BaseActivity() {
 
 
     private fun setupServerDialog() {
+        if (supportFragmentManager.findFragmentByTag("fragment_edit_network") != null) return
         val networkServerDialog = NetworkServerDialog()
         intent.parcelable<MediaWrapper>(EXTRA_MEDIA)?.let {
             networkServerDialog.setServer(it)

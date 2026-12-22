@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true" android:state_focused="true" android:color="@color/tv_player_copper_ink" />
+    <item android:state_selected="true" android:color="@color/tv_player_copper_end" />
+    <item android:state_activated="true" android:state_focused="true" android:color="@color/tv_player_copper_ink" />
+    <item android:state_activated="true" android:color="@color/tv_player_copper_end" />
+    <item android:state_focused="true" android:color="@color/tv_player_ink" />
+    <item android:color="@color/tv_player_control_ink" />
+</selector>

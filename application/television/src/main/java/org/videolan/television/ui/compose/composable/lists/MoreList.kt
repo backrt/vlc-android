@@ -24,20 +24,20 @@
 
 package org.videolan.television.ui.compose.composable.lists
 
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.res.stringResource
+import org.videolan.television.ui.compose.composable.components.ItemOptions
 import android.content.Intent
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -45,7 +45,6 @@ import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -70,12 +69,11 @@ import org.videolan.television.ui.AboutActivity
 import org.videolan.television.ui.MediaInfoActivity
 import org.videolan.television.ui.StreamActivity
 import org.videolan.television.ui.TvUtil
-import org.videolan.television.ui.compose.composable.components.ContentLine
+import org.videolan.television.ui.compose.composable.components.contentLine
 import org.videolan.television.ui.compose.composable.components.CtxClickListenerEffect
 import org.videolan.television.ui.compose.composable.components.InvalidationComposable
 import org.videolan.television.ui.compose.composable.components.VLCButton
 import org.videolan.television.ui.compose.theme.VlcTVTheme
-import org.videolan.television.ui.compose.utils.TvContentLineBringIntoViewSpec
 import org.videolan.television.ui.compose.utils.VlcPreview
 import org.videolan.television.ui.preferences.PreferencesActivity
 import org.videolan.television.util.showParent
@@ -200,17 +198,21 @@ fun MoreScreenContent(
     val isPreview = LocalInspectionMode.current
     val canReadStorage = if (isPreview) true else Permissions.canReadStorage(LocalContext.current)
 
-    val historyTitle = remember { FocusRequester() }
-    val streamsTitle = remember { FocusRequester() }
-    val scroll = rememberScrollState()
-    val laneFocus = rememberCinemaLaneFocus()
-    val showHistory = historyLoading || isWorking || !history.isNullOrEmpty()
-    val hasHistoryCards = !historyLoading && !history.isNullOrEmpty()
-    val hasStreamCards = !streamsLoading && !streams.isNullOrEmpty()
-    laneFocus.trackOrder(buildList {
-        if (hasHistoryCards) add("history")
-        if (hasStreamCards) add("streams")
-    })
+    val memory = rememberCinemaShelvesMemory()
+    val nav = LocalCinemaShelfFocusFallback.current
+    var menu by remember { mutableStateOf<Triple<MediaLibraryItem, Int, MediaListEntry>?>(null) }
+    val openMenu: (MediaLibraryItem, Int, MediaListEntry) -> Unit = { item, index, entry ->
+        menu = Triple(item, index, entry)
+    }
+    val shelves = listOfNotNull(
+        if (!historyLoading && !history.isNullOrEmpty()) contentLine(
+            history, MediaListEntry.HISTORY, stringResource(R.string.history), openMenu, onItemClick,
+        ) else null,
+        contentLine(
+            streams.takeUnless { streamsLoading }, MediaListEntry.STREAMS, stringResource(R.string.streams),
+            openMenu, onItemClick, onTitleClick = onStreamsTitleClick,
+        ),
+    )
 
     InvalidationComposable(streams) { invalidate ->
         if (invalidateEntry == MediaListEntry.STREAMS) {
@@ -219,72 +221,37 @@ fun MoreScreenContent(
         }
     }
 
-    CompositionLocalProvider(
-        LocalBringIntoViewSpec provides TvContentLineBringIntoViewSpec,
-        LocalCinemaShelfFocusFallback provides firstItemFocusRequester,
-    ) {
-        Column(
-            Modifier.verticalScroll(scroll).padding(bottom = 96.dp)
-                .focusProperties { onExit = { onFocusExit() } }.focusGroup(),
+    Column(Modifier.fillMaxSize().focusProperties { onExit = { onFocusExit() } }.focusGroup()) {
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth()
+                .onShelfDpad(Key.DirectionDown) { memory.enter() }
+                .onShelfDpad(Key.DirectionUp) { nav?.tryCinemaFocus() == true }
+                .focusProperties { onEnter = { firstItemFocusRequester.requestFocus() } }
+                .focusGroup(),
         ) {
-            Row(
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.fillMaxWidth()
-                    .onShelfDpad(Key.DirectionDown) {
-                        if (showHistory) laneFocus.focusControl(historyTitle)
-                        else laneFocus.focusControl(streamsTitle)
-                    }
-                    .focusProperties { onEnter = { firstItemFocusRequester.requestFocus() } }
-                    .focusGroup(),
-            ) {
-                VLCButton(R.drawable.ic_settings, R.string.preferences, modifier = Modifier.focusRequester(firstItemFocusRequester)) {
-                    onSettingsClick()
-                }
-                if (canReadStorage) {
-                    VLCButton(R.drawable.ic_medialibrary_scan, R.string.refresh) {
-                        if (isPreview || !Medialibrary.getInstance().isWorking) onRefreshClick()
-                    }
-                }
-                VLCButton(R.drawable.ic_more_about, R.string.about) { onAboutClick() }
+            VLCButton(R.drawable.ic_settings, R.string.preferences, modifier = Modifier.focusRequester(firstItemFocusRequester)) {
+                onSettingsClick()
             }
-
-            if (showHistory) {
-                ContentLine(
-                    items = history, entry = MediaListEntry.HISTORY,
-                    historyLoading = historyLoading, text = R.string.history,
-                    selection = laneFocus.rememberSelection("history"),
-                    titleModifier = Modifier.focusRequester(historyTitle)
-                        .onShelfDpad(Key.DirectionUp) { laneFocus.focusControl(firstItemFocusRequester) }
-                        .onShelfDpad(Key.DirectionDown) {
-                            if (hasHistoryCards) laneFocus.focusLane("history")
-                            else laneFocus.focusControl(streamsTitle)
-                        },
-                    onMoveUp = { laneFocus.focusControl(historyTitle) },
-                    onMoveDown = { laneFocus.focusControl(streamsTitle) },
-                    onItemClick = { index -> history?.get(index)?.let { onItemClick(it, index) } },
-                )
+            if (canReadStorage) {
+                VLCButton(R.drawable.ic_medialibrary_scan, R.string.refresh) {
+                    if (isPreview || !Medialibrary.getInstance().isWorking) onRefreshClick()
+                }
             }
-
-            ContentLine(
-                items = streams, entry = MediaListEntry.STREAMS,
-                historyLoading = streamsLoading, text = R.string.streams,
-                selection = laneFocus.rememberSelection("streams"),
-                titleModifier = Modifier.focusRequester(streamsTitle)
-                    .onShelfDpad(Key.DirectionUp) {
-                        when {
-                            hasHistoryCards -> laneFocus.focusLane("history")
-                            showHistory -> laneFocus.focusControl(historyTitle)
-                            else -> laneFocus.focusControl(firstItemFocusRequester)
-                        }
-                    }
-                    .onShelfDpad(Key.DirectionDown) {
-                        if (hasStreamCards) laneFocus.focusLane("streams") else true
-                    },
-                onMoveUp = { laneFocus.focusControl(streamsTitle) },
-                onMoveDown = { true },
-                onItemClick = { index -> streams?.get(index)?.let { onItemClick(it, index) } },
-                onClick = onStreamsTitleClick,
+            VLCButton(R.drawable.ic_more_about, R.string.about, onClick = onAboutClick)
+        }
+        if (historyLoading || streamsLoading || (history.isNullOrEmpty() && isWorking)) {
+            androidx.compose.material3.Text(
+                stringResource(R.string.tv_search_loading), Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                color = org.videolan.television.ui.compose.theme.CinemaTextMuted,
             )
+        }
+        LeanbackVerticalShelves(
+            shelves, memory, VlcTVTheme.dimens.itemFocusGlowRadius, 96.dp, Modifier.weight(1f),
+            onFocus = {}, onUp = firstItemFocusRequester::tryCinemaFocus,
+        )
+        menu?.let { (item, index, entry) ->
+            ItemOptions(item, index, entry, onDismiss = { menu = null })
         }
     }
 }

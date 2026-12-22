@@ -547,7 +547,7 @@ private fun VideoItemPreview() {
 private fun VideoItemGridPreview() {
     val sampleVideos = listOf(
         DummyItem(1, "A Place of Peace and Beauty Movie", "1:42:00"),
-        DummyItem(2, "A really long video title to test the UI of VLC and see if it causes issues", "2:15:30"),
+        DummyItem(2, "A really long video title to preview marquee and truncation", "2:15:30"),
         DummyItem(3, "Archangel Live Concert", "0:58:12"),
     )
     VlcPreview {

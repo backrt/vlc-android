@@ -24,16 +24,19 @@
 
 package org.videolan.television.ui.compose.composable.components
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -50,7 +53,6 @@ import org.videolan.television.ui.preferences.SettingsProvider
 import org.videolan.television.ui.preferences.SettingsViewModel
 import org.videolan.vlc.R
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioControlsBottomSheet(
     onDismissRequest: () -> Unit,
@@ -62,21 +64,18 @@ fun AudioControlsBottomSheet(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioControlsBottomSheet(
     onDismissRequest: () -> Unit,
     provider: SettingsProvider
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
-        sheetGesturesEnabled = false,
-        dragHandle = null
-    ) {
+    val close = remember { FocusRequester() }
+    CinemaDialog(onDismissRequest) {
         AudioControlsBottomSheetContent(provider)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            CinemaDialogAction(stringResource(R.string.close), onDismissRequest, Modifier.focusRequester(close))
+        }
+        LaunchedEffect(Unit) { close.requestFocus() }
     }
 }
 
@@ -88,16 +87,15 @@ private fun AudioControlsBottomSheetContent(provider: SettingsProvider) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp)
-            .padding(bottom = 32.dp)
+            .padding(horizontal = 6.dp)
     ) {
         Text(
             text = stringResource(id = R.string.controls_setting),
             style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(top = 24.dp, bottom = 24.dp)
+            modifier = Modifier.padding(bottom = 10.dp)
         )
         LazyColumn(
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)
         ) {
             items(audioControlsCategory.items, key = { it.key }) { item ->
                 SettingItemContent(

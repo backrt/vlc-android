@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">曜影</string>
     <string name="tv_cinema_home">首页</string>
     <string name="tv_cinema_video">影视</string>
     <string name="tv_cinema_music">音乐</string>
@@ -10,7 +11,7 @@
     <string name="tv_cinema_more_tools">更多工具</string>
     <string name="tv_cinema_empty_title">你的私人影院</string>
     <string name="tv_cinema_empty_body">打开本地硬盘、NAS 或网络串流，开启你的私人放映。</string>
-    <string name="tv_cinema_welcome">VLC 私人影院</string>
+    <string name="tv_cinema_welcome">曜影</string>
     <string name="tv_cinema_all_devices">全部设备</string>
     <string name="tv_cinema_local_storage">本地与 USB</string>
     <string name="tv_cinema_add_source">添加片源</string>
@@ -57,12 +58,12 @@
     <string name="tv_audio_eq_flat">平直</string>
     <string name="tv_audio_eq_warm">暖调</string>
     <string name="tv_audio_eq_vocal">人声</string>
-    <string name="tv_search_field_hint">搜索媒体库</string>
+    <string name="tv_search_field_hint">搜索 · 1 个中日韩文字或 2 个拉丁字母</string>
     <string name="tv_search_voice">语音搜索</string>
     <string name="tv_search_voice_unavailable">此设备无法使用语音搜索。</string>
     <string name="tv_search_loading">正在搜索媒体库…</string>
     <string name="tv_search_welcome">找一部好片，听一首好歌</string>
-    <string name="tv_search_welcome_hint">按确定键输入片名、艺人或专辑，也可以使用语音搜索。</string>
+    <string name="tv_search_welcome_hint">按确定键输入，或使用语音搜索。中日韩文字输入 1 个即可，拉丁字母至少输入 2 个。</string>
     <string name="tv_search_empty_hint">试试其他片名、艺人或专辑。</string>
     <string name="tv_search_suggestions">试搜精选影片</string>
     <string name="tv_search_showcase_results">演示影片</string>
@@ -70,4 +71,22 @@
     <string name="tv_search_interstellar">星际穿越</string>
     <string name="tv_search_blade_runner">银翼杀手</string>
     <string name="tv_search_oppenheimer">奥本海默</string>
+    <string name="tv_settings_general">通用</string>
+    <string name="tv_stream_address_required">请输入网络地址。</string>
+    <string name="tv_stream_address_invalid">请输入有效的网络地址，例如 https://example.org/live.m3u8。</string>
+    <string name="tv_stream_remove_failed">无法从历史记录移除此串流。</string>
+    <string name="tv_about_version">版本与更新说明</string>
+    <string name="tv_catalog_load_error">无法加载媒体库。</string>
+    <string name="tv_category_no_albums">此分类暂无专辑。</string>
+    <string name="tv_category_no_tracks">此分类暂无曲目。</string>
+    <string name="tv_category_back_header">返回分类操作</string>
+    <string name="tv_browser_empty_folder">此文件夹为空</string>
+    <string name="tv_browser_parent_folder">返回上级</string>
+    <string name="tv_brand_engine">播放引擎</string>
+    <string name="tv_brand_engine_build">播放引擎构建版本</string>
+    <string name="tv_brand_source">上游源代码</string>
+    <string name="tv_brand_project">上游项目</string>
+    <string name="tv_brand_material_unavailable">此媒体已不可用。</string>
+    <string name="tv_brand_about_title">关于曜影</string>
+    <string name="tv_brand_whats_new">曜影更新说明</string>
 </resources>

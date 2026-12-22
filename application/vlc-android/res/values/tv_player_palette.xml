@@ -31,4 +31,13 @@
     <color name="tv_player_bottom_scrim">#DE090709</color>
     <color name="tv_player_bottom_middle">#94090709</color>
     <color name="tv_player_shadow">#CC090709</color>
+    <color name="tv_player_control_idle">#17FAF4F0</color>
+    <color name="tv_player_control_rim">#29F5DED6</color>
+    <color name="tv_player_control_focus">#38FAF4F0</color>
+    <color name="tv_player_control_ink">#DBFAF4F0</color>
+    <color name="tv_player_copper_ink">#B94E32</color>
+    <color name="tv_player_ivory_pressed">#E0CCC0</color>
+    <color name="tv_player_glass_pressed">#3DDF7C60</color>
+    <color name="tv_player_primary_idle">#442927</color>
+    <color name="tv_player_primary_rim">#7ADF7C60</color>
 </resources>

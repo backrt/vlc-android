@@ -39,7 +39,7 @@ internal fun CinemaCatalogLoading(wide: Boolean, onBrowse: () -> Unit) {
                 CinemaCatalogSkeleton(wide, Modifier.width(if (wide) 168.dp else 94.dp))
             }
         }
-        CinemaAction(R.string.tv_cinema_browse_nas, Icons.Default.FolderOpen, onClick = onBrowse)
+        CinemaAction(R.string.tv_cinema_browse_nas, Icons.Default.FolderOpen, prominent = true, onClick = onBrowse)
     }
 }
 

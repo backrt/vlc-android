@@ -23,6 +23,10 @@
  */
 package org.videolan.vlc.gui.dialogs
 
+import org.videolan.vlc.gui.applyTvActionChrome
+import org.videolan.vlc.gui.applyTvFocusRing
+import org.videolan.vlc.gui.applyTvFocusableChrome
+import org.videolan.vlc.gui.applyTvSliderChrome
 import android.animation.LayoutTransition
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -93,6 +97,8 @@ class EqualizerFragmentDialog : VLCBottomSheetDialogFragment(), Slider.OnChangeL
     var oldEqualiserSets = listOf<String>()
     var oldCurrentEqualizer: EqualizerWithBands? = null
 
+    override val cinemaTvDialog = true
+
     override fun getDefaultState(): Int {
         return STATE_EXPANDED
     }
@@ -105,7 +111,7 @@ class EqualizerFragmentDialog : VLCBottomSheetDialogFragment(), Slider.OnChangeL
         inflater: LayoutInflater, container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View? {
-        binding = DialogEqualizerBinding.inflate(layoutInflater, container, false)
+        binding = DialogEqualizerBinding.inflate(if (useCinemaTvDialog) inflater else layoutInflater, container, false)
         return binding.root
     }
 
@@ -128,6 +134,12 @@ class EqualizerFragmentDialog : VLCBottomSheetDialogFragment(), Slider.OnChangeL
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        if (useCinemaTvDialog) with(binding) {
+            listOf(equalizerSettings, equalizerAdd, edit, undo, delete).forEach { it.applyTvActionChrome() }
+            equalizerButton.applyTvFocusRing()
+            snapBands.applyTvFocusRing()
+            equalizerPreamp.applyTvSliderChrome()
+        }
         (dialog as? ComponentDialog)?.onBackPressedDispatcher?.addCallback(viewLifecycleOwner, backPressedCallback)
         // Already opened from the equalizers list
         val activity = requireActivity()
@@ -270,13 +282,14 @@ class EqualizerFragmentDialog : VLCBottomSheetDialogFragment(), Slider.OnChangeL
         }
         binding.equalizerPresets.removeAllViews()
         viewModel.equalizerEntries.value?.forEachIndexed { index, item ->
-            val chip = Chip(requireActivity())
+            val chip = Chip(if (useCinemaTvDialog) binding.root.context else requireActivity())
             chip.text = item.equalizerEntry.name
             chip.tag = item.equalizerEntry.id
             chip.isCheckable = true
             val isCurrentCustom = viewModel.isCurrentEqCustom()
             chip.nextFocusDownId = if (!isCurrentCustom) R.id.edit else R.id.preset_title_edit
             if (item.equalizerEntry.presetIndex == -1) chip.chipBackgroundColor = customChipBackground()
+            if (useCinemaTvDialog) chip.applyTvActionChrome()
             if (item.equalizerEntry.id == viewModel.currentEqualizerId) {
                 selectedChip = chip
                 selectedChipIndex = index
@@ -312,7 +325,8 @@ class EqualizerFragmentDialog : VLCBottomSheetDialogFragment(), Slider.OnChangeL
      * The custom presets background, with a focused state for the D-pad
      */
     private fun customChipBackground(): ColorStateList {
-        val color = ContextCompat.getColor(requireContext(), R.color.orange_800_transparent_10)
+        val color = ContextCompat.getColor(requireContext(),
+            if (useCinemaTvDialog) R.color.tv_player_glass_activated else R.color.orange_800_transparent_10)
         return ColorStateList(
             arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
             intArrayOf(ColorUtils.setAlphaComponent(color, 0x66), color)
@@ -330,7 +344,8 @@ class EqualizerFragmentDialog : VLCBottomSheetDialogFragment(), Slider.OnChangeL
         val currentEqualizer = viewModel.getCurrentEqualizer()
         currentEqualizer.bands.sortedBy { it.index }.forEach { band ->
             val bandFrequency = MediaPlayer.Equalizer.getBandFrequency(band.index)
-            val bar = EqualizerBar(requireContext(), bandFrequency)
+            val bar = EqualizerBar(if (useCinemaTvDialog) binding.root.context else requireContext(), bandFrequency)
+            if (useCinemaTvDialog) bar.applyTvFocusableChrome()
             bar.setValue(band.bandValue)
 
             binding.equalizerBands.addView(bar)

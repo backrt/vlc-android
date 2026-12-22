@@ -24,29 +24,36 @@
 
 package org.videolan.television.ui.compose.composable.components
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.compose.LocalActivity
 import android.content.Context
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -55,13 +62,13 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.television.ui.MediaInfoActivity
-import org.videolan.television.ui.compose.theme.White
 import org.videolan.television.ui.compose.utils.VlcPreview
 import org.videolan.television.viewmodel.CtxClickListener
 import org.videolan.television.viewmodel.CtxMenuContext
@@ -94,8 +101,10 @@ fun Modifier.openDetailsOnKey(item: MediaLibraryItem): Modifier = composed {
     }
 }
 
+internal fun MediaLibraryItem.hasCinemaDetails() = id > 0L && itemType in detailsItemTypes
+
 internal fun openCinemaDetails(context: Context, item: MediaLibraryItem, released: Boolean): Boolean {
-    if (item.id <= 0L || item.itemType !in detailsItemTypes) return false
+    if (!item.hasCinemaDetails()) return false
     if (released) MediaInfoActivity.start(context, item.id, item.itemType)
     return true
 }
@@ -130,17 +139,42 @@ fun ItemOptions(item: MediaLibraryItem, position: Int, entry: MediaListEntry, on
 }
 
 @Composable
+internal fun PlaybackItemOptions(
+    item: MediaLibraryItem,
+    onDismiss: () -> Unit,
+    onPlay: (() -> Unit)?,
+    onNext: (() -> Unit)?,
+    onAppend: (() -> Unit)?,
+    onDetails: (() -> Unit)? = null,
+    onRemoveHistory: (() -> Unit)? = null,
+) {
+    val actions = linkedMapOf<CtxMenuItem, () -> Unit>()
+    if (onPlay != null) actions[Simple(ContextOption.CTX_PLAY, stringResource(R.string.play), R.drawable.ic_play)] = onPlay
+    if (onNext != null) actions[Simple(ContextOption.CTX_PLAY_NEXT, stringResource(R.string.insert_next), R.drawable.ic_play_next)] = onNext
+    if (onAppend != null) actions[Simple(ContextOption.CTX_APPEND, stringResource(R.string.append), R.drawable.ic_play_append)] = onAppend
+    if (onDetails != null) actions[Simple(ContextOption.CTX_INFORMATION, stringResource(R.string.info), R.drawable.ic_information)] = onDetails
+    if (onRemoveHistory != null) actions[Simple(ContextOption.CTX_DELETE, stringResource(R.string.remove_from_history), R.drawable.ic_delete)] = onRemoveHistory
+    ItemOptions(item.title.orEmpty(), actions.keys.toList(), onDismiss) { action ->
+        onDismiss()
+        actions.getValue(action).invoke()
+    }
+}
+
+@Composable
 fun ItemOptions(
     title: String,
     items: List<CtxMenuItem>,
     onDismiss: () -> Unit,
     onItemClick: (CtxMenuItem) -> Unit
 ) {
-    DropdownMenu(
-        expanded = true,
-        onDismissRequest = { onDismiss() }
-    ) {
-        ItemOptionsContent(title, items, onItemClick)
+    CinemaMenu(title, onDismiss) { first ->
+        if (items.isEmpty()) {
+            CinemaDialogAction(stringResource(R.string.close), onDismiss, Modifier.focusRequester(first))
+        } else items.forEachIndexed { index, action ->
+            ItemOptionsLine(action.title, action.icon, modifier = if (index == 0) Modifier.focusRequester(first) else Modifier) {
+                onItemClick(action)
+            }
+        }
     }
 }
 
@@ -152,38 +186,42 @@ fun ItemOptionsContent(
 ) {
     Text(
         title,
-        maxLines = 2,
+        maxLines = 2, overflow = TextOverflow.Ellipsis,
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
             .widthIn(0.dp, 250.dp)
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .focusable()
     )
 
-    items.forEach {
-        ItemOptionsLine(it.title, it.icon) {
-            onItemClick(it)
+    val firstAction = remember { FocusRequester() }
+    items.forEachIndexed { index, action ->
+        val modifier = if (index == 0) Modifier.focusRequester(firstAction) else Modifier
+        ItemOptionsLine(action.title, action.icon, modifier = modifier) {
+            onItemClick(action)
         }
     }
+    if (items.isNotEmpty()) LaunchedEffect(Unit) { firstAction.requestFocus() }
 }
 
 @Composable
-fun ItemOptionsLine(title: String, icon: Int, enabled: Boolean? = false, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(title) },
-        leadingIcon = {
-            Image(
-                painter = painterResource(id = icon),
-                contentDescription = title,
-                colorFilter = ColorFilter.tint(if (enabled == true) MaterialTheme.colorScheme.secondary else White),
-                modifier = Modifier
-                    .size(24.dp)
+fun ItemOptionsLine(title: String, icon: Int, enabled: Boolean? = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    CinemaButton(
+        onClick, modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 6.dp),
+        selected = true.takeIf { enabled == true }, radius = 12.dp, contentAlignment = Alignment.CenterStart, focusStroke = 2.5.dp,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != 0) Image(
+                painterResource(icon), null, Modifier.size(22.dp),
+                colorFilter = ColorFilter.tint(LocalContentColor.current),
             )
-
-        },
-        onClick = { onClick() }
-    )
+            Text(title)
+        }
+    }
 }
 
 @Preview(device = "id:tv_1080p")

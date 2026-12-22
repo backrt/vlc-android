@@ -7,6 +7,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -23,13 +25,20 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal val LocalCinemaShelfEndFocus = staticCompositionLocalOf<FocusRequester?> { null }
+
 @Composable
 internal fun rememberCinemaLaneFocus(scroll: ScrollState? = null): CinemaLaneFocus {
     val scope = rememberCoroutineScope()
-    return remember(scroll, scope) { CinemaLaneFocus(scope, scroll) }
+    val endFocus = rememberUpdatedState(LocalCinemaShelfEndFocus.current)
+    return remember(scroll, scope) { CinemaLaneFocus(scope, scroll) { endFocus.value } }
 }
 
-internal class CinemaLaneFocus(private val scope: CoroutineScope, private val scroll: ScrollState?) {
+internal class CinemaLaneFocus(
+    private val scope: CoroutineScope,
+    private val scroll: ScrollState?,
+    private val endFocus: () -> FocusRequester?,
+) {
     private val rows = mutableStateMapOf<String, CinemaShelfSelection>()
     private var scrollJob: Job? = null
     private var pendingFocus: PendingLaneFocus? = null
@@ -67,15 +76,20 @@ internal class CinemaLaneFocus(private val scope: CoroutineScope, private val sc
         if (current < 0 || pendingFocus != null) return true
         val index = current + step
         if (index < 0) return onFirstUp()
-        val key = keys.getOrNull(index) ?: return true
+        val key = keys.getOrNull(index) ?: return focusEnd()
         return focusLane(key)
     }
 
-    fun focusLane(key: String): Boolean {
+    fun focusEnd(): Boolean {
+        endFocus()?.let { focusControl(it) }
+        return true
+    }
+
+    fun focusLane(key: String, firstCard: Boolean = false, fallback: FocusRequester? = null): Boolean {
         if (pendingFocus != null) return true
         scrollJob?.cancel()
         val destination = rows[key]
-        if (destination?.requestFocus() == true) {
+        if (destination?.requestFocus(firstCard) == true) {
             scrollJob = scope.launch { destination.bringIntoView.bringIntoView() }
             return true
         }
@@ -88,14 +102,15 @@ internal class CinemaLaneFocus(private val scope: CoroutineScope, private val sc
                 withTimeoutOrNull(1_200) {
                     while (true) {
                         val selection = snapshotFlow { rows[key]?.takeIf { it.isReady } }.filterNotNull().first()
-                        if (selection.requestFocus()) {
+                        if (selection.requestFocus(firstCard)) {
                             pendingFocus = null
                             selection.bringIntoView.bringIntoView()
-                            break
+                            return@withTimeoutOrNull
                         }
                         withFrameNanos { }
                     }
                 }
+                if (pendingFocus === request) fallback?.requestFocus()
             } finally {
                 if (pendingFocus === request) pendingFocus = null
             }
@@ -106,10 +121,11 @@ internal class CinemaLaneFocus(private val scope: CoroutineScope, private val sc
     fun focusControl(requester: FocusRequester, alignStart: Boolean = false): Boolean {
         pendingFocus = null
         scrollJob?.cancel()
-        if (requester.requestFocus() && alignStart) {
+        val focused = requester.requestFocus()
+        if (focused && alignStart) {
             scrollJob = scope.launch { scroll?.animateScrollTo(0) }
         }
-        return true
+        return focused
     }
 
     suspend fun alignFocusedLane() {

@@ -58,7 +58,7 @@ class PreferencesActivity : DefaultTvActivity() {
         if (savedInstanceState == null) viewModel.init(readPreferenceEndPoint())
         setContent {
             VlcTVTheme(cinema = true) {
-                SettingsScreen(viewModel, onBack = { onBackPressedDispatcher.onBackPressed() })
+                SettingsScreen(viewModel, onBack = ::finish)
             }
         }
         if (Settings.getInstance(this).getBoolean(KEY_RESTRICT_SETTINGS, false) && isPinCodeSet()) {

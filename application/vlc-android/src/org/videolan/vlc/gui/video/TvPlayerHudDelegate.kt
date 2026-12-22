@@ -1,5 +1,8 @@
 package org.videolan.vlc.gui.video
 
+import android.view.KeyEvent
+import org.videolan.vlc.gui.applyTvDialogChrome
+import org.videolan.vlc.gui.tvUiContext
 import android.content.ActivityNotFoundException
 import android.content.DialogInterface
 import android.content.Intent
@@ -16,6 +19,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.view.isVisible
+import androidx.core.view.doOnNextLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.Observer
 import androidx.recyclerview.widget.DiffUtil
@@ -68,6 +72,18 @@ internal class TvPlayerHudDelegate(
     private val sync = panel.findViewById<TextView>(R.id.tv_hud_sync)
     private val syncControls = panel.findViewById<View>(R.id.tv_hud_sync_controls)
     private val adapter = TracksAdapter(::selectTrack)
+    private val trackLayout = LinearLayoutManager(root.context)
+    private val trackMemory = mutableMapOf<TrackType, TrackPosition>()
+    private var restoreTracks = false
+    private var enterTracks = false
+    private var tabPending: TrackType? = null
+    private val switchTab = Runnable {
+        val target = tabPending
+        tabPending = null
+        if (isPanelVisible && target != null && tabButton(target).hasFocus()) changeTab(target)
+    }
+    private val auxiliary = listOf(R.id.tv_hud_aspect, R.id.tv_hud_queue, R.id.tv_hud_options)
+        .map { root.findViewById<View>(it) }
     private val endFormatter = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val progressObserver = Observer<Progress> { refresh() }
     private val refreshTracks = Runnable { refresh(includeTracks = true) }
@@ -92,7 +108,8 @@ internal class TvPlayerHudDelegate(
 
     init {
         clockGroup.removeView(clock)
-        tracks.layoutManager = LinearLayoutManager(player)
+        tracks.layoutManager = trackLayout
+        tracks.isSaveEnabled = false
         tracks.adapter = adapter
         tracks.itemAnimator = null
         panel.onFocusSearchListener = object : TvFocusFrameLayout.OnFocusSearchListener {
@@ -112,8 +129,8 @@ internal class TvPlayerHudDelegate(
             player.overlayDelegate.hideOverlay(true)
             true
         }
-        audioTab.setOnClickListener { changeTab(TrackType.AUDIO) }
-        subtitleTab.setOnClickListener { changeTab(TrackType.SPU) }
+        installTrackTab(audioTab, TrackType.AUDIO)
+        installTrackTab(subtitleTab, TrackType.SPU)
         speed.setOnClickListener { showSpeed() }
         root.findViewById<View>(R.id.tv_hud_aspect).setOnClickListener {
             returnFocusId = it.id
@@ -166,6 +183,7 @@ internal class TvPlayerHudDelegate(
     fun hide() {
         stopObserving()
         root.removeCallbacks(refreshTracks)
+        cancelTabSwitch()
         seekBar.clearPreview()
         root.isVisible = false
         if (clock.parent != null) clockGroup.removeView(clock)
@@ -187,12 +205,21 @@ internal class TvPlayerHudDelegate(
         } else if (trigger != null) {
             panelTrigger = trigger
         }
+        restoreTracks = true
         changeTab(trackType)
-        (if (tab == TrackType.AUDIO) audioTab else subtitleTab).requestFocus()
+        tabButton(tab).requestFocus()
     }
 
     fun closePanel(restoreFocus: Boolean = true): Boolean {
         if (!panel.isVisible) return false
+        rememberTracks()
+        cancelTabSwitch()
+        enterTracks = false
+        restoreTracks = false
+        if (restoreFocus) {
+            bottom.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            (panelTrigger ?: play).requestFocus()
+        }
         setPanelVisible(false)
         syncControls.isVisible = false
         adapter.submitList(emptyList())
@@ -208,6 +235,7 @@ internal class TvPlayerHudDelegate(
 
     private fun setPanelVisible(show: Boolean) {
         panel.isVisible = show
+        auxiliary.forEach { it.isVisible = !show }
         bottom.descendantFocusability = if (show) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_BEFORE_DESCENDANTS
         bottom.importantForAccessibility = if (show) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -224,6 +252,9 @@ internal class TvPlayerHudDelegate(
     fun playbackOpening() {
         opening = true
         mediaKey = null
+        trackMemory.clear()
+        restoreTracks = isPanelVisible
+        enterTracks = false
         invalidateMedia()
         refresh()
     }
@@ -271,6 +302,8 @@ internal class TvPlayerHudDelegate(
         val nextKey = MediaKey(service.currentMediaPosition, media?.location)
         val mediaChanged = mediaKey != nextKey
         if (mediaChanged) {
+            trackMemory.clear()
+            restoreTracks = isPanelVisible
             mediaKey = nextKey
             invalidateMedia()
         }
@@ -369,12 +402,59 @@ internal class TvPlayerHudDelegate(
         player.overlayDelegate.scheduleTvHudTimeout()
     }
 
+    private fun tabButton(type: TrackType) = if (type == TrackType.AUDIO) audioTab else subtitleTab
+
+    private fun cancelTabSwitch() {
+        root.removeCallbacks(switchTab)
+        tabPending = null
+    }
+
+    private fun installTrackTab(button: TextView, type: TrackType) {
+        button.setOnFocusChangeListener { _, focused ->
+            if (focused) {
+                cancelTabSwitch()
+                if (type != tab) {
+                    tabPending = type
+                    root.postDelayed(switchTab, 90L)
+                }
+            } else if (tabPending == type) cancelTabSwitch()
+        }
+        button.setOnClickListener {
+            cancelTabSwitch()
+            changeTab(type)
+        }
+        button.setOnKeyListener { _, key, event ->
+            if (key != KeyEvent.KEYCODE_DPAD_DOWN) false
+            else {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    cancelTabSwitch()
+                    enterTracks = true
+                    changeTab(type)
+                }
+                true
+            }
+        }
+    }
+
+    private fun rememberTracks() {
+        if (!tracks.isVisible || tracks.hasPendingAdapterUpdates()) return
+        val visible = trackLayout.findFirstVisibleItemPosition()
+        val row = adapter.currentList.getOrNull(visible)?.takeIf { it.tab == tab && it.generation == generation } ?: return
+        val view = trackLayout.findViewByPosition(visible) ?: return
+        val selected = adapter.currentList.firstOrNull { it.checked }?.id
+        val position = tracks.findFocus()?.let(tracks::findContainingViewHolder)?.bindingAdapterPosition
+        val focused = position?.let(adapter.currentList::getOrNull)?.id
+        trackMemory[tab] = TrackPosition(selected, row.id, view.top - tracks.paddingTop,
+            focused ?: trackMemory[tab]?.takeIf { it.selected == selected }?.focused)
+    }
+
     private fun changeTab(trackType: TrackType) {
         if (tab != trackType) {
+            rememberTracks()
             tab = trackType
             syncControls.isVisible = false
             tracks.visibility = View.INVISIBLE
-            tracks.scrollToPosition(0)
+            restoreTracks = true
         }
         audioTab.isSelected = tab == TrackType.AUDIO
         subtitleTab.isSelected = tab == TrackType.SPU
@@ -398,8 +478,35 @@ internal class TvPlayerHudDelegate(
                 }
             }
         }
+        val requestedTab = tab
+        val requestedGeneration = generation
         adapter.submitList(entries) {
-            if (isPanelVisible && !opening) tracks.visibility = View.VISIBLE
+            if (!isPanelVisible || opening || requestedTab != tab || requestedGeneration != generation) return@submitList
+            tracks.visibility = View.VISIBLE
+            val selected = entries.indexOfFirst { it.checked }
+            val saved = trackMemory[tab]?.takeIf { it.selected == entries.getOrNull(selected)?.id }
+            if (restoreTracks) {
+                restoreTracks = false
+                val anchor = saved?.let { memory -> entries.indexOfFirst { it.id == memory.anchor } } ?: -1
+                val target = if (anchor >= 0) anchor else selected.coerceAtLeast(0)
+                if (entries.isNotEmpty()) trackLayout.scrollToPositionWithOffset(target, if (anchor >= 0) saved?.offset ?: 0 else 0)
+            }
+            if (enterTracks) {
+                enterTracks = false
+                val savedRow = saved?.let { memory -> entries.indexOfFirst { it.id == memory.focused } } ?: -1
+                val target = if (savedRow >= 0) savedRow else selected.coerceAtLeast(0)
+                if (target in entries.indices) {
+                    val owner = root.findFocus()
+                    val child = trackLayout.findViewByPosition(target)
+                    if (child?.isLaidOut == true && !tracks.isLayoutRequested && child.requestFocus()) return@submitList
+                    trackLayout.scrollToPositionWithOffset(target, 0)
+                    tracks.doOnNextLayout {
+                        if (isPanelVisible && requestedTab == tab && requestedGeneration == generation && root.findFocus() === owner) {
+                            trackLayout.findViewByPosition(target)?.requestFocus()
+                        }
+                    }
+                }
+            }
         }
         emptyTracks.isVisible = !opening && entries.isEmpty() && tab == TrackType.AUDIO
         sync.isEnabled = !opening && service.spuTrack != "-1"
@@ -439,7 +546,8 @@ internal class TvPlayerHudDelegate(
         val intent = Intent(Intent.ACTION_VIEW).setClassName(player, TV_PREFERENCE_ACTIVITY)
             .putExtra(EXTRA_PREF_END_POINT, R.xml.preferences_subtitles)
         if (styleDialog?.isShowing == true) return
-        styleDialog = AlertDialog.Builder(player)
+        val origin = root.findFocus()
+        styleDialog = AlertDialog.Builder(player.tvUiContext())
             .setTitle(R.string.tv_hud_subtitle_style)
             .setMessage(R.string.tv_hud_subtitle_style_message)
             .setNegativeButton(android.R.string.cancel, null)
@@ -450,8 +558,17 @@ internal class TvPlayerHudDelegate(
                     UiTools.snacker(player, R.string.tv_hud_settings_unavailable)
                 }
             }
-            .show()
+            .show().also { dialog ->
+                dialog.applyTvDialogChrome(player)
+                dialog.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus()
+                dialog.setOnDismissListener {
+                    styleDialog = null
+                    if (isPanelVisible) origin?.requestFocus()
+                }
+            }
     }
+
+    private data class TrackPosition(val selected: String?, val anchor: String, val offset: Int, val focused: String?)
 
     private data class MediaKey(val index: Int, val location: String?)
 

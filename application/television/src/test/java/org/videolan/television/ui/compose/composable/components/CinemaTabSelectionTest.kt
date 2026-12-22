@@ -58,4 +58,25 @@ class CinemaTabSelectionTest {
         assertFalse(tabs.takeEntry(selected))
         assertTrue(commits.isEmpty())
     }
+
+    @Test
+    fun downCommitsPendingFilterAndOnlyEntersItsNewPane() = runTest {
+        var selected = "All devices"
+        val commits = mutableListOf<String>()
+        val tabs = CinemaTabSelection(this, { selected }) { commits.add(it) }
+
+        tabs.onFocus("WebDAV", true)
+        advanceTimeBy(30)
+        tabs.commit("WebDAV", enterContent = true)
+
+        assertEquals(listOf("WebDAV"), commits)
+        assertFalse(tabs.takeEntry("All devices"))
+        assertFalse(tabs.takeEntry("WebDAV"))
+        selected = "WebDAV"
+        assertTrue(tabs.takeEntry("WebDAV"))
+
+        advanceTimeBy(100)
+        runCurrent()
+        assertEquals(listOf("WebDAV"), commits)
+    }
 }

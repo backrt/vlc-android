@@ -24,6 +24,7 @@
 
 package org.videolan.television.ui.compose.composable.components
 
+import org.videolan.television.ui.compose.theme.CinemaGlass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
@@ -43,20 +44,19 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import org.videolan.medialibrary.interfaces.Medialibrary
 import org.videolan.television.ui.compose.utils.VlcPreview
 import org.videolan.television.viewmodel.MainActivityViewModel
 import org.videolan.vlc.ScanProgress
 
+internal val MlProgressInset = 64.dp
+
 @Composable
-fun MlProgress(modifier: Modifier, mainActivityViewModel: MainActivityViewModel? = if (LocalInspectionMode.current) null else hiltViewModel()) {
-    val mlProgress = mainActivityViewModel?.progress?.observeAsState()
-    MlProgressContent(
-        modifier = modifier,
-        progress = mlProgress?.value,
-        isWorking = if (LocalInspectionMode.current) false else Medialibrary.getInstance().isWorking
-    )
+internal fun visibleMlProgress(viewModel: MainActivityViewModel?): ScanProgress? {
+    val preview = LocalInspectionMode.current
+    val working = if (preview) false else Medialibrary.getState().observeAsState(false).value
+    val progress = viewModel?.progress?.observeAsState()?.value
+    return progress.takeIf { working }
 }
 
 @Composable
@@ -69,7 +69,7 @@ fun MlProgressContent(
         Row(
             modifier = modifier
                 .clip(RoundedCornerShape(50))
-                .background(MaterialTheme.colorScheme.surfaceDim)
+                .background(CinemaGlass)
                 .padding(8.dp)
                 .widthIn(0.dp, 400.dp),
             verticalAlignment = Alignment.CenterVertically

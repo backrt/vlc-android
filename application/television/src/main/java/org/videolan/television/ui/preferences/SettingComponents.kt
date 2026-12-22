@@ -24,17 +24,14 @@
 
 package org.videolan.television.ui.preferences
 
-import org.videolan.television.ui.compose.theme.CinemaFocusRim
-import androidx.compose.foundation.border
-import org.videolan.television.ui.compose.theme.CinemaControlFocusStroke
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import org.videolan.television.ui.compose.composable.components.CinemaDialog
+import org.videolan.television.ui.compose.composable.lists.CinemaNativeRow
+import org.videolan.television.ui.compose.composable.lists.LeanbackNativeRows
+import org.videolan.television.ui.compose.composable.lists.CinemaVerticalSelection
+import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,11 +47,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -66,12 +60,13 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,7 +85,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -106,13 +100,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.zIndex
 import kotlinx.coroutines.flow.first
+import org.videolan.television.ui.compose.composable.components.CinemaButton
 import org.videolan.television.ui.compose.composable.components.CinemaAction
-import org.videolan.television.ui.compose.composable.components.CinemaCardGlass
 import org.videolan.television.ui.compose.composable.components.CinemaSearchField
 import org.videolan.television.ui.compose.composable.components.CinemaSwitchIndicator
 import org.videolan.television.ui.compose.composable.components.CinemaTab
@@ -132,43 +124,8 @@ private val SettingRowRadius = 22.dp
 private val SettingRowShape = RoundedCornerShape(SettingRowRadius)
 
 @Composable
-private fun SettingGlassRow(
-    modifier: Modifier,
-    interaction: Modifier,
-    selected: Boolean = false,
-    enabled: Boolean = true,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val raised = focused && enabled
-    val focus = animateFloatAsState(if (raised) 1f else 0f, label = "Setting focus")
-    val lifting by remember { derivedStateOf { focus.value > 0f } }
-    Box(
-        modifier.fillMaxWidth()
-            .zIndex(if (raised) 1f else 0f)
-            .onFocusChanged { focused = it.isFocused }
-            .graphicsLayer {
-                val scale = 1f + 0.025f * focus.value
-                scaleX = scale
-                scaleY = scale
-                shape = SettingRowShape
-                shadowElevation = 5.dp.toPx() * focus.value
-            }
-            .clip(SettingRowShape)
-            .then(interaction),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        if (raised || lifting || selected) {
-            CinemaCardGlass(
-                SettingRowRadius,
-                Modifier.matchParentSize().graphicsLayer { alpha = if (selected) 1f else focus.value },
-                focusAmount = focus,
-                focusWidth = CinemaControlFocusStroke,
-            )
-        }
-        content()
-    }
-}
+internal fun settingCategoryLabel(title: Int) =
+    stringResource(if (title == R.string.general) org.videolan.television.R.string.tv_settings_general else title)
 
 @Composable
 fun CategoryItem(
@@ -183,11 +140,14 @@ fun CategoryItem(
         selected = isSelected,
         onClick = onAction,
         onFocus = onFocus,
-        modifier = modifier.fillMaxWidth().heightIn(min = 44.dp).focusRequester(focusRequester),
+        modifier = modifier.fillMaxWidth().focusRequester(focusRequester),
         textStyle = MaterialTheme.typography.bodyLarge,
+        height = 44.dp,
+        radius = 22.dp,
+        markerWidth = 28.dp,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -195,8 +155,8 @@ fun CategoryItem(
                 Icon(painterResource(it), null, Modifier.size(19.dp))
             }
             Text(
-                stringResource(category.title),
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                settingCategoryLabel(category.title),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -322,6 +282,60 @@ fun SettingItemContent(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun nativeSettingRow(item: SettingItem, provider: SettingsProvider): CinemaNativeRow {
+    val row = CinemaNativeRow(
+        key = item.key, title = stringResource(item.title), icon = item.icon ?: 0,
+        enabled = provider.isEnabled(item),
+    )
+    return when (item) {
+        is SettingItem.Header -> row.copy(heading = true)
+        is SettingItem.Toggle -> {
+            row.copy(subtitle = provider.getSummary(item), checked = provider.getBooleanValue(item))
+        }
+        is SettingItem.Action -> row.copy(subtitle = provider.getSummary(item))
+        is SettingItem.Options -> {
+            val current = provider.getStringValue(item)
+            row.copy(subtitle = item.entries.getOrNull(item.entryValues.indexOf(current)) ?: current)
+        }
+        is SettingItem.MultiOptions -> {
+            val current = provider.getStringSetValue(item)
+            val label = item.entries.zip(item.entryValues).mapNotNull { (entry, value) -> entry.takeIf { value in current } }
+            row.copy(subtitle = provider.getSummary(item) ?: label.joinToString(", ").ifEmpty { "-" })
+        }
+        is SettingItem.Color -> row.copy(colorChip = provider.getColorValue(item))
+        is SettingItem.Input -> row.copy(subtitle = provider.getSummary(item) ?: provider.getStringValue(item))
+        is SettingItem.Slider -> {
+            val current = provider.getIntValue(item)
+            val range = item.max - item.min
+            row.copy(
+                subtitle = provider.getSummary(item), value = sliderValueLabel(item, current),
+                progress = if (range > 0) ((current.toLong() - item.min) * 100 / range).toInt().coerceIn(0, 100) else 0,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SettingItemDialog(item: SettingItem, provider: SettingsProvider, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    when (item) {
+        is SettingItem.Options -> SelectionDialog(item, provider.getStringValue(item), onDismiss) {
+            provider.updateStringSetting(context, item, it)
+        }
+        is SettingItem.MultiOptions -> MultiSelectionDialog(item, provider.getStringSetValue(item), onDismiss) {
+            provider.updateStringSetSetting(item, it)
+        }
+        is SettingItem.Input -> InputDialog(item, provider.getStringValue(item).orEmpty(), onDismiss) {
+            provider.updateStringSetting(context, item, it)
+        }
+        is SettingItem.Slider -> SliderDialog(item, provider.getIntValue(item), onDismiss) {
+            provider.updateIntSetting(item, it)
+        }
+        else -> Unit
     }
 }
 
@@ -505,23 +519,21 @@ private fun BaseSettingItem(
     checked: Boolean? = null,
     content: @Composable (() -> Unit)? = null,
 ) {
-    val interaction = if (checked != null) Modifier.toggleable(
-        value = checked, enabled = enabled, role = Role.Switch,
-        interactionSource = null, indication = null, onValueChange = { onClick() },
-    ) else Modifier.clickable(
-        enabled = enabled, role = Role.Button, interactionSource = null, indication = null, onClick = onClick,
-    )
-    SettingGlassRow(modifier.heightIn(min = 46.dp).alpha(if (enabled) 1f else 0.5f), interaction, enabled = enabled) {
+    CinemaButton(
+        onClick, modifier.fillMaxWidth().heightIn(min = 46.dp),
+        selected = checked, role = if (checked == null) Role.Button else Role.Switch,
+        enabled = enabled, radius = 22.dp, contentAlignment = Alignment.CenterStart,
+    ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            icon?.let { Icon(painterResource(it), null, Modifier.size(20.dp), tint = CinemaCopperLight) }
+            icon?.let { Icon(painterResource(it), null, Modifier.size(20.dp)) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, color = CinemaTextPrimary, fontWeight = FontWeight.Medium)
+                Text(title, style = LocalTextStyle.current.copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize))
                 if (!summary.isNullOrEmpty()) {
-                    Text(summary, style = MaterialTheme.typography.bodyMedium, color = CinemaTextMuted)
+                    Text(summary, style = MaterialTheme.typography.bodyMedium, color = LocalContentColor.current.copy(alpha = .77f))
                 }
             }
             content?.invoke()
@@ -540,48 +552,10 @@ fun VlcDialogButton(
     isPrimary: Boolean = false,
     focusRequester: FocusRequester = remember { FocusRequester() }
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
-
-    val backgroundColor by animateColorAsState(
-        targetValue = when {
-            isFocused -> MaterialTheme.colorScheme.primary
-            isPrimary -> MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-            else -> Color.Transparent
-        },
-        label = "backgroundColor"
+    CinemaAction(
+        text, icon = null, modifier = modifier.focusRequester(focusRequester).widthIn(min = 120.dp),
+        prominent = isPrimary, onClick = onClick,
     )
-
-    val contentColor by animateColorAsState(
-        targetValue = when {
-            isFocused -> MaterialTheme.colorScheme.onPrimary
-            isPrimary -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-        },
-        label = "contentColor"
-    )
-
-    val shape = RoundedCornerShape(24.dp)
-    Box(
-        modifier = modifier
-            .focusRequester(focusRequester)
-            .height(48.dp)
-            .widthIn(min = 120.dp)
-            .clip(shape)
-            .background(backgroundColor)
-            .then(if (isFocused) Modifier.border(CinemaControlFocusStroke, CinemaFocusRim, shape) else Modifier)
-            .clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text.uppercase(),
-            style = MaterialTheme.typography.labelLarge,
-            color = contentColor,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-        )
-    }
 }
 
 @Composable
@@ -638,21 +612,20 @@ fun SelectionDialog(
                 ) {
                     itemsIndexed(entries) { index, (entry, value) ->
                         val selected = index == selectedIndex
-                        SettingGlassRow(
-                            modifier = if (index == initialIndex) Modifier.focusRequester(initialFocus) else Modifier,
-                            selected = selected,
-                            interaction = Modifier.selectable(
-                                selected = selected, role = Role.RadioButton, indication = null, interactionSource = null,
-                                onClick = {
-                                    onValueSelected(value)
-                                    onDismiss()
-                                },
+                        CinemaButton(
+                            onClick = {
+                                onValueSelected(value)
+                                onDismiss()
+                            },
+                            modifier = Modifier.fillMaxWidth().then(
+                                if (index == initialIndex) Modifier.focusRequester(initialFocus) else Modifier,
                             ),
+                            selected = selected, role = Role.RadioButton, radius = 22.dp,
                         ) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Text(entry, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                                if (selected) Icon(Icons.Default.Check, null, Modifier.size(20.dp), tint = CinemaCopper)
+                                Text(entry, Modifier.weight(1f), fontSize = MaterialTheme.typography.bodyLarge.fontSize)
+                                if (selected) Icon(Icons.Default.Check, null, Modifier.size(20.dp))
                             }
                         }
                     }
@@ -674,29 +647,30 @@ fun MultiSelectionDialog(
 ) {
     var selectedValues by remember { mutableStateOf(currentValues) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        SettingsDialogSurface {
+    CinemaDialog(onDismiss = onDismiss) {
             Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(stringResource(item.title), style = MaterialTheme.typography.titleLarge)
 
                 val entries = remember(item.entries, item.entryValues) { item.entries.zip(item.entryValues) }
+                val list = rememberLazyListState()
+                val first = remember { FocusRequester() }
+                val cancel = remember { FocusRequester() }
+                val initial = entries.indexOfFirst { it.second in currentValues }.coerceAtLeast(0)
                 LazyColumn(
-                    modifier = Modifier.heightIn(max = 310.dp).focusRestorer().focusGroup(),
+                    state = list, modifier = Modifier.heightIn(max = 310.dp).focusRestorer().focusGroup(),
                     contentPadding = PaddingValues(horizontal = 5.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    items(entries) { (entry, value) ->
+                    itemsIndexed(entries) { index, (entry, value) ->
                         val checked = value in selectedValues
-                        SettingGlassRow(
-                            modifier = Modifier,
-                            interaction = Modifier.toggleable(
-                                value = checked, role = Role.Checkbox, indication = null, interactionSource = null,
-                                onValueChange = { selectedValues = if (it) selectedValues + value else selectedValues - value },
-                            ),
+                        CinemaButton(
+                            onClick = { selectedValues = if (checked) selectedValues - value else selectedValues + value },
+                            modifier = Modifier.fillMaxWidth().then(if (index == initial) Modifier.focusRequester(first) else Modifier),
+                            selected = checked, role = Role.Checkbox, radius = 22.dp, focusStroke = 2.5.dp,
                         ) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Text(entry, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                                Text(entry, Modifier.weight(1f), fontSize = MaterialTheme.typography.bodyLarge.fontSize)
                                 Checkbox(
                                     checked = checked, onCheckedChange = null,
                                     colors = CheckboxDefaults.colors(checkedColor = CinemaCopper, checkmarkColor = CinemaBlack),
@@ -707,14 +681,22 @@ fun MultiSelectionDialog(
                 }
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    SettingsDialogButton(stringResource(R.string.cancel), onClick = onDismiss)
+                    SettingsDialogButton(stringResource(R.string.cancel), onClick = onDismiss, focusRequester = cancel)
                     SettingsDialogButton(stringResource(R.string.ok), isPrimary = true, onClick = {
                         onValuesSelected(selectedValues)
                         onDismiss()
                     })
                 }
+                LaunchedEffect(entries) {
+                    if (entries.isEmpty()) cancel.tryCinemaFocus()
+                    else {
+                        list.scrollToItem(initial)
+                        snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.index == initial } }.first { it }
+                        withFrameNanos { }
+                        if (!first.tryCinemaFocus()) cancel.tryCinemaFocus()
+                    }
+                }
             }
-        }
     }
 }
 
@@ -906,46 +888,36 @@ fun SliderDialog(
 }
 
 @Composable
-fun SearchPane(
+internal fun SearchPane(
     query: String,
     results: List<PreferenceItem>,
     onQueryChanged: (String) -> Unit,
     onResultClick: (PreferenceItem) -> Unit,
     focusRequester: FocusRequester,
+    resultFocus: CinemaVerticalSelection,
     left: FocusRequester? = null,
     up: FocusRequester? = null,
+    onFieldFocus: (Boolean) -> Unit = {},
 ) {
-    val resultFocus = remember { FocusRequester() }
-    val matches = remember(results) { results.distinctBy { it.parentScreen to it.key } }
+    val matches = remember(results) { results.associateBy { "${it.parentScreen}:${it.key}" } }
+    val rows = remember(matches) { matches.map { (key, item) -> CinemaNativeRow(key, item.title, item.category) } }
     Column(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         CinemaSearchField(
-            query, onQueryChanged, stringResource(R.string.search), focusRequester, Modifier.fillMaxWidth(),
-            up = up, down = resultFocus.takeIf { matches.isNotEmpty() }, left = left,
+            query, onQueryChanged, stringResource(R.string.search), focusRequester,
+            Modifier.fillMaxWidth().onFocusChanged { onFieldFocus(it.hasFocus) },
+            up = up, left = left, onMoveDown = resultFocus::enter,
         )
-
         if (matches.isEmpty() && query.length >= 2) {
             Text(
                 stringResource(R.string.search_no_result), Modifier.padding(top = 12.dp),
                 style = MaterialTheme.typography.bodyLarge, color = CinemaTextMuted,
             )
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f).focusRequester(resultFocus).focusRestorer().focusGroup(),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                itemsIndexed(matches, key = { _, item -> "${item.parentScreen}:${item.key}" }) { index, item ->
-                    BaseSettingItem(
-                        title = item.title,
-                        summary = item.category,
-                        modifier = Modifier.focusProperties {
-                            if (index == 0) this.up = focusRequester
-                            left?.let { this.left = it }
-                        },
-                        onClick = { onResultClick(item) },
-                    )
-                }
-            }
+        } else if (rows.isNotEmpty()) {
+            LeanbackNativeRows(
+                rows, resultFocus, Modifier.weight(1f), inset = 4.dp, up = focusRequester::tryCinemaFocus,
+                left = { left?.tryCinemaFocus() == true },
+                onClick = { key -> matches[key]?.let(onResultClick) },
+            )
         }
     }
 }

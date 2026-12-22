@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.CineVault.Tv.BottomSheet" parent="AppBottomSheetDialogTheme.Player">
+        <item name="colorPrimary">@color/tv_player_copper</item>
+        <item name="colorSecondary">@color/tv_player_copper</item>
+        <item name="colorAccent">@color/tv_player_copper</item>
+        <item name="colorControlActivated">@color/tv_player_copper</item>
+        <item name="colorSurface">@color/tv_player_glass</item>
+        <item name="colorOnSurface">@color/tv_player_text</item>
+    </style>
+    <style name="Theme.CineVault.Tv.DialogHost" parent="VLCTransparentTheme">
+        <item name="bottomSheetDialogTheme">@style/Theme.CineVault.Tv.BottomSheet</item>
+    </style>
+    <style name="CineVaultPlaybackSpeedWarning">
+        <item name="android:background">@drawable/rounded_corners_bottom_orange_500</item>
+    </style>
+</resources>

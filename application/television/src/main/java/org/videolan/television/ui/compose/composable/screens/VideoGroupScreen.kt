@@ -24,7 +24,7 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
-import androidx.compose.animation.core.animateDpAsState
+import org.videolan.television.ui.compose.composable.components.CinemaDisplayFocusHost
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,13 +58,14 @@ import org.videolan.medialibrary.interfaces.media.Folder
 import org.videolan.medialibrary.interfaces.media.VideoGroup
 import org.videolan.television.R
 import org.videolan.television.ui.compose.composable.components.AudioPlayer
+import org.videolan.television.ui.compose.composable.components.AudioDockBottomInset
+import org.videolan.television.ui.compose.composable.components.AudioDockSideInset
 import org.videolan.television.ui.compose.composable.components.DisplaySettings
 import org.videolan.television.ui.compose.composable.components.LabeledIconButton
+import org.videolan.television.ui.compose.composable.lists.LocalCinemaShelfFocusFallback
 import org.videolan.television.ui.compose.composable.lists.VideoList
-import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.television.ui.compose.utils.LocalMainContentFocusRequester
 import org.videolan.television.ui.compose.utils.rememberVlcSnackbarHostState
-import org.videolan.television.util.TvSettings
 import org.videolan.vlc.media.PlaylistManager
 import org.videolan.television.viewmodel.MainActivityViewModel
 
@@ -76,39 +78,47 @@ fun VideoGroupScreen(folder: Folder? = null, group : VideoGroup? = null, viewMod
                 SnackbarHost(hostState = snackbarHostState)
             },
         ) { contentPadding ->
-            Box {
-                VideoGroupScreenContent(Modifier.padding(contentPadding), folder, group)
-                DisplaySettings(viewModel = viewModel, inGrouping = true)
+            CinemaDisplayFocusHost {
+                Box {
+                    VideoGroupScreenContent(Modifier.padding(contentPadding), folder, group)
+                    DisplaySettings(viewModel = viewModel, inGrouping = true)
+                }
             }
         }
 }
 
 @Composable
 fun VideoGroupScreenContent(modifier: Modifier, folder: Folder? = null, group : VideoGroup? = null) {
+    val backFocus = remember { FocusRequester() }
     Column(modifier
         .fillMaxHeight()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val activity = LocalActivity.current
             LabeledIconButton(
                 label = stringResource(R.string.close),
+                modifier = Modifier.focusRequester(backFocus),
                 vectorImage = Icons.AutoMirrored.Outlined.ArrowBack
             ) {
                 activity?.finish()
             }
             Text(text = if (folder != null) stringResource(R.string.talkback_folder, folder.title) else stringResource(R.string.talkback_video_group, group!!.title))
         }
-        Box(modifier) {
-            val isPinned by TvSettings.audioPlayerPinned.observeAsState(false)
+        Box(Modifier.weight(1f)) {
             val showAudioPlayer by PlaylistManager.showAudioPlayer.observeAsState(false)
-            val pinOffset by animateDpAsState(if (isPinned && showAudioPlayer) VlcTVTheme.dimens.miniPlayerWidth else 0.dp, label = "pinOffset")
+            var audioDrawer by remember { mutableStateOf(false) }
+            val dockEnd = if (showAudioPlayer && audioDrawer) AudioDockSideInset else 0.dp
+            val dockBottom = if (showAudioPlayer && !audioDrawer) AudioDockBottomInset else 0.dp
 
             val contentFocusRequester = remember { FocusRequester() }
-            CompositionLocalProvider(LocalMainContentFocusRequester provides contentFocusRequester) {
+            CompositionLocalProvider(
+                LocalMainContentFocusRequester provides contentFocusRequester,
+                LocalCinemaShelfFocusFallback provides backFocus,
+            ) {
                 Box(modifier = Modifier
                     .focusRequester(contentFocusRequester)
                     .focusGroup()
                     .fillMaxSize()
-                    .padding(start = pinOffset)) {
+                    .padding(end = dockEnd, bottom = dockBottom)) {
                     if (folder != null)
                         VideoList(Modifier
                             .fillMaxSize()
@@ -126,7 +136,7 @@ fun VideoGroupScreenContent(modifier: Modifier, folder: Folder? = null, group : 
                                 end = 24.dp
                             ), group = group, onFocusExit = {}, onFocusEnter = {})
                 }
-                AudioPlayer(requestFocus = false)
+                AudioPlayer(onExpandedChange = { audioDrawer = it })
             }
         }
     }

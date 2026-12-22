@@ -24,21 +24,23 @@
 
 package org.videolan.television.ui.compose.composable.lists
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.res.stringResource
+import org.videolan.television.ui.compose.composable.components.CinemaAction
+import org.videolan.television.ui.compose.composable.components.ItemOptions
+import org.videolan.television.ui.compose.composable.components.openCinemaDetails
 import android.app.Application
 import android.util.Log
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -46,21 +48,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.livedata.observeAsState
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import org.videolan.television.ui.compose.utils.TvGridBringIntoViewSpec
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
@@ -72,7 +68,6 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -83,21 +78,14 @@ import org.videolan.medialibrary.media.Storage
 import org.videolan.medialibrary.stubs.StubMediaWrapper
 import org.videolan.television.R
 import org.videolan.television.ui.TvUtil
-import org.videolan.television.ui.compose.composable.components.AudioItemPlaceholder
 import org.videolan.television.ui.compose.composable.components.CtxClickListenerEffect
 import org.videolan.television.ui.compose.composable.components.LocalCtxMenuContext
-import org.videolan.television.ui.compose.composable.components.rememberRegisteredFocusRequester
 import org.videolan.television.ui.compose.composable.components.InvalidationComposable
-import org.videolan.television.ui.compose.composable.components.MediaGridPlaceholder
-import org.videolan.television.ui.compose.composable.components.MediaListPlaceholder
 import org.videolan.television.ui.compose.composable.components.MediaListSidePanel
 import org.videolan.television.ui.compose.composable.components.MediaListSidePanelContent
 import org.videolan.television.ui.compose.composable.components.MediaListSidePanelListenerKey
 import org.videolan.television.ui.compose.composable.components.VlcEmptyViewLoader
-import org.videolan.television.ui.compose.composable.items.AudioItemCard
-import org.videolan.television.ui.compose.composable.items.VideoItem
 import org.videolan.television.ui.compose.composable.components.CinemaCatalogSkeleton
-import org.videolan.television.ui.compose.composable.items.AudioItemList
 import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.television.viewmodel.FileBrowserViewModel
 import org.videolan.television.viewmodel.CtxMenuContext
@@ -138,16 +126,26 @@ import org.videolan.vlc.viewmodels.browser.TYPE_FILE
 import java.util.LinkedList
 
 @Composable
-fun BrowserList(modifier: Modifier = Modifier, mainActivityViewModel: MainActivityViewModel? = null, fileBrowserViewModel: FileBrowserViewModel? = null) {
+fun BrowserList(
+    modifier: Modifier = Modifier,
+    mainActivityViewModel: MainActivityViewModel? = null,
+    fileBrowserViewModel: FileBrowserViewModel? = null,
+    breadcrumbFocus: FocusRequester? = null,
+    onParent: () -> Unit = {},
+) {
     val fileVM = fileBrowserViewModel ?: if (LocalInspectionMode.current) viewModel() else hiltViewModel()
     val root by fileVM.currentPathEntry.collectAsStateWithLifecycle()
+    if (root == null) return
     CompositionLocalProvider(LocalCtxMenuContext provides CtxMenuContext(isRoot = (root as? MediaWrapper)?.uri.toString().isEmpty())) {
-        BrowserListContent(modifier, mainActivityViewModel, fileVM)
+        BrowserListContent(modifier, mainActivityViewModel, fileVM, breadcrumbFocus, onParent)
     }
 }
 
 @Composable
-private fun BrowserListContent(modifier: Modifier, mainActivityViewModel: MainActivityViewModel?, fileVM: FileBrowserViewModel) {
+private fun BrowserListContent(
+    modifier: Modifier, mainActivityViewModel: MainActivityViewModel?, fileVM: FileBrowserViewModel,
+    breadcrumbFocus: FocusRequester?, onParent: () -> Unit,
+) {
     val mainVM = mainActivityViewModel ?: if (LocalInspectionMode.current) viewModel() else hiltViewModel()
 
     val context = LocalContext.current
@@ -187,7 +185,7 @@ private fun BrowserListContent(modifier: Modifier, mainActivityViewModel: MainAc
         val emptyState =
             if (loading || (items.isEmpty() && isWorking))
                 EmptyLoadingState.LOADING
-            else if (items.isEmpty() && !Permissions.canReadStorage(context))
+            else if (items.isEmpty() && path.startsWith("file:") && !Permissions.canReadStorage(context))
                 EmptyLoadingState.MISSING_PERMISSION
             else if (items.isEmpty())
                 EmptyLoadingState.EMPTY
@@ -307,6 +305,9 @@ private fun BrowserListContent(modifier: Modifier, mainActivityViewModel: MainAc
                     fileBrowserViewModel = fileVM,
                     mainActivityViewModel = mainVM,
                     currentPath = path,
+                    breadcrumbFocus = breadcrumbFocus,
+                    onParent = onParent,
+                    onRefresh = { browserModel.refresh() },
                     onClick = onClick,
                     onSidePanelAction = { first, second ->
                         when (first) {
@@ -344,7 +345,6 @@ private fun BrowserListContent(modifier: Modifier, mainActivityViewModel: MainAc
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BrowserListContent(
     modifier: Modifier = Modifier,
@@ -357,176 +357,127 @@ internal fun BrowserListContent(
     fileBrowserViewModel: FileBrowserViewModel? = null,
     mainActivityViewModel: MainActivityViewModel? = null,
     currentPath: String,
+    breadcrumbFocus: FocusRequester? = null,
+    onParent: () -> Unit = {},
+    onRefresh: () -> Unit = {},
     onClick: (MediaLibraryItem, Int, String) -> Unit,
     onSidePanelAction: (MediaListSidePanelListenerKey, Any) -> Unit
 ) {
-    val initialFocusedItem by fileBrowserViewModel?.focusToRestore?.collectAsStateWithLifecycle() ?: remember { mutableStateOf("") }
-    val listState = rememberLazyListState()
-    val gridState = rememberLazyGridState()
-    
-    // Key lastFocusedItem to the directory path and INITIALIZE it with the restoration target
-    // This ensures that onEnter redirection knows the correct target immediately.
-    var lastFocusedItem by rememberSaveable(currentPath, initialFocusedItem) { 
-        mutableStateOf(initialFocusedItem) 
-    }
-    
-    // Focus requesters of the composed items only: each item registers its requester while it's in the composition
-    val focusRequesters = remember { mutableStateMapOf<String, FocusRequester>() }
+    val initialKey by fileBrowserViewModel?.focusToRestore?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val side = remember { FocusRequester() }
+    val parent = remember { FocusRequester() }
+    val refresh = remember { FocusRequester() }
+    var menu by remember(currentPath) { mutableStateOf<CinemaGridItem?>(null) }
+    var inGrid by rememberSaveable(inCard) { mutableStateOf(inCard) }
+    val toBreadcrumb = { breadcrumbFocus?.tryCinemaFocus() == true }
 
-    // Only reset when changing directory: a refresh of the same directory must not steal the focus back
-    var initialFocusRequested by remember(currentPath) { mutableStateOf(false) }
-
-    var currentInCard by rememberSaveable { mutableStateOf(inCard) }
-
-    LaunchedEffect(items, currentInCard, initialFocusedItem, currentPath) {
-        if (items.isNotEmpty() && !initialFocusRequested) {
-            val itemKeys = items.map { (it as? MediaWrapper)?.uri?.toString() ?: it.id.toString() }
-            val targetIndex = itemKeys.indexOf(lastFocusedItem).coerceAtLeast(0)
-            val targetKey = itemKeys[targetIndex]
-            // The target may be out of the composed items: scroll to it first, then wait for it to be composed
-            if (currentInCard) gridState.scrollToItem(targetIndex) else listState.scrollToItem(targetIndex)
-            val requester = snapshotFlow { focusRequesters[targetKey] }.filterNotNull().first()
-            withFrameNanos { }
-            requester.requestFocus()
-            initialFocusRequested = true
-        }
-    }
-
-    VlcEmptyViewLoader(emptyState, loadingContent = {
-        if (currentInCard) {
-            MediaGridPlaceholder(
-                columns = GridCells.Adaptive(240.dp),
-                verticalArrangement = Arrangement.spacedBy(40.dp),
-                horizontalArrangement = Arrangement.spacedBy(VlcTVTheme.dimens.itemFocusGlowRadius),
-                contentPadding = PaddingValues(top = VlcTVTheme.dimens.itemFocusGlowRadius, bottom = 96.dp, start = VlcTVTheme.dimens.overscanHorizontal, end = VlcTVTheme.dimens.overscanHorizontal),
-            ) {
-                CinemaCatalogSkeleton(wide = true)
-            }
-        } else {
-            MediaListPlaceholder(
-                verticalArrangement = Arrangement.spacedBy(0.dp),
-                contentPadding = PaddingValues(top = 24.dp, bottom = 96.dp, start = VlcTVTheme.dimens.overscanHorizontal, end = VlcTVTheme.dimens.overscanHorizontal),
-            ) { isFirst, isLast ->
-                AudioItemPlaceholder(inCard = false, isRound = false, isFirst = isFirst, isLast = isLast)
+    key(currentPath) {
+        val selection = rememberCinemaVerticalSelection()
+        var initialFocusRequested by remember { mutableStateOf(false) }
+        var refreshingEmptyFolder by remember { mutableStateOf(false) }
+        val enter = {
+            when (emptyState) {
+                EmptyLoadingState.NONE -> selection.enter()
+                EmptyLoadingState.EMPTY -> parent.tryCinemaFocus()
+                else -> false
             }
         }
-    }) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .focusProperties {
-                    onEnter = {
-                        // Default focus search if the last focused item isn't composed anymore
-                        focusRequesters[lastFocusedItem]?.requestFocus()
-                    }
-                }
-        ) {
-            val gridFocusRequester = remember { FocusRequester() }
-            if (currentInCard) {
-                CompositionLocalProvider(LocalBringIntoViewSpec provides TvGridBringIntoViewSpec) {
-                    LazyVerticalGrid(
-                        GridCells.Adaptive(240.dp),
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer(clip = false)
-                            .focusRequester(gridFocusRequester),
-                        gridState,
-                        PaddingValues(top = 36.dp, bottom = 96.dp, start = VlcTVTheme.dimens.overscanHorizontal, end = VlcTVTheme.dimens.overscanHorizontal),
-                        verticalArrangement = Arrangement.spacedBy(40.dp),
-                        horizontalArrangement = Arrangement.spacedBy(VlcTVTheme.dimens.itemFocusGlowRadius)
-                    ) {
-                        items(
-                            count = items.size,
-                            key = { index -> (items[index] as? MediaWrapper)?.uri?.toString() ?: items[index].id.toString() },
-                            contentType = { index -> (items[index] as? MediaWrapper)?.type ?: items[index].itemType },
-                        ) { index ->
-                            items[index].let { item ->
-                                val itemKey = (item as? MediaWrapper)?.uri?.toString() ?: item.id.toString()
-                                // Access descriptionUpdates here to trigger recomposition without disposing the node
-                                val currentUpdate = if (descriptionUpdates?.first == index) descriptionUpdates.second else null
+        CinemaCatalogEntryEffect(enter)
+        if (!LocalInspectionMode.current) LaunchedEffect(emptyState, initialKey) {
+            if (refreshingEmptyFolder && emptyState == EmptyLoadingState.NONE) {
+                refreshingEmptyFolder = false
+                withFrameNanos { }
+                selection.enter()
+            }
+            if (!initialFocusRequested && emptyState != EmptyLoadingState.LOADING) {
+                if (selection.memory.key == null && initialKey.isNotEmpty()) selection.select(initialKey, 0)
+                withFrameNanos { }
+                initialFocusRequested = enter()
+            }
+        }
 
-                                key(itemKey) {
-                                    val requester = rememberRegisteredFocusRequester(focusRequesters, itemKey)
-                                    val cardModifier = Modifier.focusRequester(requester).onFocusChanged {
-                                        if (it.isFocused) lastFocusedItem = itemKey
-                                    }
-                                    val open = { onClick(item, index, lastFocusedItem) }
-                                    val description = currentUpdate ?: item.description
-                                    when ((item as? MediaWrapper)?.type) {
-                                        MediaWrapper.TYPE_DIR -> CinemaSourceCard(
-                                            CinemaSource(item, SourceKind.Favorite, description),
-                                            index, cardModifier.fillMaxWidth(), entry, contextMenu = true, onOpen = open,
-                                        )
-                                        MediaWrapper.TYPE_VIDEO -> VideoItem(item, entry, index, cardModifier, cinema = true, onClick = open)
-                                        else -> AudioItemCard(
-                                            item, index, entry, cardModifier, spannableDescription = true,
-                                            description = description, onClick = open,
-                                        )
-                                    }
-                                }
-                            }
-
-                        }
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer(clip = false)
-                        .focusRequester(gridFocusRequester),
-                    contentPadding = PaddingValues(top = 24.dp, bottom = 96.dp, start = VlcTVTheme.dimens.overscanHorizontal, end = VlcTVTheme.dimens.overscanHorizontal),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                    state = listState
+        Box(modifier.fillMaxSize()) {
+            val displayedState = if (refreshingEmptyFolder && emptyState == EmptyLoadingState.LOADING) {
+                EmptyLoadingState.EMPTY
+            } else emptyState
+            when (displayedState) {
+                EmptyLoadingState.EMPTY -> Column(
+                    Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(
-                        count = items.size,
-                        key = { index -> (items[index] as? MediaWrapper)?.uri?.toString() ?: items[index].id.toString() },
-                        contentType = { index -> (items[index] as? MediaWrapper)?.type ?: items[index].itemType },
-                    ) { index ->
-                        items[index].let { item ->
-                            val itemKey = (item as? MediaWrapper)?.uri?.toString() ?: item.id.toString()
-                            // Access descriptionUpdates here to trigger recomposition without disposing the node
-                            val currentUpdate = if (descriptionUpdates?.first == index) descriptionUpdates.second else null
-
-                            androidx.compose.runtime.key(itemKey) {
-                                val requester = rememberRegisteredFocusRequester(focusRequesters, itemKey)
-                                AudioItemList(
-                                    item = item,
-                                    position = index,
-                                    entry = entry,
-                                    modifier = Modifier
-                                        .focusRequester(requester)
-                                        .onFocusChanged {
-                                            if (it.isFocused) lastFocusedItem = itemKey
-                                        },
-                                    isFirst = index == 0,
-                                    isLast = index == items.size - 1,
-                                    spannableDescription = true,
-                                    description = currentUpdate ?: item.description,
-                                    onClick = { onClick(item, index, lastFocusedItem) })
-                            }
-                        }
-
+                    Text(stringResource(R.string.tv_browser_empty_folder), style = MaterialTheme.typography.titleLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CinemaAction(
+                            R.string.tv_browser_parent_folder, null,
+                            Modifier.focusRequester(parent).onShelfDpad(Key.DirectionUp, toBreadcrumb), onClick = onParent,
+                        )
+                        CinemaAction(
+                            R.string.refresh, null,
+                            Modifier.focusRequester(refresh).onShelfDpad(Key.DirectionUp, toBreadcrumb), onClick = {
+                                refreshingEmptyFolder = true
+                                onRefresh()
+                            },
+                        )
                     }
                 }
-            }
-            val showTabs by mainActivityViewModel?.showTabs?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
-            MediaListSidePanel(
-                content = MediaListSidePanelContent(
-                    show = !showTabs,
-                    showScrollToTop = true,
-                    showResumePlayback = false,
-                    isFavorite = isFavorite,
-                    listState = if (currentInCard) gridState else listState,
-                    entry = entry
-                ),
-                onFocusExit = { gridFocusRequester.requestFocus() }
-            ) { first, second ->
-                if (first == MediaListSidePanelListenerKey.DISPLAY_MODE) {
-                    currentInCard = second as Boolean
+                EmptyLoadingState.NONE -> {
+                    val cells = remember(items, descriptionUpdates, context) {
+                        items.mapIndexed { index, item ->
+                            val media = item as? MediaWrapper
+                            val itemKey = media?.uri?.toString() ?: (item as? Storage)?.uri?.toString() ?: item.id.toString()
+                            val description = descriptionUpdates?.takeIf { it.first == index }?.second ?: item.description
+                            val card = if (media?.type == MediaWrapper.TYPE_DIR || item is Storage) {
+                                CinemaSource(item, SourceKind.Favorite, description).shelfCard(0.dp, "").copy(key = itemKey)
+                            } else {
+                                item.catalogCard(context, media?.type == MediaWrapper.TYPE_VIDEO, itemKey)
+                                    .copy(detail = description.takeUnless { it.isNullOrBlank() } ?: item.shelfAudioDescription(context))
+                            }
+                            CinemaGridItem(card, index)
+                        }.distinctBy { it.card.key }
+                    }
+                    val byKey = remember(cells) { cells.associateBy { it.card.key } }
+                    val showTabs by mainActivityViewModel?.showTabs?.collectAsStateWithLifecycle()
+                        ?: remember { mutableStateOf(false) }
+                    LeanbackVerticalGrid(
+                        cells, selection, Modifier.fillMaxSize().padding(end = if (showTabs) 0.dp else 42.dp),
+                        listMode = !inGrid, minimumCardWidth = 210.dp, aspectRatio = 16f / 9f,
+                        up = toBreadcrumb, right = { !showTabs && side.tryCinemaFocus() },
+                        onOptions = { menu = it; true },
+                        onDetails = { cell, released ->
+                            items.getOrNull(byKey[cell.card.key]?.sourceIndex ?: -1)
+                                ?.let { openCinemaDetails(context, it, released) } == true
+                        },
+                        loadArtwork = { card ->
+                            items.getOrNull(byKey[card.key]?.sourceIndex ?: -1)?.catalogArtwork(card.wideArtwork)
+                        },
+                    ) { cell ->
+                        items.getOrNull(cell.sourceIndex)?.let { onClick(it, cell.sourceIndex, cell.card.key) }
+                    }
+                    MediaListSidePanel(
+                        content = MediaListSidePanelContent(
+                            show = !showTabs, showScrollToTop = true, showResumePlayback = false,
+                            isFavorite = isFavorite, entry = entry, onScrollToTop = selection::scrollToTop,
+                        ),
+                        entryFocus = side, onFocusExit = selection::enter,
+                    ) { first, second ->
+                        if (first == MediaListSidePanelListenerKey.DISPLAY_MODE) inGrid = second as Boolean
+                        onSidePanelAction(first, second)
+                    }
+                    menu?.let { cell ->
+                        byKey[cell.card.key]?.let { current ->
+                            items.getOrNull(current.sourceIndex)?.let {
+                                ItemOptions(it, current.sourceIndex, entry, onDismiss = { menu = null })
+                            }
+                        }
+                    }
                 }
-                onSidePanelAction(first, second)
+                else -> VlcEmptyViewLoader(emptyState, loadingContent = {
+                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        repeat(3) { CinemaCatalogSkeleton(wide = true, modifier = Modifier.weight(1f)) }
+                    }
+                }) {}
             }
         }
     }

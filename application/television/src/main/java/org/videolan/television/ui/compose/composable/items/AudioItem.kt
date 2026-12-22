@@ -648,7 +648,7 @@ private fun AudioItemCardPreview() {
 private fun AudioItemCardGridPreview() {
     val sampleItems = listOf(
         DummyItem(1, "A Place of Peace and Beauty", "Ethereal Ephemera"),
-        DummyItem(2, "A really long album name to test the UI of VLC and see if it causes issues", "A long artist name to trigger marquee"),
+        DummyItem(2, "A really long album name to preview marquee and truncation", "A long artist name to trigger marquee"),
         DummyItem(3, "Archangel", "Mortified Rage"),
         DummyItem(4, "Best Of 2017 - Sommerhits", "Various Artists")
     )

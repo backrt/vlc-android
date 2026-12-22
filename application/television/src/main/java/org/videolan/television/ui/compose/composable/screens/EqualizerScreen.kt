@@ -24,6 +24,12 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.lists.CinemaNativeRow
+import org.videolan.television.ui.compose.composable.lists.CinemaRowAction
+import org.videolan.television.ui.compose.composable.lists.LeanbackNativeRows
+import org.videolan.television.ui.compose.composable.lists.rememberCinemaVerticalSelection
+import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
+import org.videolan.television.ui.compose.composable.lists.onShelfDpad
 import org.videolan.television.ui.compose.theme.CinemaControlFocusStroke
 import org.videolan.television.ui.compose.theme.CinemaFocusRim
 import androidx.compose.foundation.BorderStroke
@@ -34,16 +40,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,9 +54,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -66,24 +65,19 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -97,12 +91,10 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.videolan.television.ui.compose.composable.components.CinemaSwitchIndicator
-import org.videolan.television.ui.compose.composable.components.rememberRegisteredFocusRequester
 import org.videolan.television.ui.compose.theme.VlcTVSettingsTheme
 import org.videolan.television.ui.preferences.InputDialog
 import org.videolan.television.ui.preferences.SettingItem
@@ -254,34 +246,37 @@ private fun EqualizerListContent(
     onExport: (EqualizerWithBands) -> Unit,
     menuActions: List<EqualizerMenuAction>
 ) {
-    val listState = rememberLazyListState()
+    val selection = rememberCinemaVerticalSelection()
+    val enable = remember { FocusRequester() }
     var showMenu by remember { mutableStateOf(false) }
-    val rowFocusRequesters = remember { mutableStateMapOf<String, FocusRequester>() }
     var initialFocusDone by rememberSaveable { mutableStateOf(false) }
     var presetToDelete by remember { mutableStateOf<EqualizerWithBands?>(null) }
-    // Index of the deleted row: its successor gets the focus once the list is updated
-    var focusAfterDelete by remember { mutableStateOf<Int?>(null) }
+    var deletion by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    val byKey = remember(entries) { entries.associateBy { it.key } }
 
-    // The current preset gets the focus when the screen opens
-    LaunchedEffect(entries.isNotEmpty(), currentId) {
-        if (initialFocusDone || entries.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(entries, currentId) {
+        if (initialFocusDone || deletion != null || selection.hasFocus) return@LaunchedEffect
         val index = entries.indexOfFirst { it.equalizerEntry.id == currentId }
-        if (index == -1) return@LaunchedEffect
-        listState.scrollToItem(index)
-        val key = entries[index].key
-        val requester = snapshotFlow { rowFocusRequesters[key] }.filterNotNull().first()
-        withFrameNanos { }
-        initialFocusDone = runCatching { requester.requestFocus() }.isSuccess
+        if (index >= 0) {
+            selection.select(entries[index].key, index)
+            withFrameNanos { }
+            if (selection.requestFocus()) initialFocusDone = true
+            else selection.enter()
+        } else if (entries.isEmpty()) {
+            enable.tryCinemaFocus()
+        }
     }
 
-    LaunchedEffect(entries) {
-        val index = focusAfterDelete ?: return@LaunchedEffect
-        focusAfterDelete = null
-        if (entries.isEmpty()) return@LaunchedEffect
-        val key = entries[index.coerceAtMost(entries.lastIndex)].key
-        val requester = snapshotFlow { rowFocusRequesters[key] }.filterNotNull().first()
-        withFrameNanos { }
-        runCatching { requester.requestFocus() }
+    LaunchedEffect(entries, deletion) {
+        val (removed, index) = deletion ?: return@LaunchedEffect
+        if (removed in byKey) return@LaunchedEffect
+        deletion = null
+        if (entries.isEmpty()) enable.tryCinemaFocus()
+        else {
+            val successor = index.coerceAtMost(entries.lastIndex)
+            selection.select(entries[successor].key, successor)
+            selection.enter()
+        }
     }
 
     Column(
@@ -305,7 +300,8 @@ private fun EqualizerListContent(
             EqualizerSwitchButton(
                 text = stringResource(id = R.string.enable_equalizer),
                 checked = enabled,
-                onCheckedChange = onEnabledChange
+                onCheckedChange = onEnabledChange,
+                modifier = Modifier.focusRequester(enable).onShelfDpad(Key.DirectionDown, selection::enter),
             )
             Spacer(modifier = Modifier.width(8.dp))
             EqualizerIconButton(
@@ -321,70 +317,52 @@ private fun EqualizerListContent(
             )
         }
         Spacer(modifier = Modifier.height(16.dp))
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                bottom = dimensionResource(id = org.videolan.resources.R.dimen.tv_overscan_vertical)
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(entries, key = { it.key }) { equalizer ->
-                val isCurrent = equalizer.equalizerEntry.id == currentId
-                val isHidden = equalizer.equalizerEntry.isDisabled
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    EqualizerPresetItem(
-                        equalizer = equalizer,
-                        isCurrent = isCurrent,
-                        // A hidden preset is shown again when clicked
-                        onClick = {
-                            when {
-                                isHidden -> onShow(equalizer)
-                                !isCurrent -> onSelect(equalizer)
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusRequester(rememberRegisteredFocusRequester(rowFocusRequesters, equalizer.key))
-                    )
-                    if (isCurrent) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        EqualizerIconButton(
-                            icon = R.drawable.ic_edit,
-                            contentDescription = stringResource(id = R.string.edit_eq_preset),
-                            onClick = onEdit
-                        )
-                    }
-                    // A single button for both states: it keeps the focus when the visibility changes
-                    if (!equalizer.isCustom && !isCurrent) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        EqualizerIconButton(
-                            icon = if (isHidden) R.drawable.ic_invisible else R.drawable.ic_visible,
-                            contentDescription = stringResource(id = if (isHidden) R.string.show_equalizer else R.string.hide_equalizer),
-                            onClick = { if (isHidden) onShow(equalizer) else onHide(equalizer) }
-                        )
-                    }
-                    if (equalizer.isCustom && !isCurrent) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        EqualizerIconButton(
-                            icon = R.drawable.ic_delete,
-                            contentDescription = stringResource(id = R.string.delete),
-                            onClick = { presetToDelete = equalizer }
-                        )
-                    }
-                    if (equalizer.isCustom) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        EqualizerIconButton(
-                            icon = R.drawable.ic_export,
-                            contentDescription = stringResource(id = R.string.export_equalizer),
-                            onClick = { onExport(equalizer) }
-                        )
+        val edit = CinemaRowAction("edit", stringResource(R.string.edit_eq_preset), R.drawable.ic_edit)
+        val show = CinemaRowAction("show", stringResource(R.string.show_equalizer), R.drawable.ic_invisible)
+        val hide = CinemaRowAction("hide", stringResource(R.string.hide_equalizer), R.drawable.ic_visible)
+        val delete = CinemaRowAction("delete", stringResource(R.string.delete), R.drawable.ic_delete)
+        val export = CinemaRowAction("export", stringResource(R.string.export_equalizer), R.drawable.ic_export)
+        val rows = entries.map { preset ->
+            val current = preset.equalizerEntry.id == currentId
+            val hidden = preset.equalizerEntry.isDisabled
+            CinemaNativeRow(
+                preset.key, preset.equalizerEntry.name,
+                value = when {
+                    current -> "✓"
+                    hidden -> stringResource(R.string.show_equalizer)
+                    else -> null
+                },
+                highlighted = current, bands = preset.bands.sortedBy { it.index }.map { it.bandValue },
+                actions = listOfNotNull(
+                    edit.takeIf { current },
+                    (if (hidden) show else hide).takeIf { !preset.isCustom && !current },
+                    delete.takeIf { preset.isCustom && !current },
+                    export.takeIf { preset.isCustom },
+                ),
+            )
+        }
+        LeanbackNativeRows(
+            rows, selection, Modifier.weight(1f), rowHeight = 58.dp, inset = 16.dp,
+            bottom = dimensionResource(org.videolan.resources.R.dimen.tv_overscan_vertical),
+            up = enable::tryCinemaFocus, onFocus = { if (it) initialFocusDone = true },
+            onClick = { key ->
+                byKey[key]?.let { preset ->
+                    if (preset.equalizerEntry.isDisabled) onShow(preset)
+                    else if (preset.equalizerEntry.id != currentId) onSelect(preset)
+                }
+            },
+            onAction = { key, action ->
+                byKey[key]?.let { preset ->
+                    when (action) {
+                        "edit" -> onEdit()
+                        "show" -> onShow(preset)
+                        "hide" -> onHide(preset)
+                        "delete" -> presetToDelete = preset
+                        "export" -> onExport(preset)
                     }
                 }
-            }
-        }
+            },
+        )
     }
 
     presetToDelete?.let { equalizer ->
@@ -392,8 +370,11 @@ private fun EqualizerListContent(
             message = stringResource(id = R.string.confirm_delete_eq),
             confirmText = stringResource(id = R.string.delete),
             onConfirm = {
-                focusAfterDelete = entries.indexOfFirst { it.equalizerEntry.id == equalizer.equalizerEntry.id }.takeIf { it != -1 }
-                onDelete(equalizer)
+                val index = entries.indexOfFirst { it.key == equalizer.key }
+                if (index >= 0) {
+                    deletion = equalizer.key to index
+                    onDelete(equalizer)
+                }
             },
             onDismiss = { presetToDelete = null }
         )
@@ -452,100 +433,6 @@ private fun EqualizerMenuDialog(actions: List<EqualizerMenuAction>, onDismiss: (
                     }
                 }
             }
-        }
-    }
-}
-
-/**
- * A preset row: its bands preview and name, checked when it's the current one
- */
-@Composable
-private fun EqualizerPresetItem(
-    equalizer: EqualizerWithBands,
-    isCurrent: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
-    val scale by animateFloatAsState(targetValue = if (isFocused) 1.03f else 1f, label = "scale")
-    val backgroundColor by animateColorAsState(
-        targetValue = when {
-            isFocused -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-            isCurrent -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-            else -> Color.Transparent
-        },
-        label = "backgroundColor"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (isFocused) MaterialTheme.colorScheme.inverseOnSurface else MaterialTheme.colorScheme.onSurface,
-        label = "contentColor"
-    )
-
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(40.dp),
-        color = backgroundColor,
-        border = if (isFocused) BorderStroke(CinemaControlFocusStroke, CinemaFocusRim) else null,
-        interactionSource = interactionSource,
-        modifier = modifier.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            EqualizerPreview(
-                equalizer = equalizer,
-                onColor = contentColor,
-                modifier = Modifier
-                    .size(40.dp)
-                    .alpha(if (equalizer.equalizerEntry.isDisabled) 0.5f else 1f)
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Text(
-                text = equalizer.equalizerEntry.name,
-                style = MaterialTheme.typography.bodyLarge,
-                color = contentColor,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .weight(1f)
-                    .alpha(if (equalizer.equalizerEntry.isDisabled) 0.5f else 1f)
-            )
-            if (isCurrent) Icon(
-                painter = painterResource(id = R.drawable.ic_check_large_white),
-                contentDescription = null,
-                tint = if (isFocused) MaterialTheme.colorScheme.inverseOnSurface else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
-            )
-        }
-    }
-}
-
-/**
- * The bands of a preset as a bar chart, drawn with [onColor]. Custom presets use the primary color.
- */
-@Composable
-private fun EqualizerPreview(equalizer: EqualizerWithBands, onColor: Color, modifier: Modifier = Modifier) {
-    val barColor = if (equalizer.isCustom) MaterialTheme.colorScheme.primary else onColor.copy(alpha = 0.8f)
-    val background = onColor.copy(alpha = 0.15f)
-    val bands = remember(equalizer.bands) { equalizer.bands.sortedBy { it.index } }
-    Canvas(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(background)
-    ) {
-        if (bands.isEmpty()) return@Canvas
-        val barWidth = size.width / bands.size
-        bands.forEachIndexed { index, band ->
-            val barHeight = size.height * ((band.bandValue + 20f) / 40f).coerceIn(0f, 1f)
-            drawRect(
-                color = barColor,
-                topLeft = Offset(index * barWidth, size.height - barHeight),
-                size = Size(barWidth, barHeight)
-            )
         }
     }
 }
@@ -712,26 +599,6 @@ private fun EqualizerMenuDialogPreview() = VlcTVSettingsTheme {
             .map { EqualizerMenuAction(it) {} },
         onDismiss = {}
     )
-}
-
-@Preview(widthDp = 600)
-@Composable
-private fun EqualizerPresetItemPreview() = EqualizerPreviewSurface {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        EqualizerPresetItem(equalizer = previewEqualizers[3], isCurrent = true, onClick = {})
-        EqualizerPresetItem(equalizer = previewEqualizers[1], isCurrent = false, onClick = {})
-        EqualizerPresetItem(equalizer = previewEqualizers[2], isCurrent = false, onClick = {})
-    }
-}
-
-@Preview
-@Composable
-private fun EqualizerPreviewPreview() = EqualizerPreviewSurface {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        previewEqualizers.forEach {
-            EqualizerPreview(equalizer = it, onColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(40.dp))
-        }
-    }
 }
 
 @Preview

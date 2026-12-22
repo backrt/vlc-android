@@ -24,18 +24,33 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import org.videolan.television.ui.compose.theme.CinemaGlass
+import org.videolan.television.ui.compose.composable.components.CinemaMenu
+import androidx.lifecycle.Observer
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.DisposableEffect
+import org.videolan.television.metadata.MediaArtwork
+import org.videolan.vlc.util.ThumbnailsProvider
+import org.videolan.television.ui.compose.composable.lists.CinemaNativeRow
+import org.videolan.television.ui.compose.composable.lists.CinemaRowAction
+import org.videolan.television.ui.compose.composable.lists.LeanbackNativeRows
+import org.videolan.television.ui.compose.composable.lists.CinemaCatalogEntryEffect
+import org.videolan.television.ui.compose.composable.lists.CinemaVerticalSelection
+import org.videolan.television.ui.compose.composable.lists.rememberCinemaVerticalSelection
+import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
 import android.support.v4.media.session.PlaybackStateCompat
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,12 +59,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -70,10 +82,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -87,6 +96,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
@@ -100,19 +110,15 @@ import org.videolan.television.ui.MediaInfoActivity
 import org.videolan.television.ui.TvUtil
 import org.videolan.television.ui.compose.composable.components.AudioControlsBottomSheet
 import org.videolan.television.ui.compose.composable.components.GlassIconButton
-import org.videolan.television.ui.compose.composable.components.InvalidationComposable
 import org.videolan.television.ui.compose.composable.components.ItemOptionsLine
 import org.videolan.television.ui.compose.composable.components.LabeledIconButton
 import org.videolan.television.ui.compose.composable.items.BookmarkItem
 import org.videolan.television.ui.compose.theme.Black
 import org.videolan.television.ui.compose.theme.BlackTransparent90
-import org.videolan.television.ui.compose.theme.CinemaCopperLight
-import org.videolan.television.ui.compose.theme.CinemaTextMuted
 import org.videolan.television.ui.compose.theme.CinemaTextPrimary
 import org.videolan.television.ui.compose.theme.White
 import org.videolan.television.ui.compose.utils.VlcPreview
 import org.videolan.television.ui.compose.utils.rememberAudioCoverBitmap
-import org.videolan.television.ui.compose.utils.rememberThumbnail
 import org.videolan.television.ui.compose.utils.rememberVlcSnackbarHostState
 import org.videolan.television.util.showParent
 import org.videolan.television.viewmodel.MainActivityViewModel
@@ -131,7 +137,6 @@ import org.videolan.vlc.gui.dialogs.SavePlaylistDialog
 import org.videolan.vlc.gui.dialogs.SelectChapterDialog
 import org.videolan.vlc.gui.dialogs.SleepTimerDialog
 import org.videolan.vlc.gui.helpers.UiTools.addToPlaylist
-import org.videolan.vlc.media.MediaUtils
 import org.videolan.vlc.media.PlaylistManager
 import org.videolan.vlc.viewmodels.BookmarkModel
 import org.videolan.vlc.viewmodels.EqualizerViewModel
@@ -147,6 +152,7 @@ fun TVAudioPlayer(
     bookmarkModel: BookmarkModel = viewModel(),
     equalizerModel: EqualizerViewModel? = null,
     onBack: () -> Unit = {},
+    onFinalQueueRemoval: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val settings = remember(context) { Settings.getInstance(context) }
@@ -190,6 +196,9 @@ fun TVAudioPlayer(
     val snackbarContent = viewModel?.snackBarFlow?.collectAsStateWithLifecycle()?.value
     val snackbar = rememberVlcSnackbarHostState(snackbarContent) { viewModel?.showSnackbar(null) }
     Box(Modifier.fillMaxSize()) {
+        val queueFocus = rememberCinemaVerticalSelection()
+        val queueKeys = remember { AudioQueueKeys() }
+        val progress by playlistModel.progress.observeAsState()
         CinemaAudioPlayer(
             title, subtitle, metadata.format, artwork,
             if (useCoverColors) lighting else ArtworkPalette.defaultLighting,
@@ -200,14 +209,16 @@ fun TVAudioPlayer(
                 onRepeat = { playlistModel.repeatType = nextAudioRepeat(playlistModel.repeatType) },
             ),
             tab, { tab = it }, onBack,
+            seekable = (progress?.length ?: 0) > 0,
             progress = { modifier ->
-                val progress by playlistModel.progress.observeAsState()
                 AudioTimeline(progress?.time ?: 0, progress?.length ?: 0, modifier,
                     onSeek = { playlistModel.setTime(it) }, stepMs = Settings.audioJumpDelay.toLong() * 1000)
             },
             panel = { tabs, pane, play ->
                 when (tab) {
-                    AudioTab.Queue -> AudioPlayQueue(playlistModel, editing, tabs, pane, play)
+                    AudioTab.Queue -> AudioPlayQueue(
+                        playlistModel, editing, tabs, pane, play, queueFocus, queueKeys, onFinalQueueRemoval,
+                    )
                     AudioTab.Lyrics -> AudioLyricsPanel(metadata.lyrics, title,
                         listOfNotNull(subtitle.takeIf(String::isNotBlank), year?.toString()).joinToString(" · "), tabs, pane, play)
                     AudioTab.Equalizer -> if (equalizerModel != null) RealAudioEqualizer(equalizerModel, tabs, pane, play)
@@ -261,7 +272,9 @@ fun Bookmarks(bookmarkModel: BookmarkModel = viewModel(), viewModel: PlaylistMod
                     .fillMaxWidth(0.6F)
                     .weight(1f)
                     .focusGroup()
-                    .background(BlackTransparent90)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(CinemaGlass)
+                    .padding(10.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -294,7 +307,8 @@ fun Bookmarks(bookmarkModel: BookmarkModel = viewModel(), viewModel: PlaylistMod
                 bookmarkList.value?.let { bookmarks ->
                     LazyColumn(modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)) {
+                        .heightIn(max = 280.dp)
+                        .weight(1f, fill = false)) {
                         items(count = bookmarks.size) { index ->
                             BookmarkItem(bookmarks[index])
                         }
@@ -311,7 +325,6 @@ fun Bookmarks(bookmarkModel: BookmarkModel = viewModel(), viewModel: PlaylistMod
                                 }
                             },
                             modifier = Modifier.padding(horizontal = 4.dp),
-                            tint = White
                         )
                         AudioJumpButton(forward = false, viewModel = viewModel)
 
@@ -326,7 +339,6 @@ fun Bookmarks(bookmarkModel: BookmarkModel = viewModel(), viewModel: PlaylistMod
                                 }
                             },
                             modifier = Modifier.padding(horizontal = 4.dp),
-                            tint = White
                         )
                     }
                 }
@@ -379,112 +391,129 @@ private fun AudioPlayQueue(
     tabs: FocusRequester,
     pane: FocusRequester,
     play: FocusRequester,
+    selection: CinemaVerticalSelection,
+    keyMemory: AudioQueueKeys,
+    onFinalQueueRemoval: () -> Unit,
 ) {
-    val queue by model.dataset.observeAsState(emptyList())
     val current by PlaylistManager.currentPlayedMedia.observeAsState()
     val activeIndex = current?.let { model.currentMediaPosition } ?: -1
-    val listState = rememberLazyListState()
-    var queueFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(activeIndex, queue.size) {
-        if (activeIndex in queue.indices && (!queueFocused || listState.layoutInfo.visibleItemsInfo.isEmpty()) &&
-            listState.layoutInfo.visibleItemsInfo.none { it.index == activeIndex }
-        ) {
-            listState.scrollToItem(activeIndex)
+    var menuKey by remember { mutableStateOf<String?>(null) }
+    var edit by remember { mutableStateOf<AudioQueueEdit?>(null) }
+    val lifecycle = LocalLifecycleOwner.current
+    var entries by remember { mutableStateOf(emptyList<Pair<AudioQueueKey, MediaWrapper>>()) }
+    DisposableEffect(model, lifecycle) {
+        val observer = Observer<MutableList<MediaWrapper>> { snapshot ->
+            val queue = snapshot.orEmpty()
+            val ids = keyMemory.update(queue.map { it.tag ?: it.uri.toString() }, edit)
+            entries = ids.zip(queue)
+        }
+        model.dataset.observe(lifecycle, observer)
+        onDispose { model.dataset.removeObserver(observer) }
+    }
+    val keys = remember(entries) { entries.map { it.first } }
+    val queue = remember(entries) { entries.map { it.second } }
+    val indexes = remember(keys) { keys.withIndex().associate { (index, key) -> key.key to index } }
+    val showTrackNumbers by Settings.audioShowTrackNumbers.observeAsState(false)
+    val invalidation by model.itemInvalidation.collectAsStateWithLifecycle()
+
+    fun changeQueue(key: String, destination: Int?) {
+        val index = indexes[key] ?: return
+        if (model.service == null || edit != null) return
+        edit = AudioQueueEdit(key, index, destination)
+        if (destination == null) {
+            if (queue.size == 1) onFinalQueueRemoval()
+            model.remove(index)
+        } else model.move(index, destination)
+    }
+
+    LaunchedEffect(edit) {
+        val pending = edit ?: return@LaunchedEffect
+        delay(1_000L)
+        if (edit == pending) edit = null
+    }
+    LaunchedEffect(keys) {
+        val change = edit ?: return@LaunchedEffect
+        if (!change.isApplied(keys)) return@LaunchedEffect
+        edit = null
+        val target = change.target(keys)
+        if (target == null) tabs.tryCinemaFocus()
+        else {
+            selection.select(target, indexes.getValue(target))
+            selection.enter()
         }
     }
-    val keys = remember(queue) {
-        val counts = mutableMapOf<String, Int>()
-        queue.map { item ->
-            val tag = item.tag ?: item.uri.toString()
-            val occurrence = (counts[tag] ?: 0) + 1
-            counts[tag] = occurrence
-            "$tag#$occurrence"
+    LaunchedEffect(activeIndex, keys) {
+        if (activeIndex in keys.indices && selection.memory.key == null && edit == null) {
+            selection.select(keys[activeIndex].key, activeIndex)
         }
     }
-    val modifier = Modifier.fillMaxSize().focusRequester(pane)
-        .onFocusChanged { queueFocused = it.hasFocus }.focusRestorer().focusGroup()
+
     if (queue.isEmpty()) {
-        Box(modifier.focusProperties { up = tabs; left = play }.focusable(), contentAlignment = Alignment.Center) {
-            Text(stringResource(TvR.string.tv_audio_queue_empty), color = CinemaTextMuted)
-        }
+        AudioPanelEmpty(stringResource(TvR.string.tv_audio_queue_empty), "", tabs, pane, play)
         return
     }
 
-    LazyColumn(
-        modifier = modifier,
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        items(
-            count = queue.size, key = { keys[it] }, contentType = { "audio-track" },
-        ) { index ->
-            val media = queue[index]
-            val frame = rememberThumbnail(media, 144)
-            val image = remember(frame) { frame?.asImageBitmap() }
-            var expanded by remember { mutableStateOf(false) }
-            val showTrackNumbers by Settings.audioShowTrackNumbers.observeAsState(false)
-            val invalidation by model.itemInvalidation.collectAsStateWithLifecycle()
-            InvalidationComposable(invalidation?.takeIf { index in it.positions }?.version) {
-                val prefix = if (showTrackNumbers && media.trackNumber > 0) "${media.trackNumber}. " else ""
-                CinemaAudioQueueRow(
-                    prefix + media.title.orEmpty(), media.artistName.orEmpty(), media.length, image,
-                    current = index == activeIndex,
-                    modifier = Modifier.focusProperties {
-                        if (index == 0) up = tabs
-                        left = play
-                    },
-                    onLongClick = { expanded = true },
-                    editing = editing,
-                    trailing = {
-                        if (editing) {
-                            if (index > 0) LabeledIconButton(
-                                stringResource(R.string.move_up), painterResource = painterResource(R.drawable.ic_playlist_moveup),
-                            ) { model.move(index, index - 1) }
-                            if (index < queue.lastIndex) LabeledIconButton(
-                                stringResource(R.string.move_down), painterResource = painterResource(R.drawable.ic_playlist_movedown),
-                            ) { model.move(index, index + 1) }
-                            LabeledIconButton(stringResource(R.string.remove), painterResource = painterResource(R.drawable.ic_delete)) {
-                                model.remove(index)
-                            }
-                        } else {
-                            if (media.isFavorite) Icon(painterResource(R.drawable.ic_favorite),
-                                stringResource(R.string.favorite), Modifier.size(14.dp), tint = CinemaCopperLight)
-                            if (model.service?.playlistManager?.stopAfter == index)
-                                Icon(painterResource(R.drawable.ic_stop_after_this),
-                                    stringResource(R.string.stop_after_this), Modifier.size(14.dp))
-                        }
-                    },
-                    onClick = { model.play(index) },
-                )
+    val moveUp = CinemaRowAction("up", stringResource(R.string.move_up), R.drawable.ic_playlist_moveup)
+    val moveDown = CinemaRowAction("down", stringResource(R.string.move_down), R.drawable.ic_playlist_movedown)
+    val remove = CinemaRowAction("remove", stringResource(R.string.remove), R.drawable.ic_delete)
+    val rows = queue.mapIndexed { index, media ->
+        val prefix = if (showTrackNumbers && media.trackNumber > 0) "${media.trackNumber}. " else ""
+        val revision = invalidation?.takeIf { index in it.positions }?.version
+        CinemaNativeRow(
+            keys[index].key, prefix + media.title.orEmpty(), media.artistName,
+            value = media.length.takeIf { !editing && it > 0 }?.let(::audioTime),
+            icon = R.drawable.ic_song_big,
+            artKey = "queue:${media.artworkMrl}:${media.uri}:$revision",
+            highlighted = index == activeIndex,
+            badges = if (editing) emptyList() else listOfNotNull(
+                R.drawable.ic_favorite.takeIf { media.isFavorite },
+                R.drawable.ic_stop_after_this.takeIf { model.service?.playlistManager?.stopAfter == index },
+            ),
+            actions = if (editing) listOfNotNull(
+                moveUp.takeIf { index > 0 }, moveDown.takeIf { index < queue.lastIndex }, remove,
+            ) else emptyList(),
+        )
+    }
+    CinemaCatalogEntryEffect(selection::enter)
+    LeanbackNativeRows(
+        rows, selection, Modifier.fillMaxSize(), rowHeight = 61.dp,
+        up = tabs::tryCinemaFocus, left = play::tryCinemaFocus,
+        onOptions = if (editing) null else ({ menuKey = it; true }),
+        onClick = { key -> if (!editing) indexes[key]?.let(model::play) },
+        onAction = { key, action ->
+            indexes[key]?.let { index ->
+                when (action) {
+                    "up" -> changeQueue(key, index - 1)
+                    "down" -> changeQueue(key, index + 1)
+                    "remove" -> changeQueue(key, null)
+                }
             }
-            AudioPlayerQueueItemDropdown(expanded, media, index, { expanded = false }, model)
+        },
+        loadArtwork = { key ->
+            indexes[key]?.let(queue::getOrNull)?.let {
+                ThumbnailsProvider.obtainBitmap(it, 144)?.let { image -> MediaArtwork(image, ArtworkPalette.fallback) }
+            }
+        },
+    )
+    menuKey?.let { key ->
+        indexes[key]?.let { index ->
+            AudioPlayerQueueItemDropdown(
+                true, queue[index], index, { menuKey = null }, model,
+                onRemove = { changeQueue(key, null) },
+            )
         }
     }
 }
 
 @Composable
-private fun AudioPlayerQueueItemDropdown(expanded: Boolean, item: MediaWrapper, index: Int, onDismiss: () -> Unit, viewModel: PlaylistModel = viewModel()) {
+private fun AudioPlayerQueueItemDropdown(
+    expanded: Boolean, item: MediaWrapper, index: Int, onDismiss: () -> Unit,
+    viewModel: PlaylistModel, onRemove: () -> Unit,
+) {
     val activity = LocalActivity.current
     val coroutineScope = rememberCoroutineScope()
-    if (expanded) DropdownMenu(
-        expanded = true,
-        onDismissRequest = {
-            onDismiss()
-        }
-    ) {
-        Text(
-            item.title,
-            maxLines = 2,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .widthIn(0.dp, 250.dp)
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .focusable()
-        )
-
-        ItemOptionsLine(stringResource(R.string.info), R.drawable.ic_information) {
+    if (expanded) CinemaMenu(item.title.orEmpty(), onDismiss) { first ->
+        ItemOptionsLine(stringResource(R.string.info), R.drawable.ic_information, modifier = Modifier.focusRequester(first)) {
             MediaInfoActivity.start(activity!!, item.id, item.itemType)
             onDismiss()
         }
@@ -520,8 +549,8 @@ private fun AudioPlayerQueueItemDropdown(expanded: Boolean, item: MediaWrapper, 
                 onDismiss()
             }
         ItemOptionsLine(stringResource(R.string.remove), R.drawable.ic_remove_from_playlist) {
-            viewModel.remove(index)
             onDismiss()
+            onRemove()
         }
         ItemOptionsLine(stringResource(R.string.stop_after_this), R.drawable.ic_stop_after_this) {
             if (viewModel.service?.playlistManager?.stopAfter != index)
@@ -548,7 +577,6 @@ fun AudioJumpButton(forward: Boolean, viewModel: PlaylistModel) {
     LabeledIconButton(
         pluralStringResource(if (forward) R.plurals.talkback_action_forward else R.plurals.talkback_action_rewind, jumpDelay, jumpDelay),
         painterResource = painterResource(if (forward) R.drawable.ic_player_forward_10 else R.drawable.ic_player_rewind_10),
-        tint = White,
         modifier = Modifier.padding(horizontal = 4.dp)
     ) {
         viewModel.jump(forward = forward, long = false, activity!!)
@@ -571,18 +599,15 @@ private fun AudioAdvancedOptions(
     val activity = LocalActivity.current
     val context = LocalContext.current
     val settings = Settings.getInstance(context)
+    val menuFocus = remember { FocusRequester() }
     Box {
-        GlassIconButton(Icons.Default.MoreHoriz, R.string.advanced_options, modifier = modifier, size = 32.dp) {
+        GlassIconButton(Icons.Default.MoreHoriz, R.string.advanced_options, modifier = modifier.focusRequester(menuFocus), size = 32.dp) {
             setExpanded(true)
         }
 
-        if (expanded)
-            DropdownMenu(
-                expanded = true,
-                onDismissRequest = { setExpanded(false) }
-            ) {
-
-                ItemOptionsLine(stringResource(R.string.edit_play_queue), R.drawable.ic_tv_browser_jumptoheader) {
+        if (expanded) CinemaMenu(stringResource(R.string.advanced_options), { setExpanded(false) }, menuFocus) { first ->
+                ItemOptionsLine(stringResource(R.string.edit_play_queue), R.drawable.ic_tv_browser_jumptoheader,
+                    modifier = Modifier.focusRequester(first)) {
                     mainViewModel?.toggleEditAudioQueue()
                     setExpanded(false)
                 }

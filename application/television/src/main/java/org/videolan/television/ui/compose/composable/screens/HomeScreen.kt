@@ -4,26 +4,22 @@ import androidx.activity.compose.LocalActivity
 import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.focus.FocusRequester
@@ -53,17 +49,16 @@ import org.videolan.television.ui.compose.composable.components.HomeHero
 import org.videolan.television.ui.compose.composable.lists.CinemaSource
 import org.videolan.television.ui.compose.composable.lists.CinemaShelfCard
 import org.videolan.television.ui.compose.composable.lists.CinemaShelfDevice
-import org.videolan.television.ui.compose.composable.lists.CinemaShelfSelection
 import org.videolan.television.ui.compose.composable.lists.SourceShelfAction
 import org.videolan.television.ui.compose.composable.lists.onShelfDpad
-import org.videolan.television.ui.compose.composable.lists.rememberCinemaLaneFocus
 import org.videolan.television.ui.compose.composable.lists.shelfCard
-import org.videolan.television.ui.compose.composable.lists.CinemaSourceShelf
 import org.videolan.television.ui.compose.composable.lists.asCinemaSources
-import org.videolan.television.ui.compose.composable.lists.HomeLane
+import org.videolan.television.ui.compose.composable.lists.rememberHomeShelf
+import org.videolan.television.ui.compose.composable.lists.CinemaNativeShelf
+import org.videolan.television.ui.compose.composable.lists.LeanbackVerticalShelves
+import org.videolan.television.ui.compose.composable.lists.rememberCinemaShelvesMemory
 import org.videolan.television.ui.compose.composable.lists.showcaseFallbackDevices
 import org.videolan.television.ui.compose.composable.lists.observeBrowseSources
-import org.videolan.television.ui.compose.utils.HomeBringIntoViewSpec
 import org.videolan.television.ui.compose.utils.homeMediaKey
 import org.videolan.television.viewmodel.HomeLibraryState
 import org.videolan.television.viewmodel.HomeViewModel
@@ -73,7 +68,8 @@ import org.videolan.vlc.gui.helpers.UiTools.addToPlaylist
 @Composable
 internal fun HomeScreen(
     viewModel: HomeViewModel?,
-    scroll: ScrollState,
+    shelvesActive: Boolean,
+    onShelvesActive: (Boolean) -> Unit,
     navFocus: FocusRequester,
     horizontalInset: Dp,
     topInset: Dp,
@@ -94,7 +90,7 @@ internal fun HomeScreen(
         onPauseOrDispose { viewModel?.stop() }
     }
     val focusedCard = remember { MutableStateFlow<FocusedHomeCard?>(null) }
-    val laneFocus = rememberCinemaLaneFocus(scroll)
+    val shelfMemory = rememberCinemaShelvesMemory()
     val scope = rememberCoroutineScope()
     val available = remember(library.revision) {
         val videos = (library.continueWatching + library.videos).associateBy { it.homeMediaKey() }
@@ -116,8 +112,8 @@ internal fun HomeScreen(
             val awaitIdle: suspend () -> Unit = {
                 while (true) {
                     val quietSince = snapshotFlow {
-                        if (scroll.isScrollInProgress || laneFocus.isHorizontalScrolling) null
-                        else maxOf(focusedAt, laneFocus.lastHorizontalActivity)
+                        if (shelfMemory.scrolling || shelfMemory.horizontalScrolling) null
+                        else maxOf(focusedAt, shelfMemory.lastMotion, shelfMemory.lastHorizontalMotion)
                     }.filterNotNull().first()
                     val remaining = if (quietSince == 0L) 0L else HomeHeroQuietMillis - (SystemClock.uptimeMillis() - quietSince)
                     if (remaining <= 0L) break
@@ -149,42 +145,65 @@ internal fun HomeScreen(
         ).filter { it.items.isNotEmpty() || it.mock.isNotEmpty() }
     }
     val hasVideo = fallbackHero != null || defaultShowcaseHero != null
-    val laneKeys = remember(lanes, hasVideo) {
-        buildList {
-            if (!hasVideo) add("sources")
-            addAll(lanes.map { it.key })
-            if (hasVideo) add("sources")
+    val sourceData = if (viewModel != null) observeBrowseSources() else null
+    val sources = remember(sourceData) { sourceData?.asCinemaSources().orEmpty() }
+    val sourcesShelf = rememberHomeSources(sources, onNavigate) { item ->
+        activity?.let { TvUtil.openMedia(it, item) }
+    }
+    val mediaShelves = lanes.map { lane -> key(lane.key) {
+            val showMock = lane.items.isEmpty()
+            rememberHomeShelf(
+                lane.key,
+                title = lane.mockTitle?.takeIf { showMock } ?: stringResource(lane.title),
+                items = lane.items,
+                showcase = if (showMock) lane.mock else emptyList(),
+                aspect = when (lane.key) {
+                    "continue" -> 16f / 9f
+                    "video" -> 2f / 3f
+                    else -> 1f
+                },
+                placeholder = lane.placeholder,
+                revision = library.revision,
+                showProgress = lane.key == "continue",
+                loadArtwork = viewModel?.let { it::loadCardArtwork },
+                onFocus = { item, hasFocus ->
+                    val key = item.homeMediaKey()
+                    val candidate = FocusedHomeCard(key.takeIf { lane.wide }, key, lane.key)
+                    if (hasFocus) focusedCard.value = candidate
+                    else focusedCard.compareAndSet(candidate, null)
+                },
+                onShowcaseFocus = { item, hasFocus ->
+                    if (lane.wide) {
+                        val resumable = catalog.continueWatching.firstOrNull { it.id == item.id } ?: item
+                        val candidate = FocusedHomeCard(null, item.id, lane.key, resumable)
+                        if (hasFocus) focusedCard.value = candidate
+                        else focusedCard.compareAndSet(candidate, null)
+                    }
+                },
+                onClick = { item -> activity?.let { TvUtil.openMedia(it, item) } },
+            )
+    } }
+    val shelves = if (hasVideo) mediaShelves + sourcesShelf else listOf(sourcesShelf) + mediaShelves
+    var recoverHero by remember { mutableStateOf(false) }
+    fun returnToHero(): Boolean {
+        if (!shelvesActive && heroFocus.requestFocus()) return true
+        recoverHero = true
+        onShelvesActive(false)
+        return true
+    }
+    LaunchedEffect(shelvesActive, recoverHero) {
+        if (!shelvesActive && recoverHero) {
+            withFrameNanos { }
+            if (!heroFocus.requestFocus()) navFocus.requestFocus()
+            recoverHero = false
         }
     }
-    laneFocus.trackOrder(laneKeys)
-    LaunchedEffect(laneKeys) {
-        withFrameNanos { }
-        laneFocus.alignFocusedLane()
-    }
-    fun moveLane(key: String, step: Int) = laneFocus.move(laneKeys, key, step) {
-        laneFocus.focusControl(heroFocus, alignStart = true)
-    }
-
-    val sourcesSection: @Composable () -> Unit = {
-        val sourceData = if (viewModel != null) observeBrowseSources() else null
-        val sources = remember(sourceData) { sourceData?.asCinemaSources().orEmpty() }
-        HomeSources(
-            sources, horizontalInset, onNavigate, selection = laneFocus.rememberSelection("sources"),
-            onMoveUp = { moveLane("sources", -1) }, onMoveDown = { moveLane("sources", 1) },
-        ) { item ->
-            activity?.let { TvUtil.openMedia(it, item) }
-        }
-    }
-    val verticalAnchor = remember { HomeBringIntoViewSpec(0.13f, keepVisible = true) }
-    CompositionLocalProvider(LocalBringIntoViewSpec provides verticalAnchor) {
-        Column(
-            Modifier.fillMaxSize().padding(top = topInset).clipToBounds().verticalScroll(scroll)
-                .padding(bottom = bottomInset).focusGroup(),
-        ) {
+    Column(Modifier.fillMaxSize().padding(top = topInset + if (shelvesActive) HomeShelvesTopClearance else 0.dp)) {
+        if (!shelvesActive) {
             Box(
                 Modifier
-                    .onShelfDpad(Key.DirectionUp) { laneFocus.focusControl(navFocus, alignStart = true) }
-                    .onShelfDpad(Key.DirectionDown) { laneFocus.focusLane(laneKeys.first()) }
+                    .onShelfDpad(Key.DirectionUp) { navFocus.requestFocus() }
+                    .onShelfDpad(Key.DirectionDown) { shelfMemory.enter() || navFocus.requestFocus() }
                     .focusGroup(),
             ) {
                 val mock = showcaseHero.collectAsStateWithLifecycle().value
@@ -221,89 +240,43 @@ internal fun HomeScreen(
                 }
             }
 
-            // Use one keyed call site so adding media can move Sources without replacing its grid.
-            for (laneKey in laneKeys) key(laneKey) {
-                if (laneKey == "sources") {
-                    sourcesSection()
-                } else {
-                    val lane = lanes.first { it.key == laneKey }
-                    val showMock = lane.items.isEmpty()
-                    HomeLane(
-                        title = lane.mockTitle?.takeIf { showMock } ?: stringResource(lane.title),
-                        items = lane.items,
-                        showcase = if (showMock) lane.mock else emptyList(),
-                        horizontalInset = horizontalInset,
-                        aspect = when (lane.key) {
-                            "continue" -> 16f / 9f
-                            "video" -> 2f / 3f
-                            else -> 1f
-                        },
-                        placeholder = lane.placeholder,
-                        selection = laneFocus.rememberSelection(laneKey),
-                        onMoveUp = { moveLane(laneKey, -1) }, onMoveDown = { moveLane(laneKey, 1) },
-                        revision = library.revision,
-                        showProgress = laneKey == "continue",
-                        loadArtwork = viewModel?.let { it::loadCardArtwork },
-                        onFocus = { item, hasFocus, row ->
-                            val key = item.homeMediaKey()
-                            val selection = FocusedHomeCard(key.takeIf { lane.wide }, key, row)
-                            if (hasFocus) focusedCard.value = selection
-                            else focusedCard.compareAndSet(selection, null)
-                        },
-                        onShowcaseFocus = { item, hasFocus, row ->
-                            if (lane.wide) {
-                                val resumable = catalog.continueWatching.firstOrNull { it.id == item.id } ?: item
-                                val selection = FocusedHomeCard(null, item.id, row, resumable)
-                                if (hasFocus) focusedCard.value = selection
-                                else focusedCard.compareAndSet(selection, null)
-                            }
-                        },
-                        onClick = { item -> activity?.let { TvUtil.openMedia(it, item) } },
-                    )
-                }
-            }
         }
+        LeanbackVerticalShelves(
+            shelves, shelfMemory, horizontalInset, bottomInset,
+            modifier = Modifier.weight(1f),
+            onFocus = { focused -> if (focused) onShelvesActive(true) },
+            onUp = ::returnToHero,
+            fallback = ::returnToHero,
+        )
     }
 }
 
 @Composable
-private fun HomeSources(
+private fun rememberHomeSources(
     sources: List<CinemaSource>,
-    horizontalInset: Dp,
     onNavigate: (TvRoute) -> Unit,
-    selection: CinemaShelfSelection,
-    onMoveUp: () -> Boolean,
-    onMoveDown: () -> Boolean,
     onOpen: (MediaLibraryItem) -> Unit,
-) {
+): CinemaNativeShelf {
     val catalog = LocalTvShowcaseCatalog.current
     val context = LocalContext.current
     val mockDevices = remember(sources, catalog) {
         showcaseFallbackDevices(sources, catalog.devices).filter { it.protocol != ShowcaseProtocol.Upnp }
     }
-    Column {
-        Text(
-            stringResource(R.string.tv_cinema_sources_shortcuts),
-            Modifier.padding(horizontal = horizontalInset),
-            style = MaterialTheme.typography.titleLarge,
-        )
-        val playlists = homeShortcut(TvRoute.Playlists, R.string.playlists, null, R.drawable.ic_playlist, onNavigate)
-        val devices = mockDevices.map { device ->
-            SourceShelfAction(device.shelfCard(280.dp)) { catalog.showSelection(context, device.title) }
-        }
-        val sourcesAction = homeShortcut(TvRoute.Browse, R.string.tv_cinema_browse_nas, R.string.tv_cinema_sources_hint,
-            R.drawable.ic_folder, onNavigate)
-        val streams = homeShortcut(TvRoute.Streams, R.string.tv_cinema_add_stream, R.string.tv_cinema_stream_hint,
-            R.drawable.ic_stream_add, onNavigate)
-        val tools = homeShortcut(TvRoute.More, R.string.tv_cinema_more_tools, null, R.drawable.ic_nav_more, onNavigate)
-        CinemaSourceShelf(
-            sources, horizontalInset, contextMenu = false, selection = selection,
-            onMoveUp = onMoveUp, onMoveDown = onMoveDown,
-            leading = if (devices.isEmpty()) devices else devices + playlists,
-            shortcuts = if (devices.isEmpty()) listOf(sourcesAction, streams, playlists, tools)
-                else listOf(sourcesAction, streams, tools),
-            onOpen = onOpen,
-        )
+    val playlists = homeShortcut(TvRoute.Playlists, R.string.playlists, null, R.drawable.ic_playlist, onNavigate)
+    val devices = mockDevices.map { device ->
+        SourceShelfAction(device.shelfCard(280.dp)) { catalog.showSelection(context, device.title) }
+    }
+    val browse = homeShortcut(TvRoute.Browse, R.string.tv_cinema_browse_nas, R.string.tv_cinema_sources_hint, R.drawable.ic_folder, onNavigate)
+    val streams = homeShortcut(TvRoute.Streams, R.string.tv_cinema_add_stream, R.string.tv_cinema_stream_hint, R.drawable.ic_stream_add, onNavigate)
+    val tools = homeShortcut(TvRoute.More, R.string.tv_cinema_more_tools, null, R.drawable.ic_nav_more, onNavigate)
+    val before = if (devices.isEmpty()) emptyList() else devices + playlists
+    val after = if (devices.isEmpty()) listOf(browse, streams, playlists, tools) else listOf(browse, streams, tools)
+    val actions = (before + after).associateBy { it.card.key }
+    val index = remember(sources) { sources.associateBy { it.key } }
+    val discovered = stringResource(R.string.tv_cinema_device_discovered)
+    val cards = before.map { it.card } + index.values.map { it.shelfCard(280.dp, discovered) } + after.map { it.card }
+    return CinemaNativeShelf("sources", stringResource(R.string.tv_cinema_sources_shortcuts), cards, 104.dp) { key ->
+        index[key]?.let { onOpen(it.item) } ?: actions[key]?.onClick?.invoke()
     }
 }
 
@@ -330,8 +303,9 @@ private val EmptyHomeLibrary = HomeLibraryState(loading = false)
 private data class FocusedHomeCard(
     val mediaKey: String?,
     val itemKey: String,
-    val row: CinemaShelfSelection,
+    val row: String,
     val mock: ShowcaseMedia? = null,
 )
 
 private const val HomeHeroQuietMillis = 240L
+internal val HomeShelvesTopClearance = 14.dp

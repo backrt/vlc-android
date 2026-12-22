@@ -6,7 +6,7 @@
         android:name=".VLCApplication"
         android:allowBackup="true"
         android:appCategory="audio"
-        android:banner="@drawable/banner"
+        android:banner="@drawable/cinevault_tv_banner"
         android:fullBackupContent="@xml/backup_rules"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"

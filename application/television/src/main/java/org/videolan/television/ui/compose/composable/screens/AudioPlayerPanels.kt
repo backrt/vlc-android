@@ -1,36 +1,26 @@
 package org.videolan.television.ui.compose.composable.screens
 
-import org.videolan.television.ui.compose.theme.CinemaCardFocusStroke
-import org.videolan.television.ui.compose.theme.CinemaGlass
+import androidx.compose.runtime.key
+import org.videolan.television.ui.compose.composable.components.CinemaButton
+import org.videolan.television.ui.compose.composable.lists.CinemaNativeRow
+import org.videolan.television.ui.compose.composable.lists.LeanbackNativeRows
+import org.videolan.television.ui.compose.composable.lists.CinemaCatalogEntryEffect
+import org.videolan.television.ui.compose.composable.lists.rememberCinemaVerticalSelection
+import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
+import org.videolan.television.ui.compose.composable.lists.onShelfDpad
 import android.content.Intent
 import android.content.SharedPreferences
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,81 +33,44 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import org.videolan.television.R
 import org.videolan.television.ui.EqualizerActivity
 import org.videolan.television.ui.compose.composable.components.CinemaAction
-import org.videolan.television.ui.compose.composable.components.GlassSurface
-import org.videolan.television.ui.compose.theme.CinemaCopperLight
 import org.videolan.television.ui.compose.theme.CinemaTextMuted
 import org.videolan.television.ui.compose.theme.CinemaTextPrimary
 import org.videolan.tools.KEY_EQUALIZER_ENABLED
 import org.videolan.vlc.viewmodels.EqualizerViewModel
 
 @Composable
-internal fun CinemaAudioQueueRow(
+internal fun AudioPanelEmpty(
     title: String,
     subtitle: String,
-    length: Long,
-    artwork: ImageBitmap?,
-    current: Boolean,
-    modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
-    editing: Boolean = false,
-    trailing: @Composable RowScope.() -> Unit = {},
-    onClick: () -> Unit,
+    tabs: FocusRequester,
+    pane: FocusRequester,
+    play: FocusRequester,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val focusAmount = animateFloatAsState(if (focused) 1f else 0f, tween(135), label = "Queue focus")
-    Box(
-        modifier.fillMaxWidth().height(61.dp)
-            .onFocusChanged { focused = it.hasFocus }
-            .then(if (editing) Modifier.focusGroup() else Modifier
-                .combinedClickable(interactionSource = null, indication = null, role = Role.Button,
-                    onClick = onClick, onLongClick = onLongClick)),
+    CinemaButton(
+        onClick = { tabs.tryCinemaFocus() },
+        modifier = Modifier.fillMaxSize().padding(16.dp).focusRequester(pane).focusProperties {
+            up = tabs
+            left = play
+        },
+        radius = 16.dp,
+        focusStroke = 2.5.dp,
     ) {
-        if (focused || current) GlassSurface(
-            13.dp, Modifier.matchParentSize().graphicsLayer {
-                val lift = 1f + .026f * focusAmount.value
-                scaleX = lift
-                scaleY = lift
-            }, subtle = true, highlighted = current, focusAmount = focusAmount, focusWidth = CinemaCardFocusStroke,
-        ) {}
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 13.dp),
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(44.dp).clip(QueueArtShape).background(QueueArtBase), contentAlignment = Alignment.Center) {
-                if (artwork != null) Image(artwork, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else Icon(painterResource(R.drawable.ic_song_big), null, Modifier.size(23.dp), tint = CinemaTextMuted)
-            }
-            Column(Modifier.weight(1f)) {
-                Text(title, color = if (current) CinemaCopperLight else CinemaTextPrimary, style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (subtitle.isNotBlank()) Text(subtitle, color = CinemaTextMuted, style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (!editing && length > 0) Text(audioTime(length),
-                color = if (current || focused) CinemaTextPrimary else CinemaTextMuted,
-                style = MaterialTheme.typography.bodyMedium)
-            trailing()
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, color = CinemaTextPrimary, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            if (subtitle.isNotBlank()) Text(subtitle, color = CinemaTextMuted, textAlign = TextAlign.Center)
         }
     }
 }
@@ -131,42 +84,61 @@ internal fun AudioLyricsPanel(
     pane: FocusRequester,
     play: FocusRequester,
 ) {
-    val modifier = Modifier.fillMaxSize().focusRequester(pane).focusRestorer().focusGroup()
     if (lines.isEmpty()) {
-        Column(
-            modifier.focusProperties {
-                up = tabs
-                left = play
-            }.focusable(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-        ) {
-            Text(title, color = CinemaTextPrimary, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-            if (subtitle.isNotBlank()) Text(subtitle, color = CinemaTextMuted, textAlign = TextAlign.Center)
-            Text(stringResource(R.string.tv_audio_lyrics_unavailable), color = CinemaTextMuted,
-                style = MaterialTheme.typography.bodyMedium)
-        }
-    } else {
-        val scroll = rememberLazyListState()
-        LaunchedEffect(title) { scroll.scrollToItem(0) }
-        LazyColumn(
-            modifier = modifier, state = scroll,
-            contentPadding = PaddingValues(vertical = 18.dp, horizontal = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            itemsIndexed(lines, key = { index, _ -> index }, contentType = { _, _ -> "lyric" }) { index, line ->
-                var focused by remember { mutableStateOf(false) }
-                Text(
-                    line, Modifier.fillMaxWidth().focusProperties {
-                        if (index == 0) up = tabs
-                        left = play
-                    }
-                        .onFocusChanged { focused = it.isFocused }.focusable().padding(vertical = 3.dp),
-                    textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge,
-                    color = if (focused || index == 0) CinemaTextPrimary else CinemaTextMuted,
-                )
+        val label = stringResource(R.string.tv_audio_lyrics_unavailable)
+        AudioPanelEmpty(label, listOf(title, subtitle).filter(String::isNotBlank).joinToString(" · "), tabs, pane, play)
+    } else key(title, subtitle) {
+        val selection = rememberCinemaVerticalSelection()
+        val rows = remember(lines) {
+            lines.mapIndexed { index, line ->
+                CinemaNativeRow(index.toString(), line, centered = true, highlighted = index == 0)
             }
         }
+        CinemaCatalogEntryEffect(selection::enter)
+        LeanbackNativeRows(
+            rows, selection, Modifier.fillMaxSize(), rowHeight = 50.dp,
+            up = tabs::tryCinemaFocus, left = play::tryCinemaFocus,
+        )
+    }
+}
+
+internal data class AudioQueueKey(val media: String, val key: String)
+
+internal data class AudioQueueEdit(val key: String, val from: Int, val to: Int?) {
+    fun expectedOrder(before: List<AudioQueueKey>): List<AudioQueueKey> {
+        if (before.getOrNull(from)?.key != key) return before
+        return before.toMutableList().apply {
+            val edited = removeAt(from)
+            if (to != null) add(to, edited)
+        }
+    }
+
+    fun isApplied(keys: List<AudioQueueKey>): Boolean =
+        if (to == null) keys.none { it.key == key } else keys.getOrNull(to)?.key == key
+
+    fun target(keys: List<AudioQueueKey>): String? =
+        if (to == null) keys.getOrNull(from.coerceAtMost(keys.lastIndex))?.key
+        else key.takeIf { keys.any { entry -> entry.key == it } }
+}
+
+/** PlaylistModel tags media. Each occurrence also needs an ID when the same object is queued twice. */
+internal class AudioQueueKeys {
+    private var previous = emptyList<AudioQueueKey>()
+    private var nextId = 0L
+
+    fun update(media: List<String>, edit: AudioQueueEdit?): List<AudioQueueKey> {
+        val expected = edit?.expectedOrder(previous)
+        val ordered = expected?.takeIf { it.map(AudioQueueKey::media) == media }
+            ?: if (edit != null && edit.to == null) {
+                val removed = previous.getOrNull(edit.from)
+                if (removed?.key == edit.key && media.count { it == removed.media } < previous.count { it.media == removed.media })
+                    previous.filterNot { it.key == edit.key }
+                else previous
+            } else previous
+        val available = ordered.groupBy(AudioQueueKey::media).mapValues { (_, entries) -> ArrayDeque(entries) }
+        return media.map { tag ->
+            available[tag]?.removeFirstOrNull() ?: AudioQueueKey(tag, "$tag#${nextId++}")
+        }.also { previous = it }
     }
 }
 
@@ -223,10 +195,13 @@ internal fun AudioEqualizerPanel(
         Modifier.fillMaxHeight().fillMaxWidth().focusRequester(pane).focusRestorer().focusGroup(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        val toggle = remember { FocusRequester() }
+        val selection = rememberCinemaVerticalSelection()
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
             CinemaAction(if (enabled) R.string.tv_audio_eq_enabled else R.string.tv_audio_eq_disabled,
-                Icons.Default.Tune, Modifier.focusProperties {
+                Icons.Default.Tune, Modifier.focusRequester(toggle)
+                    .onShelfDpad(Key.DirectionDown, selection::enter).focusProperties {
                     up = tabs
                     left = play
                 }, accented = enabled, onClick = onToggle)
@@ -239,19 +214,11 @@ internal fun AudioEqualizerPanel(
         }
         Text(stringResource(R.string.tv_audio_eq_presets), color = CinemaTextMuted,
             style = MaterialTheme.typography.bodyMedium)
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            itemsIndexed(presets, key = { _, it -> it.id }, contentType = { _, _ -> "preset" }) { _, preset ->
-                CinemaAction(preset.name, null, Modifier.fillMaxWidth().focusProperties { left = play }, accented = preset.id == selected) {
-                    onSelect(preset.id)
-                }
-            }
-        }
+        LeanbackNativeRows(
+            presets.map { CinemaNativeRow(it.id.toString(), it.name, highlighted = it.id == selected) },
+            selection, Modifier.weight(1f), rowHeight = 46.dp,
+            up = toggle::tryCinemaFocus, left = play::tryCinemaFocus, fallback = tabs::tryCinemaFocus,
+            onClick = { key -> key.toLongOrNull()?.let(onSelect) },
+        )
     }
 }
-
-private val QueueArtShape = RoundedCornerShape(7.dp)
-private val QueueArtBase = CinemaGlass.copy(alpha = .72f)

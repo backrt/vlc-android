@@ -24,6 +24,12 @@
 
 package org.videolan.television.ui.compose.composable.components
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,7 +39,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -50,9 +55,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import org.videolan.television.ui.compose.theme.VlcTVTheme
-import org.videolan.television.ui.preferences.VlcDialogButton
 import org.videolan.vlc.R
 import org.videolan.vlc.util.WhatsNewAnnouncement
 import org.videolan.vlc.util.WhatsNewSection
@@ -66,42 +69,30 @@ import org.videolan.vlc.util.WhatsNewSection
 @Composable
 fun WhatsNewDialog(announcement: WhatsNewAnnouncement, onDismiss: (neverAgain: Boolean) -> Unit) {
     val okFocusRequester = remember { FocusRequester() }
-    Dialog(onDismissRequest = { onDismiss(false) }) {
+    CinemaDialog(onDismiss = { onDismiss(false) }) {
+        Text(
+            stringResource(org.videolan.television.R.string.tv_brand_whats_new),
+            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+        )
+        val body = remember { FocusRequester() }
+        Column(
+            Modifier.heightIn(max = 240.dp).focusRequester(body)
+                .verticalScroll(rememberScrollState()).focusable().padding(4.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(stringResource(announcement.title, *listOfNotNull(announcement.titleArg).toTypedArray()),
+                style = MaterialTheme.typography.titleMedium)
+            announcement.sections.forEach { WhatsNewSectionItem(it) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            CinemaDialogAction(stringResource(R.string.whats_new_dont_show_again), { onDismiss(true) },
+                Modifier.focusProperties { up = body })
+            CinemaDialogAction(stringResource(R.string.ok), { onDismiss(false) },
+                Modifier.focusRequester(okFocusRequester).focusProperties { up = body }, primary = true)
+        }
         LaunchedEffect(Unit) {
             withFrameNanos { }
-            runCatching { okFocusRequester.requestFocus() }
-        }
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.width(560.dp)
-        ) {
-            Column(modifier = Modifier.padding(24.dp)) {
-                Text(
-                    text = stringResource(announcement.title, *listOfNotNull(announcement.titleArg).toTypedArray()),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(24.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    announcement.sections.forEach { WhatsNewSectionItem(it) }
-                }
-                Spacer(modifier = Modifier.height(24.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    VlcDialogButton(
-                        text = stringResource(id = R.string.whats_new_dont_show_again),
-                        onClick = { onDismiss(true) }
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    VlcDialogButton(
-                        text = stringResource(id = R.string.ok),
-                        onClick = { onDismiss(false) },
-                        isPrimary = true,
-                        focusRequester = okFocusRequester
-                    )
-                }
-            }
+            okFocusRequester.requestFocus()
         }
     }
 }

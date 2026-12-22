@@ -18,6 +18,7 @@
     </style>
 
     <style name="VlcTvPlayerIcon">
+        <item name="android:stateListAnimator">@animator/tv_player_control_scale</item>
         <item name="android:layout_width">34dp</item>
         <item name="android:layout_height">34dp</item>
         <item name="android:background">@drawable/tv_player_icon_background</item>
@@ -29,6 +30,8 @@
     </style>
 
     <style name="VlcTvPlayerCapsule" parent="VlcTvPlayerText">
+        <item name="android:stateListAnimator">@animator/tv_player_control_scale</item>
+        <item name="android:textColor">@color/tv_player_control_text</item>
         <item name="android:layout_height">32dp</item>
         <item name="android:layout_marginStart">4dp</item>
         <item name="android:background">@drawable/tv_player_glass_control</item>
@@ -43,18 +46,27 @@
 
     <style name="VlcTvPlayerTab" parent="VlcTvPlayerText">
         <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">38dp</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_marginStart">2dp</item>
+        <item name="android:layout_marginEnd">2dp</item>
         <item name="android:layout_weight">1</item>
         <item name="android:background">@drawable/tv_player_tab_background</item>
         <item name="android:clickable">true</item>
         <item name="android:defaultFocusHighlightEnabled">false</item>
         <item name="android:focusable">true</item>
         <item name="android:gravity">center</item>
+        <item name="android:paddingHorizontal">12dp</item>
+        <item name="android:paddingTop">6dp</item>
+        <item name="android:paddingBottom">10dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
         <item name="android:textSize">15sp</item>
         <item name="android:textColor">@color/tv_player_tab_text</item>
     </style>
 
     <style name="VlcTvPlayerAction" parent="VlcTvPlayerText">
+        <item name="android:stateListAnimator">@animator/tv_player_control_scale</item>
+        <item name="android:textColor">@color/tv_player_control_text</item>
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginBottom">6dp</item>

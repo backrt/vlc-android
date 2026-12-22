@@ -53,7 +53,9 @@ class TvPlayerSeekBar @JvmOverloads constructor(
     private val clearPreview = Runnable { clearPreview() }
     internal var onSeekBy: ((Long) -> Unit)? = null
 
-    private val trackStart get() = 6 * density
+    private val focusRim = android.graphics.RectF()
+
+    private val trackStart get() = 10 * density
     private val trackEnd get() = (width - trackStart).coerceAtLeast(trackStart)
 
     internal fun update(time: Long, length: Long, seekable: Boolean, previewAvailable: Boolean) {
@@ -92,7 +94,7 @@ class TvPlayerSeekBar @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val y = height - 8 * density
+        val y = height - 13 * density
         val radius = 2.5f * density
         paint.color = railColor
         canvas.drawRoundRect(trackStart, y - radius, trackEnd, y + radius, radius, radius, paint)
@@ -130,6 +132,15 @@ class TvPlayerSeekBar @JvmOverloads constructor(
         if (active && canPreview) {
             val target = (preview ?: position).coerceIn(0L, duration)
             drawTimeBubble(canvas, positionX(target), target, y)
+        }
+        if (isFocused) {
+            val inset = 1.75f * density
+            focusRim.set(inset, y - 10.5f * density, width - inset, height - inset)
+            paint.color = ivoryThumb
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2.5f * density
+            canvas.drawRoundRect(focusRim, 7f * density, 7f * density, paint)
+            paint.style = Paint.Style.FILL
         }
     }
 

@@ -64,7 +64,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -95,17 +94,19 @@ import org.videolan.tools.Settings
 import org.videolan.vlc.util.MediaListEntry
 
 @Composable
-fun MediaListSidePanel(modifier: Modifier = Modifier, content: MediaListSidePanelContent, onFocusExit: () -> Unit = {}, listener: (MediaListSidePanelListenerKey, Any) -> Unit = { _, _ -> }) {
+fun MediaListSidePanel(modifier: Modifier = Modifier, content: MediaListSidePanelContent, onFocusExit: () -> Boolean = { false }, entryFocus: FocusRequester? = null, onPanelFocus: (Boolean) -> Unit = {}, onFocusRight: () -> Boolean = { false }, listener: (MediaListSidePanelListenerKey, Any) -> Unit = { _, _ -> }) {
     if (!content.show) return
     val coroutineScope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
+    val displaySettings = remember { FocusRequester() }
+    val displayOrigin = LocalCinemaDisplayFocus.current
     val context = LocalContext.current
     val settings = remember { Settings.getInstance(context) }
     var hasFocus by remember { mutableStateOf(false) }
     var isDiscovered by remember { mutableStateOf(settings.getBoolean(KEY_SIDE_PANEL_DISCOVERED, false)) }
 
     // Dimensions: Animate from a circle-like small box to a full-height column
-    val width by animateDpAsState(if (hasFocus) 64.dp else 40.dp, label = "width")
+    val width by animateDpAsState(if (hasFocus) 76.dp else 40.dp, label = "width")
     
     // Background Color Animation
     val backgroundColor by animateColorAsState(
@@ -159,11 +160,11 @@ fun MediaListSidePanel(modifier: Modifier = Modifier, content: MediaListSidePane
         modifier = modifier
             .fillMaxSize()
             .onKeyEvent {
-                if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionLeft) {
-                    onFocusExit()
-                    return@onKeyEvent true
+                it.type == KeyEventType.KeyDown && when (it.key) {
+                    Key.DirectionLeft -> onFocusExit()
+                    Key.DirectionRight -> onFocusRight()
+                    else -> false
                 }
-                false
             }
     ) {
         Box(
@@ -180,7 +181,11 @@ fun MediaListSidePanel(modifier: Modifier = Modifier, content: MediaListSidePane
                         offset = DpOffset(x = 0.dp, 0.dp)
                     )
                 )
-                .onFocusChanged { hasFocus = it.hasFocus }
+                .then(if (entryFocus == null) Modifier else Modifier.focusRequester(entryFocus))
+                .onFocusChanged {
+                    hasFocus = it.hasFocus
+                    onPanelFocus(hasFocus)
+                }
                 .width(width)
                 // Animate ratio from 1 (collapsed) to wrap content (expanded)
                 .heightIn(max = if (hasFocus) 1000.dp else width)
@@ -189,7 +194,6 @@ fun MediaListSidePanel(modifier: Modifier = Modifier, content: MediaListSidePane
                     color = backgroundColor,
                     shape = RoundedCornerShape(20.dp)
                 )
-                .clip(RoundedCornerShape(20.dp))
                 .focusProperties {
                     onEnter = {
                         focusRequester.requestFocus()
@@ -232,7 +236,7 @@ fun MediaListSidePanel(modifier: Modifier = Modifier, content: MediaListSidePane
                 modifier = Modifier
                     .width(IntrinsicSize.Max)
                     .alpha(contentAlpha)
-                    .padding(8.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 val itemCount = 1 + (if (content.showResumePlayback) 1 else 0) + (if (content.isFavorite != null) 1 else 0) + (if (content.entry != null) 1 else 0)
@@ -249,6 +253,7 @@ fun MediaListSidePanel(modifier: Modifier = Modifier, content: MediaListSidePane
                     vectorImage = Icons.Outlined.ArrowUpward,
                     horizontalTooltip = true
                 ) {
+                    content.onScrollToTop?.invoke()
                     coroutineScope.launch {
                         when (content.listState) {
                             is LazyListState -> content.listState.animateScrollToItem(0)
@@ -278,6 +283,7 @@ fun MediaListSidePanel(modifier: Modifier = Modifier, content: MediaListSidePane
                         stringResource(if (isFavorite) R.string.favorites_remove else R.string.favorites_add),
                         modifier = Modifier.focusProperties { if (isLast) down = FocusRequester.Cancel },
                         painterResource = painterResource(if (isFavorite) R.drawable.ic_fav_remove else R.drawable.ic_fav_add),
+                        selected = isFavorite,
                         horizontalTooltip = true
                     ) {
                         listener(MediaListSidePanelListenerKey.CHANGE_FAVORITE, !isFavorite)
@@ -289,10 +295,11 @@ fun MediaListSidePanel(modifier: Modifier = Modifier, content: MediaListSidePane
                     val isLast = currentIndex == itemCount - 1
                     LabeledIconButton(
                         stringResource(R.string.display_settings), 
-                        modifier = Modifier.focusProperties { if (isLast) down = FocusRequester.Cancel },
+                        modifier = Modifier.focusRequester(displaySettings).focusProperties { if (isLast) down = FocusRequester.Cancel },
                         painterResource = painterResource(R.drawable.ic_display_settings),
                         horizontalTooltip = true
                     ) {
+                        displayOrigin?.requester = displaySettings
                         listener(MediaListSidePanelListenerKey.DISPLAY_SETTINGS, content.entry)
                     }
                     currentIndex++
@@ -311,8 +318,9 @@ data class MediaListSidePanelContent(
     val showScrollToTop: Boolean = true,
     val showResumePlayback: Boolean = true,
     val isFavorite: Boolean? = null,
-    val listState: ScrollableState,
-    val entry: MediaListEntry?
+    val listState: ScrollableState? = null,
+    val entry: MediaListEntry?,
+    val onScrollToTop: (() -> Unit)? = null,
 )
 
 @Preview(device = "id:tv_1080p")

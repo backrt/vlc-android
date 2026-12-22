@@ -1,10 +1,11 @@
 package org.videolan.television.ui.compose.composable.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -18,7 +19,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,13 +29,9 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.input.key.Key
@@ -51,13 +47,10 @@ import androidx.compose.ui.zIndex
 import org.videolan.television.ui.compose.theme.CinemaTextPrimary
 import org.videolan.television.ui.compose.theme.CinemaCopperEnd
 import org.videolan.television.ui.compose.theme.CinemaControlFocusStroke
-import org.videolan.television.ui.compose.theme.CinemaCopperGlow
 import org.videolan.television.ui.compose.theme.CinemaCopperStart
-import org.videolan.television.ui.compose.theme.CinemaFocusBottom
 import org.videolan.television.ui.compose.theme.CinemaFocusGlass
 import org.videolan.television.ui.compose.theme.CinemaFocusInk
 import org.videolan.television.ui.compose.theme.CinemaFocusRim
-import org.videolan.television.ui.compose.theme.CinemaFocusTop
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -65,7 +58,8 @@ import kotlinx.coroutines.launch
 
 internal const val CinemaTabSelectedGlassAlpha = 0.06f
 internal const val CinemaTabSelectionDelayMillis = 90L
-internal val CinemaTabMarkerSpace = 6.dp
+internal val CinemaTabHeight = 40.dp
+internal val CinemaTabLabelPadding = PaddingValues(top = 4.dp, bottom = 8.dp)
 internal val CinemaTabSpring = spring<Float>(dampingRatio = 0.84f, stiffness = 420f)
 
 private val TabIdleInk = CinemaTextPrimary.copy(alpha = 0.60f)
@@ -87,94 +81,68 @@ internal fun CinemaTab(
     modifier: Modifier = Modifier,
     selectedGlassAlpha: Float = CinemaTabSelectedGlassAlpha,
     markerWidth: Dp = 22.dp,
+    height: Dp = CinemaTabHeight,
+    radius: Dp = height / 2,
     textStyle: TextStyle = MaterialTheme.typography.labelLarge,
     onFocus: (Boolean) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val scale = cinemaTabFocusScale(focused)
+    val press = remember { CinemaPress() }
+    val focused = press.focused
+    val pressed = press.isPressed()
+    val scale = cinemaControlScale(focused = false, pressed = pressed)
     Box(
-        modifier.zIndex(if (focused) 1f else 0f)
-            .onFocusChanged {
-                if (focused != it.isFocused) {
-                    focused = it.isFocused
-                    onFocus(focused)
-                }
-            }
-            .selectable(selected, interactionSource = null, indication = null, role = Role.Tab, onClick = onClick),
+        press.input(modifier.height(height), onFocus = onFocus).zIndex(if (focused) 1f else 0f)
+            .selectable(selected, interactionSource = press.interactions, indication = null, role = Role.Tab, onClick = press.activation(onClick)),
         propagateMinConstraints = true,
     ) {
         Box(
-            Modifier.graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
-            },
-            propagateMinConstraints = true,
+            Modifier
+                .graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                }
+                .cinemaTabCapsule(focused, selected, selectedGlassAlpha, pressed, radius),
         ) {
-            Box(Modifier.padding(bottom = CinemaTabMarkerSpace), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.matchParentSize()
-                        .cinemaTabCapsule(focused, selected, selectedGlassAlpha),
-                )
+            Box(Modifier.align(Alignment.Center).padding(CinemaTabLabelPadding)) {
                 CinemaTabContent(selected, focused, textStyle, content)
             }
-            CinemaTabSelectionMarker(selected, Modifier.align(Alignment.BottomCenter), markerWidth)
+            CinemaTabSelectionMarker(selected, markerWidth)
         }
     }
 }
 
-@Composable
-internal fun cinemaTabFocusScale(focused: Boolean): State<Float> =
-    animateFloatAsState(if (focused) 1.06f else 1f, CinemaTabSpring, label = "Tab focus scale")
-
-@Composable
 internal fun Modifier.cinemaTabCapsule(
     focused: Boolean,
     selected: Boolean,
     selectedGlassAlpha: Float = CinemaTabSelectedGlassAlpha,
-): Modifier {
-    val rim = animateFloatAsState(if (focused) 1f else 0f, tween(120), label = "Tab focus rim")
-    val solid = animateFloatAsState(if (focused && selected) 1f else 0f, tween(120), label = "Tab ivory")
-    val glass = animateColorAsState(
-        when {
-            focused -> CinemaFocusGlass.copy(alpha = .16f)
-            selected -> CinemaTextPrimary.copy(alpha = selectedGlassAlpha)
-            else -> Color.Transparent
-        },
-        tween(120),
-        label = "Tab glass",
-    )
-    return drawWithCache {
-        val ivory = Brush.verticalGradient(listOf(CinemaFocusTop, CinemaFocusBottom))
-        val radius = size.minDimension / 2f
-        val rimWidth = CinemaControlFocusStroke.toPx()
-        val rimInset = rimWidth / 2f
-        val rimSize = Size(size.width - rimWidth, size.height - rimWidth)
-        val rimRadius = CornerRadius((radius - rimInset).coerceAtLeast(0f))
-        onDrawBehind {
-            drawRoundRect(glass.value, cornerRadius = CornerRadius(radius))
-            if (solid.value > 0f) drawRoundRect(ivory, cornerRadius = CornerRadius(radius), alpha = solid.value)
-            if (rim.value > 0f && rimSize.width > 0f && rimSize.height > 0f) {
-                drawRoundRect(
-                    CinemaFocusRim.copy(alpha = rim.value),
-                    topLeft = Offset(rimInset, rimInset), size = rimSize,
-                    cornerRadius = rimRadius, style = Stroke(rimWidth),
-                )
-            }
-        }
-    }
-}
+    pressed: Boolean = false,
+    radius: Dp = CinemaTabHeight / 2,
+): Modifier = cinemaControlFace(
+    radius = radius,
+    fill = when {
+        focused -> CinemaFocusGlass.copy(alpha = .16f)
+        selected -> CinemaTextPrimary.copy(alpha = selectedGlassAlpha)
+        else -> Color.Transparent
+    },
+    rim = if (focused) CinemaFocusRim else Color.Transparent,
+    stroke = CinemaControlFocusStroke,
+    solid = focused && selected,
+    pressed = pressed,
+)
 
 @Composable
-internal fun CinemaTabSelectionMarker(selected: Boolean, modifier: Modifier = Modifier, width: Dp = 22.dp) {
+internal fun BoxScope.CinemaTabSelectionMarker(selected: Boolean, width: Dp = 22.dp) {
     if (selected) {
-        Box(modifier.width(width).height(3.dp).drawWithCache {
-            val radius = CornerRadius(size.height / 2)
-            onDrawBehind {
-                drawRoundRect(CinemaCopperGlow.copy(alpha = .16f), cornerRadius = radius, style = Stroke(4.dp.toPx()))
-                drawRoundRect(TabMarkerBrush, cornerRadius = radius)
-            }
-        })
+        Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
+            Box(
+                Modifier.padding(bottom = 4.dp).width(width).height(2.5.dp)
+                    .drawWithCache {
+                        val radius = CornerRadius(size.height / 2)
+                        onDrawBehind { drawRoundRect(TabMarkerBrush, cornerRadius = radius) }
+                    },
+            )
+        }
     }
 }
 
@@ -190,9 +158,8 @@ internal fun CinemaTabContent(
         tween(150),
         label = "Tab label color",
     )
-    val weight = if (focused) FontWeight.Bold else if (selected) FontWeight.SemiBold else FontWeight.Medium
     CompositionLocalProvider(LocalContentColor provides color) {
-        ProvideTextStyle(textStyle.copy(fontWeight = weight), content)
+        ProvideTextStyle(textStyle.copy(fontWeight = FontWeight.SemiBold), content)
     }
 }
 
@@ -264,13 +231,10 @@ internal fun <T : Any> Modifier.cinemaTabKeys(
     selection: CinemaTabSelection<T>,
     tab: T,
     enterKey: Key? = null,
-    confirmEnters: Boolean = false,
 ): Modifier = onPreviewKeyEvent { event ->
-    val confirm = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
-    val enter = event.key == enterKey || (confirm && confirmEnters)
-    if (!confirm && !enter) return@onPreviewKeyEvent false
+    if (event.key != enterKey) return@onPreviewKeyEvent false
     if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
-        selection.commit(tab, enter)
+        selection.commit(tab, enterContent = true)
     }
     true
 }

@@ -24,15 +24,17 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import androidx.compose.runtime.remember
+import androidx.compose.ui.input.key.Key
+import org.videolan.television.ui.compose.composable.components.CinemaButton
+import org.videolan.television.ui.compose.composable.components.ColorPreview
+import org.videolan.television.ui.compose.composable.components.colorPickerItem
+import org.videolan.television.ui.compose.composable.lists.LeanbackNativeRows
+import org.videolan.television.ui.compose.composable.lists.rememberCinemaVerticalSelection
+import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
+import org.videolan.television.ui.compose.composable.lists.onShelfDpad
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +54,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.videolan.television.R
-import org.videolan.television.ui.compose.composable.components.ColorPickerItem
 import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.television.viewmodel.ColorPickerViewModel
 
@@ -95,13 +96,24 @@ fun ColorPickerContent(
     onOk: (Int) -> Unit,
     onCancel: () -> Unit
 ) {
-    // The selected color gets the focus when the picker opens (once: not again after a recreation)
-    val selectedHueFocus = remember { FocusRequester() }
+    val selection = rememberCinemaVerticalSelection()
+    val confirm = remember { FocusRequester() }
+    val cancel = remember { FocusRequester() }
+    val baseColor = colors.getOrNull(selectedHueIndex)
+    val currentColor = baseColor?.let { getVariantColor(it, selectedVariantIndex) } ?: initialColor
+    val rows = remember(colors, selectedHueIndex, selectedVariantIndex, baseColor, getVariantColor) {
+        colors.mapIndexed { index, color -> colorPickerItem("hue:$index", color, index == selectedHueIndex) } +
+            if (baseColor == null) emptyList() else (0 until 20).map { index ->
+                colorPickerItem("variant:$index", getVariantColor(baseColor, index), index == selectedVariantIndex)
+            }
+    }
     var initialFocusDone by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(colors.isNotEmpty()) {
+    LaunchedEffect(colors.isNotEmpty(), selectedHueIndex) {
         if (colors.isEmpty() || initialFocusDone) return@LaunchedEffect
+        selection.select("hue:$selectedHueIndex", selectedHueIndex)
         withFrameNanos { }
-        initialFocusDone = runCatching { selectedHueFocus.requestFocus() }.isSuccess
+        initialFocusDone = selection.requestFocus()
+        if (!initialFocusDone) selection.enter()
     }
     Column(
         modifier = Modifier
@@ -115,39 +127,16 @@ fun ColorPickerContent(
             color = Color.White
         )
 
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(20),
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(4.dp)
-        ) {
-            itemsIndexed(colors) { index, color ->
-                ColorPickerItem(
-                    color = color,
-                    isSelected = selectedHueIndex == index,
-                    onClick = { onHueSelected(index) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (selectedHueIndex == index) Modifier.focusRequester(selectedHueFocus) else Modifier)
-                )
-            }
-
-            item(span = { GridItemSpan(20) }) {
-                Box(modifier = Modifier.padding(vertical = 16.dp)) {
-                    HorizontalDivider(thickness = 1.dp, color = Color(0xFF424242))
-                }
-            }
-
-            val baseColor = if (colors.isNotEmpty()) colors[selectedHueIndex] else android.graphics.Color.GRAY
-            items(20) { index ->
-                val variantColor = getVariantColor(baseColor, index)
-                ColorPickerItem(
-                    color = variantColor,
-                    isSelected = selectedVariantIndex == index,
-                    onClick = { onVariantSelected(index) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
+        LeanbackNativeRows(
+            rows, selection, Modifier.weight(1f), columns = 20, square = true,
+            verticalGap = 3.dp, inset = 6.dp,
+            down = confirm::tryCinemaFocus, fallback = confirm::tryCinemaFocus,
+            onFocus = { focused -> if (focused) initialFocusDone = true },
+            onClick = { key ->
+                val index = key.substringAfter(':').toInt()
+                if (key.startsWith("hue:")) onHueSelected(index) else onVariantSelected(index)
+            },
+        )
 
         Row(
             modifier = Modifier
@@ -158,34 +147,26 @@ fun ColorPickerContent(
         ) {
             Text(text = stringResource(id = R.string.previous_color), color = Color.White)
             Spacer(modifier = Modifier.width(8.dp))
-            ColorPickerItem(
-                color = initialColor,
-                isSelected = false,
-                onClick = {},
-                modifier = Modifier.size(48.dp)
-            )
-
+            ColorPreview(initialColor, Modifier.size(48.dp))
             Spacer(modifier = Modifier.width(16.dp))
-
-            val currentColor = if (colors.isNotEmpty()) getVariantColor(colors[selectedHueIndex], selectedVariantIndex) else initialColor
-            ColorPickerItem(
-                color = currentColor,
-                isSelected = false,
-                onClick = {},
-                modifier = Modifier.size(48.dp)
-            )
+            ColorPreview(currentColor, Modifier.size(48.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text(text = stringResource(id = R.string.new_color), color = Color.White)
 
             Spacer(modifier = Modifier.weight(1f))
 
-            TextButton(onClick = onCancel) {
-                Text(text = stringResource(id = R.string.cancel))
+            CinemaButton(onCancel, Modifier.focusRequester(cancel).onShelfDpad(Key.DirectionUp, selection::enter)) {
+                Text(stringResource(R.string.cancel), Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Button(onClick = { onOk(currentColor) }) {
-                Text(text = stringResource(id = R.string.ok))
+            CinemaButton(
+                { onOk(currentColor) },
+                Modifier.focusRequester(confirm).onShelfDpad(Key.DirectionUp, selection::enter),
+                primary = true,
+            ) {
+                Text(stringResource(R.string.ok), Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
             }
+
         }
     }
 }

@@ -1,25 +1,16 @@
 package org.videolan.television.ui.compose.composable.lists
 
 import org.videolan.television.ui.compose.theme.CinemaCopperGlow
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import android.content.Context
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -39,7 +30,6 @@ import org.videolan.television.ui.AudioPlayerActivity
 import org.videolan.television.ui.MediaInfoActivity
 import org.videolan.television.ui.compose.composable.components.SourceGreen
 import org.videolan.television.ui.compose.theme.CinemaCopperLight
-import org.videolan.television.ui.compose.utils.TvGridBringIntoViewSpec
 import java.util.Locale
 
 @Composable
@@ -99,22 +89,24 @@ internal fun TvShowcaseCatalog.openMedia(context: Context, item: ShowcaseMedia) 
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ShowcaseMediaGrid(media: List<ShowcaseMedia>, music: Boolean, modifier: Modifier = Modifier) {
-    CompositionLocalProvider(LocalBringIntoViewSpec provides TvGridBringIntoViewSpec) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(if (music) 5 else 4),
-            modifier = modifier.fillMaxSize().focusRestorer().focusGroup(),
-            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 28.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
-        ) {
-            items(media, key = { it.id }, contentType = { "showcase-cover" }) { item ->
-                ShowcaseMediaCard(item, if (music) 1f else 16f / 9f)
-            }
-        }
+    val catalog = LocalTvShowcaseCatalog.current
+    val context = LocalContext.current
+    val selection = rememberCinemaVerticalSelection()
+    val tabs = LocalCinemaShelfFocusFallback.current
+    val items = remember(media, catalog, music) {
+        media.mapIndexed { index, item ->
+            CinemaGridItem(item.shelfCard(catalog, 0.dp, showBadge = !music), index)
+        }.distinctBy { it.card.key }
     }
+    CinemaCatalogEntryEffect(selection::enter)
+    LeanbackVerticalGrid(
+        items, selection, modifier.fillMaxSize(),
+        minimumCardWidth = if (music) 145.dp else 205.dp,
+        aspectRatio = if (music) 1f else 16f / 9f,
+        up = { tabs?.requestFocus() == true },
+    ) { cell -> media.firstOrNull { it.id == cell.card.key }?.let { catalog.openMedia(context, it) } }
 }
 
 @Composable

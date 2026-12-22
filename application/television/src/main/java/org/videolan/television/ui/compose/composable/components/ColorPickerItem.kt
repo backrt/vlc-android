@@ -24,96 +24,22 @@
 
 package org.videolan.television.ui.compose.composable.components
 
-import org.videolan.television.ui.compose.theme.CinemaTextMuted
-import org.videolan.television.ui.compose.theme.CinemaFocusRim
-import org.videolan.television.ui.compose.theme.CinemaIdleStroke
-import org.videolan.television.ui.compose.theme.CinemaControlFocusStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
-import org.videolan.television.ui.compose.theme.VlcTVTheme
+import java.util.Locale
+import org.videolan.television.ui.compose.composable.lists.CinemaNativeRow
+
+internal fun colorPickerItem(key: String, color: Int, selected: Boolean): CinemaNativeRow =
+    CinemaNativeRow(
+        key, String.format(Locale.ROOT, "#%06X", color and 0xFFFFFF),
+        swatch = color, highlighted = selected,
+    )
 
 @Composable
-fun ColorPickerItem(
-    color: Int,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
-
-    Box(
-        modifier = modifier
-            .aspectRatio(1f)
-            .scale(if (isFocused) 1.2f else 1f)
-            .clip(CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(4.dp)
-            .border(if (isFocused) CinemaControlFocusStroke else CinemaIdleStroke,
-                if (isFocused) CinemaFocusRim else CinemaTextMuted, CircleShape)
-            .background(Color(color), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        if (isSelected) {
-            Icon(
-                painter = painterResource(id = org.videolan.vlc.R.drawable.ic_check),
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier
-                    .size(24.dp)
-                    .background(Color.Black.copy(alpha = 0.5f), CircleShape)
-                    .padding(2.dp)
-            )
-        }
-    }
-}
-
-@Preview
-@Composable
-private fun ColorPickerItemPreview() {
-    VlcTVTheme {
-        ColorPickerItem(
-            color = android.graphics.Color.RED,
-            isSelected = true,
-            onClick = {},
-            modifier = Modifier.size(48.dp)
-        )
-    }
-}
-
-@Preview
-@Composable
-private fun ColorPickerItemNotSelectedPreview() {
-    VlcTVTheme {
-        ColorPickerItem(
-            color = android.graphics.Color.BLUE,
-            isSelected = false,
-            onClick = {},
-            modifier = Modifier.size(48.dp)
-        )
-    }
+internal fun ColorPreview(color: Int, modifier: Modifier = Modifier) {
+    Box(modifier.background(Color(color), CircleShape))
 }

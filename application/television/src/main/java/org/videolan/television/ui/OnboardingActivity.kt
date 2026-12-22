@@ -37,6 +37,7 @@ import org.videolan.tools.putSingle
 class OnboardingActivity : TvAutoSizeActivity() {
     public override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setTitle(org.videolan.resources.R.string.app_name)
         setContent {
             VlcTVTheme {
                 OnboardingScreen(onFinish = {

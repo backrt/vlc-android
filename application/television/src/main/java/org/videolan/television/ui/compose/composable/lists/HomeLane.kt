@@ -45,7 +45,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
@@ -64,23 +63,20 @@ import org.videolan.television.ui.compose.utils.homeMediaKey
 import org.videolan.television.viewmodel.resumeProgress
 
 @Composable
-internal fun HomeLane(
+internal fun rememberHomeShelf(
+    key: String,
     title: String,
     items: List<MediaLibraryItem>,
     showcase: List<ShowcaseMedia>,
-    horizontalInset: Dp,
     aspect: Float,
     @DrawableRes placeholder: Int,
     revision: Long = 0,
     showProgress: Boolean = false,
-    selection: CinemaShelfSelection,
-    onMoveUp: () -> Boolean,
-    onMoveDown: () -> Boolean,
     loadArtwork: (suspend (MediaLibraryItem, Int) -> MediaArtwork?)? = null,
-    onFocus: (MediaLibraryItem, Boolean, CinemaShelfSelection) -> Unit,
-    onShowcaseFocus: (ShowcaseMedia, Boolean, CinemaShelfSelection) -> Unit,
+    onFocus: (MediaLibraryItem, Boolean) -> Unit,
+    onShowcaseFocus: (ShowcaseMedia, Boolean) -> Unit,
     onClick: (MediaLibraryItem) -> Unit,
-) {
+): CinemaNativeShelf {
     val context = LocalContext.current
     val catalog = LocalTvShowcaseCatalog.current
     val index = remember(items, revision) { items.associateBy { it.homeMediaKey() } }
@@ -98,27 +94,22 @@ internal fun HomeLane(
         } else index.map { (key, item) ->
             CinemaShelfCard(
                 key, item.title.orEmpty(), width, placeholder,
-                artKey = "home:$key:${item.artworkMrl}:$revision:$pixels",
+                artKey = "home:$key:${item.artworkMrl}:${(item as? MediaWrapper)?.isThumbnailGenerated}:$pixels",
                 progress = if (showProgress) (item as? MediaWrapper)?.resumeProgress else null,
             )
         }
     }
-    Column {
-        Text(title, color = CinemaTextPrimary, style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = horizontalInset))
-        LeanbackCinemaShelf(
-            cards, horizontalInset, selection = selection, artworkHeight = width / aspect,
-            onMoveUp = onMoveUp, onMoveDown = onMoveDown,
-            loadArtwork = { card -> index[card.key]?.let { loadArtwork?.invoke(it, pixels) } },
-            onFocused = { key, focused ->
-                index[key]?.let { onFocus(it, focused, selection) }
-                    ?: showcaseIndex[key]?.let { onShowcaseFocus(it, focused, selection) }
-            },
-            onClick = { key ->
-                index[key]?.let(onClick) ?: showcaseIndex[key]?.let { catalog.openMedia(context, it) }
-            },
-        )
-    }
+    return CinemaNativeShelf(
+        key, title, cards, width / aspect,
+        loadArtwork = { card -> index[card.key]?.let { loadArtwork?.invoke(it, pixels) } },
+        onFocus = { focusedKey, focused ->
+            index[focusedKey]?.let { onFocus(it, focused) }
+                ?: showcaseIndex[focusedKey]?.let { onShowcaseFocus(it, focused) }
+        },
+        onOpen = { selectedKey ->
+            index[selectedKey]?.let(onClick) ?: showcaseIndex[selectedKey]?.let { catalog.openMedia(context, it) }
+        },
+    )
 }
 
 @Composable

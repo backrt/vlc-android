@@ -11,7 +11,6 @@ import org.videolan.medialibrary.media.DummyItem
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.resources.*
 import org.videolan.television.util.EXTRA_ITEM
-import org.videolan.television.util.EXTRA_ITEM
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.DialogActivity
 import org.videolan.vlc.media.MediaUtils
@@ -42,6 +41,9 @@ object TvUtil {
         MediaUtils.openPlaylist(activity, playlist.id, position)
     }
 
+    fun addServerIntent(context: Context): Intent =
+        Intent(context, DialogActivity::class.java).setAction(DialogActivity.KEY_SERVER)
+
     @Suppress("UNCHECKED_CAST")
     fun openMedia(activity: FragmentActivity, item: Any?) {
         when (item) {
@@ -63,8 +65,7 @@ object TvUtil {
                     intent.putExtra(BROWSER_TYPE, HEADER_STREAM)
                     activity.startActivity(intent)
                 }
-                HEADER_SERVER -> activity.startActivity(Intent(activity, DialogActivity::class.java).setAction(DialogActivity.KEY_SERVER)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                HEADER_SERVER -> activity.startActivity(addServerIntent(activity))
                 else -> {
 
                 }

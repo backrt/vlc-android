@@ -23,6 +23,8 @@
  */
 package org.videolan.television.ui
 
+import org.videolan.vlc.BuildConfig
+import org.videolan.television.showcase.TvShowcaseCatalogProvider
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -105,7 +107,10 @@ class AudioPlayerActivity : DefaultTvActivity(), KeycodeListener, PlaybackServic
                 val demo = showcaseId
                 if (demo != null) {
                     ShowcaseAudioPlayer(demo, onBack = ::finish, onPlayFile = ::openDemoFile)
-                } else TVAudioPlayer(mainActivityViewModel, model, bookmarkModel, equalizerViewModel, ::finish)
+                } else TVAudioPlayer(
+                    mainActivityViewModel, model, bookmarkModel, equalizerViewModel, onBack = ::finish,
+                    onFinalQueueRemoval = { playbackStarted = false },
+                )
             }
         }
     }
@@ -117,7 +122,9 @@ class AudioPlayerActivity : DefaultTvActivity(), KeycodeListener, PlaybackServic
 
     private fun applyPlaybackIntent(intent: Intent, startRequestedMedia: Boolean) {
         setIntent(intent)
-        val demo = intent.getStringExtra(EXTRA_SHOWCASE_AUDIO)
+        val demo = if (BuildConfig.DEBUG && TvShowcaseCatalogProvider.create != null) {
+            intent.getStringExtra(EXTRA_SHOWCASE_AUDIO)
+        } else null
         if (demo != null || showcaseId != null) playbackStarted = false
         showcaseId = demo
         if (demo != null) return

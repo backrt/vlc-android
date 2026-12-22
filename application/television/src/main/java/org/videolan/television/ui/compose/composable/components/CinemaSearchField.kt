@@ -157,7 +157,10 @@ internal fun CinemaSearchField(
                     ) {
                         Icon(Icons.Default.Search, null, Modifier.size(18.dp), tint = CinemaCopperLight)
                         Box(Modifier.weight(1f)) {
-                            if (value.isEmpty()) Text(hint, style = textStyle, color = CinemaTextMuted, maxLines = 1)
+                            if (value.isEmpty()) Text(
+                                hint, style = textStyle, color = CinemaTextMuted,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
                             inner()
                         }
                     }

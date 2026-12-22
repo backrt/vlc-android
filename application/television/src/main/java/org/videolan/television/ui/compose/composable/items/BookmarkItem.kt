@@ -24,22 +24,18 @@
 
 package org.videolan.television.ui.compose.composable.items
 
-import org.videolan.television.ui.compose.theme.CinemaControlFocusStroke
-import org.videolan.television.ui.compose.theme.CinemaFocusRim
-import androidx.compose.foundation.border
+import org.videolan.television.ui.compose.composable.components.CinemaButton
+import androidx.compose.ui.text.style.TextOverflow
+import org.videolan.television.ui.compose.theme.CinemaTextMuted
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import org.videolan.television.ui.compose.composable.components.CinemaMenu
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,7 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -61,8 +56,6 @@ import org.videolan.medialibrary.interfaces.media.Bookmark
 import org.videolan.medialibrary.stubs.StubBookmark
 import org.videolan.television.ui.compose.composable.components.ItemOptionsLine
 import org.videolan.television.ui.compose.composable.components.LabeledIconButton
-import org.videolan.television.ui.compose.theme.Transparent
-import org.videolan.television.ui.compose.theme.WhiteTransparent10
 import org.videolan.television.ui.compose.utils.VlcPreview
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.dialogs.RenameDialog
@@ -86,63 +79,36 @@ fun BookmarkItem(
     onRenameClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
-    var isFocused by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
-    Row(modifier = Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .onFocusChanged {
-                    isFocused = it.isFocused
-                }
-                .padding(horizontal = 8.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) {
-                    onBookmarkClick()
-
-                }
-                .background(if (isFocused) WhiteTransparent10 else Transparent, RoundedCornerShape(8.dp))
-                .then(if (isFocused) Modifier.border(CinemaControlFocusStroke, CinemaFocusRim, RoundedCornerShape(8.dp)) else Modifier)
-                .padding(vertical = 16.dp)
-                .focusable()
+    Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        CinemaButton(
+            onClick = onBookmarkClick, modifier = Modifier.weight(1f).padding(horizontal = 5.dp),
+            radius = 12.dp, focusStroke = 2.5.dp, contentAlignment = Alignment.CenterStart,
         ) {
-            Text(
-                bookmark.title ?: "",
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = 16.dp).basicMarquee(),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                Tools.millisToString(bookmark.time),
-                modifier = Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-            )
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                Text(bookmark.title.orEmpty(), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall)
+                Text(Tools.millisToString(bookmark.time), style = MaterialTheme.typography.bodyMedium, color = CinemaTextMuted)
+            }
         }
+        val more = remember { FocusRequester() }
         Box {
             LabeledIconButton(
                 stringResource(R.string.more_actions),
                 painterResource = painterResource(R.drawable.ic_more),
+                modifier = Modifier.focusRequester(more),
                 onClick = { expanded = true },
             )
-            if (expanded)
-                DropdownMenu(
-                    expanded = true,
-                    onDismissRequest = { expanded = false }
-                ) {
-
-                    ItemOptionsLine(stringResource(R.string.rename), R.drawable.ic_edit) {
-                        onRenameClick()
-                        expanded = false
-                    }
-                    ItemOptionsLine(stringResource(R.string.delete), R.drawable.ic_delete) {
-                        onDeleteClick()
-                        expanded = false
-                    }
+            if (expanded) CinemaMenu(bookmark.title.orEmpty(), { expanded = false }, restoreFocus = more) { first ->
+                ItemOptionsLine(stringResource(R.string.rename), R.drawable.ic_edit, modifier = Modifier.focusRequester(first)) {
+                    expanded = false
+                    onRenameClick()
                 }
+                ItemOptionsLine(stringResource(R.string.delete), R.drawable.ic_delete) {
+                    expanded = false
+                    onDeleteClick()
+                }
+            }
         }
     }
 }

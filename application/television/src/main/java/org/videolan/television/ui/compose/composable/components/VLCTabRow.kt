@@ -87,7 +87,7 @@ internal fun VLCTabRow(
             ) {
                 Text(
                     label,
-                    Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                    Modifier.padding(horizontal = 14.dp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

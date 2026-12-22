@@ -28,15 +28,6 @@ import android.app.Application
 import android.util.Log
 import androidx.activity.compose.LocalActivity
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,12 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
@@ -76,34 +62,21 @@ import org.videolan.medialibrary.interfaces.media.Playlist
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.resources.PLAYLIST_TYPE_AUDIO
 import org.videolan.resources.PLAYLIST_TYPE_VIDEO
-import org.videolan.television.R
 import org.videolan.television.showcase.LocalTvShowcaseCatalog
 import org.videolan.television.ui.MediaInfoActivity
 import org.videolan.television.ui.TvUtil
 import org.videolan.television.ui.compose.AudioDestination
-import org.videolan.television.ui.compose.composable.components.AudioItemPlaceholder
-import org.videolan.television.ui.compose.composable.components.CinemaCatalogLoading
-import org.videolan.television.ui.compose.composable.components.CinemaCatalogSkeleton
 import org.videolan.television.ui.compose.composable.components.LocalCinemaBrowseAction
 import org.videolan.television.ui.compose.composable.components.CtxClickListenerEffect
 import org.videolan.television.ui.compose.composable.components.InvalidationComposable
-import org.videolan.television.ui.compose.composable.components.MediaGridPlaceholder
-import org.videolan.television.ui.compose.composable.components.MediaListPlaceholder
 import org.videolan.television.ui.compose.composable.components.MediaListSidePanel
 import org.videolan.television.ui.compose.composable.components.MediaListSidePanelContent
 import org.videolan.television.ui.compose.composable.components.MediaListSidePanelListenerKey
-import org.videolan.television.ui.compose.composable.components.PaginatedGrid
-import org.videolan.television.ui.compose.composable.components.PaginatedList
-import org.videolan.television.ui.compose.composable.components.VlcEmptyViewLoader
-import org.videolan.television.ui.compose.composable.items.AudioItemCard
-import org.videolan.television.ui.compose.composable.items.AudioItemList
-import org.videolan.television.ui.compose.theme.Transparent
 import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.television.util.showParent
 import org.videolan.television.viewmodel.MainActivityViewModel
 import org.videolan.television.viewmodel.SnackbarContent
 import org.videolan.tools.Settings
-import org.videolan.tools.putSingle
 import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.gui.dialogs.ConfirmDeleteDialog
 import org.videolan.vlc.gui.dialogs.RenameDialog
@@ -155,6 +128,7 @@ fun MediaList(entry: MediaListEntry, index: Int, onFocusExit: () -> Unit = {}, o
     val invalidateEntry by mainActivityViewModel?.invalidateMediaListEntry?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
     val isWorking by Medialibrary.getState().observeAsState(false)
     val coroutineScope = rememberCoroutineScope()
+    val verticalSelection = rememberCinemaVerticalSelection()
     InvalidationComposable(displaySettingsChange) { invalidate ->
         val context = LocalContext.current
 
@@ -203,9 +177,7 @@ fun MediaList(entry: MediaListEntry, index: Int, onFocusExit: () -> Unit = {}, o
         val audios = provider.pager.collectAsLazyPagingItems()
         var inCard by rememberSaveable { mutableStateOf(entry.displayInCard(context)) }
 
-        val listState = rememberLazyListState()
-        val gridState = rememberLazyGridState()
-        val activity = LocalActivity.current
+                val activity = LocalActivity.current
         val settings = Settings.getInstance(activity!!)
         val onClick: (MediaLibraryItem, Int) -> Unit = { item, position ->
             when (item) {
@@ -324,8 +296,8 @@ fun MediaList(entry: MediaListEntry, index: Int, onFocusExit: () -> Unit = {}, o
         val browseSources = LocalCinemaBrowseAction.current
         val cinema = browseSources != null
         val showcase = LocalTvShowcaseCatalog.current
-        if (cinema && showcase.enabled && audios.itemCount == 0 &&
-            audios.loadState.refresh !is LoadState.Loading && !provider.onlyFavorites
+        if (cinema && showcase.enabled && audios.itemSnapshotList.items.isEmpty() &&
+            audios.loadState.refresh is LoadState.NotLoading && !isWorking && !provider.onlyFavorites
         ) {
             val mock = when (entry) {
                 MediaListEntry.ARTISTS -> showcase.artists
@@ -338,133 +310,59 @@ fun MediaList(entry: MediaListEntry, index: Int, onFocusExit: () -> Unit = {}, o
             }
         }
         val catalogInset = if (cinema) 8.dp else VlcTVTheme.dimens.overscanHorizontal
-        val catalogColumns = if (cinema) GridCells.Adaptive(158.dp) else GridCells.Fixed(4)
         // Refreshing a non empty list keeps it displayed
-        val emptyState = if (audios.itemCount == 0 && !Permissions.canReadStorage(context))
+        val emptyState = if (audios.itemSnapshotList.items.isEmpty() && !Permissions.canReadStorage(context))
             EmptyLoadingState.MISSING_PERMISSION
-        else if (audios.itemCount == 0 && !Permissions.canReadAudios(context))
+        else if (audios.itemSnapshotList.items.isEmpty() && !Permissions.canReadAudios(context))
             EmptyLoadingState.MISSING_AUDIO_PERMISSION
-        else if (audios.itemCount == 0 && (
-                audios.loadState.refresh == LoadState.Loading || !cinema && isWorking && !provider.onlyFavorites
+        else if (audios.itemSnapshotList.items.isEmpty() && (
+                audios.loadState.refresh is LoadState.Loading || isWorking && !provider.onlyFavorites
             ))
             EmptyLoadingState.LOADING
-        else if (audios.itemCount == 0 && provider.onlyFavorites)
+        else if (audios.itemSnapshotList.items.isEmpty() && provider.onlyFavorites)
             EmptyLoadingState.EMPTY_FAVORITES
-        else if (audios.itemCount == 0)
+        else if (audios.itemSnapshotList.items.isEmpty())
             EmptyLoadingState.EMPTY
         else
             EmptyLoadingState.NONE
 
-        VlcEmptyViewLoader(emptyState, loadingContent = {
-            if (browseSources != null) {
-                CinemaCatalogLoading(wide = false, onBrowse = browseSources)
-            } else if (inCard) {
-                MediaGridPlaceholder(
-                    columns = GridCells.Fixed(4),
-                    verticalArrangement = Arrangement.spacedBy(40.dp),
-                    horizontalArrangement = Arrangement.spacedBy(VlcTVTheme.dimens.itemFocusGlowRadius),
-                    contentPadding = PaddingValues(top = VlcTVTheme.dimens.itemFocusGlowRadius, bottom = 96.dp, start = VlcTVTheme.dimens.overscanHorizontal, end = VlcTVTheme.dimens.overscanHorizontal),
-                ) {
-                    AudioItemPlaceholder(inCard = true, isRound = entry == MediaListEntry.ARTISTS || entry == MediaListEntry.GENRES)
-                }
-            } else {
-                MediaListPlaceholder(
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                    contentPadding = PaddingValues(top = 24.dp, bottom = 96.dp, start = VlcTVTheme.dimens.overscanHorizontal, end = VlcTVTheme.dimens.overscanHorizontal),
-                ) { isFirst, isLast ->
-                    AudioItemPlaceholder(inCard = false, isRound = entry == MediaListEntry.ARTISTS || entry == MediaListEntry.GENRES, isFirst = isFirst, isLast = isLast)
-                }
-            }
-        }) {
-            Box(modifier = Modifier
-                .fillMaxSize()
-                .focusProperties {
-                    onExit = {
-                        if (requestedFocusDirection == FocusDirection.Up) onFocusExit()
+        val sideFocus = remember { FocusRequester() }
+        val showTabs by mainActivityViewModel?.showTabs?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
+        CinemaCatalogPane(
+            audios, emptyState, entry, verticalSelection, sideFocus,
+            showSidePanel = !showTabs, wide = false, inCard = inCard, inset = catalogInset,
+            onFocusExit = onFocusExit, onFocusEnter = onFocusEnter, onClick = onClick,
+        ) { entryFocus, returnFocus, scrollToTop, panelFocus, moveRight ->
+            MediaListSidePanel(
+                content = MediaListSidePanelContent(
+                    showResumePlayback = entry != MediaListEntry.ALL_PLAYLISTS,
+                    entry = entry, onScrollToTop = scrollToTop,
+                ),
+                onFocusExit = returnFocus,
+                entryFocus = entryFocus,
+                onPanelFocus = panelFocus,
+                onFocusRight = moveRight,
+            ) { first, second ->
+                when (first) {
+                    MediaListSidePanelListenerKey.DISPLAY_MODE -> {
+                        inCard = second as Boolean
+                        Settings.getInstance(context).edit { putBoolean(entry.inCardsKey, inCard) }
                     }
-                    onEnter = {
-                        onFocusEnter()
+                    MediaListSidePanelListenerKey.RESUME_PLAYBACK -> {
+                        if (entry == MediaListEntry.VIDEO_PLAYLISTS)
+                            MediaUtils.loadlastPlaylist(context, PLAYLIST_TYPE_VIDEO)
+                        else
+                            MediaUtils.loadlastPlaylist(context, PLAYLIST_TYPE_AUDIO)
                     }
-                }) {
-                val gridFocusRequester = remember { FocusRequester() }
-                if (emptyState != EmptyLoadingState.EMPTY_FAVORITES)
-                    if (inCard) {
-                        PaginatedGrid(
-                            items = audios,
-                            listState = gridState,
-                            columns = catalogColumns,
-                            verticalArrangement = Arrangement.spacedBy(if (cinema) 22.dp else 40.dp),
-                            horizontalArrangement = Arrangement.spacedBy(VlcTVTheme.dimens.itemFocusGlowRadius),
-                            contentPadding = PaddingValues(top = if (cinema) 14.dp else 36.dp, bottom = 96.dp, start = catalogInset, end = catalogInset),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer(clip = false)
-                                .focusRequester(gridFocusRequester),
-                            appendPlaceholder = {
-                                if (cinema) CinemaCatalogSkeleton(wide = entry == MediaListEntry.VIDEO_PLAYLISTS)
-                                else AudioItemPlaceholder(inCard = true, isRound = entry == MediaListEntry.ARTISTS || entry == MediaListEntry.GENRES)
-                            }
-                        ) { audio, index, modifier ->
-                            AudioItemCard(audio, index, entry, modifier, onClick = { onClick(audio, index) })
+                    MediaListSidePanelListenerKey.DISPLAY_SETTINGS -> {
+                        entry.sorts  = arrayListOf(Medialibrary.SORT_ALPHA, Medialibrary.SORT_FILENAME, Medialibrary.SORT_ARTIST, Medialibrary.SORT_ALBUM, Medialibrary.SORT_DURATION, Medialibrary.SORT_RELEASEDATE, Medialibrary.SORT_LASTMODIFICATIONDATE, Medialibrary.SORT_FILESIZE, Medialibrary.NbMedia, Medialibrary.SORT_INSERTIONDATE).filter {
+                            provider.canSortBy(it)
                         }
-                    } else {
-                        PaginatedList(
-                            items = audios,
-                            listState = listState,
-                            verticalArrangement = Arrangement.spacedBy(0.dp),
-                            contentPadding = PaddingValues(top = 24.dp, bottom = 96.dp, start = catalogInset, end = catalogInset),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer(clip = false)
-                                .focusRequester(gridFocusRequester),
-                            appendPlaceholder = {
-                                AudioItemPlaceholder(inCard = false, isRound = entry == MediaListEntry.ARTISTS || entry == MediaListEntry.GENRES, isLast = true)
-                            }
-                        ) { audio, index, modifier ->
-                            AudioItemList(
-                                item = audio,
-                                position = index,
-                                entry = entry,
-                                modifier = modifier,
-                                isFirst = index == 0,
-                                isLast = index == audios.itemCount - 1,
-                                onClick = { onClick(audio, index) }
-                            )
-                        }
+                        entry.currentSort = provider.sort
+                        entry.currentSortDesc = provider.desc
+                        mainActivityViewModel?.openDisplaySettings(second as MediaListEntry)
                     }
-                val showTabs by mainActivityViewModel?.showTabs?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(false) }
-                MediaListSidePanel(
-                    content = MediaListSidePanelContent(
-                        show = !showTabs,
-                        showScrollToTop = true,
-                        showResumePlayback = entry != MediaListEntry.ALL_PLAYLISTS,
-                        listState = if (inCard) gridState else listState,
-                        entry = entry
-                    ),
-                    onFocusExit = { gridFocusRequester.requestFocus() }
-                ) { first, second ->
-                    when (first) {
-                        MediaListSidePanelListenerKey.DISPLAY_MODE -> {
-                            inCard = second as Boolean
-                            Settings.getInstance(context).edit { putBoolean(entry.inCardsKey, inCard) }
-                            invalidate()
-                        }
-                        MediaListSidePanelListenerKey.RESUME_PLAYBACK -> {
-                            if (entry == MediaListEntry.VIDEO_PLAYLISTS)
-                                MediaUtils.loadlastPlaylist(context, PLAYLIST_TYPE_VIDEO)
-                            else
-                                MediaUtils.loadlastPlaylist(context, PLAYLIST_TYPE_AUDIO)
-                        }
-                        MediaListSidePanelListenerKey.DISPLAY_SETTINGS -> {
-                            entry.sorts  = arrayListOf(Medialibrary.SORT_ALPHA, Medialibrary.SORT_FILENAME, Medialibrary.SORT_ARTIST, Medialibrary.SORT_ALBUM, Medialibrary.SORT_DURATION, Medialibrary.SORT_RELEASEDATE, Medialibrary.SORT_LASTMODIFICATIONDATE, Medialibrary.SORT_FILESIZE, Medialibrary.NbMedia, Medialibrary.SORT_INSERTIONDATE).filter {
-                                provider.canSortBy(it)
-                            }
-                            entry.currentSort = provider.sort
-                            entry.currentSortDesc = provider.desc
-                            mainActivityViewModel?.openDisplaySettings(second as MediaListEntry)
-                        }
-                        else -> Log.w("VLC/AudioList", "Side panel action not handled: $first")
-                    }
+                    else -> Log.w("VLC/AudioList", "Side panel action not handled: $first")
                 }
             }
         }

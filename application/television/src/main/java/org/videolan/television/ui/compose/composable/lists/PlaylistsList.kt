@@ -24,29 +24,10 @@
 
 package org.videolan.television.ui.compose.composable.lists
 
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.focusProperties
 import org.videolan.vlc.util.MediaListEntry
 
 @Composable
 fun PlaylistsList(onFocusExit: () -> Unit, onFocusEnter: () -> Unit) {
-    Box(modifier = Modifier
-        .focusProperties {
-            onEnter = {
-                onFocusEnter()
-
-            }
-            onExit = {
-                if (requestedFocusDirection == FocusDirection.Up) {
-                    onFocusExit()
-                }
-            }
-        }
-        .focusGroup(),) {
-        MediaList(MediaListEntry.ALL_PLAYLISTS, -1)
-    }
+    MediaList(MediaListEntry.ALL_PLAYLISTS, -1, onFocusExit = onFocusExit, onFocusEnter = onFocusEnter)
 }

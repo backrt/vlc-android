@@ -69,6 +69,9 @@ internal data class CinemaShelfCard(
     val seen: Boolean = false,
     val favorite: Boolean = false,
     val device: CinemaShelfDevice? = null,
+    val badgeAtStart: Boolean = false,
+    val sectionTitle: String? = null,
+    val wideArtwork: Boolean = false,
 )
 
 internal data class CinemaShelfDevice(
@@ -88,7 +91,7 @@ internal class CinemaShelfSelection(var key: String = "", var position: Int = 0)
     val isReady: Boolean get() = grid != null
     val hasFocus: Boolean get() = grid?.hasFocus() == true
 
-    fun requestFocus(): Boolean = grid?.restoreSelectedCardFocus() == true
+    fun requestFocus(firstCard: Boolean = false): Boolean = grid?.restoreSelectedCardFocus(firstCard) == true
 
     internal fun attach(view: CinemaGridView) {
         grid = view
@@ -190,7 +193,7 @@ private fun shelfPool(context: Context): RecyclerView.RecycledViewPool =
         recycledPools[context] = WeakReference(it)
     }
 
-internal class CinemaGridView(context: Context) : HorizontalGridView(context) {
+internal class CinemaGridView(context: Context) : HorizontalGridView(context), CinemaNativeFocus {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val cardsAdapter = CinemaCardAdapter(scope, this)
     private var submitted: List<CinemaShelfCard>? = null
@@ -203,6 +206,7 @@ internal class CinemaGridView(context: Context) : HorizontalGridView(context) {
 
     var moveUp: () -> Boolean = { false }
     var moveDown: () -> Boolean = { true }
+    var movePastEnd: () -> Boolean = { false }
     var onCardFocus: (String, Boolean) -> Unit = { _, _ -> }
     var onCardClick: (String) -> Unit = {}
     var onCardOptions: (String, Int) -> Boolean = { _, _ -> false }
@@ -322,14 +326,14 @@ internal class CinemaGridView(context: Context) : HorizontalGridView(context) {
         } else state.detach(this)
     }
 
-    fun restoreSelectedCardFocus(): Boolean {
+    fun restoreSelectedCardFocus(firstCard: Boolean = false): Boolean {
         val state = selection ?: return false
         val cards = cardsAdapter.currentList
         if (!focusAllowed || awaitingCards || !isAttachedToWindow || cards.isEmpty()) return false
         val saved = cards.indexOfFirst { it.key == state.key }
-        val index = if (saved >= 0) saved else state.position.coerceIn(cards.indices)
+        val index = if (firstCard) 0 else if (saved >= 0) saved else state.position.coerceIn(cards.indices)
         if (selectedPosition != index) selectedPosition = index
-        return layoutManager?.findViewByPosition(index)?.requestFocus() == true
+        return layoutManager?.findViewByPosition(index)?.takeIf { it.isLaidOut }?.requestFocus() == true
     }
 
     fun onHolderFocus(holder: CinemaCardHolder, gained: Boolean) {
@@ -359,7 +363,18 @@ internal class CinemaGridView(context: Context) : HorizontalGridView(context) {
             else -> {
                 if (event.action == KeyEvent.ACTION_DOWN &&
                     (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
-                ) selection?.lastHorizontalActivity = SystemClock.uptimeMillis()
+                ) {
+                    selection?.lastHorizontalActivity = SystemClock.uptimeMillis()
+                    val trailingKey = if (layoutDirection == LAYOUT_DIRECTION_RTL) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+                    if (event.keyCode == trailingKey && selectedPosition == cardsAdapter.itemCount - 1 && movePastEnd()) {
+                        consumedVertical = event.keyCode
+                        return true
+                    }
+                }
+                if (event.action == KeyEvent.ACTION_UP && consumedVertical == event.keyCode) {
+                    consumedVertical = KeyEvent.KEYCODE_UNKNOWN
+                    return true
+                }
                 return false
             }
         }
@@ -396,29 +411,16 @@ internal class CinemaGridView(context: Context) : HorizontalGridView(context) {
         selection?.isScrollInProgress = false
     }
 
-    fun disarmFocus(restoreFocus: Boolean = true) {
+    override fun disarmFocus(restoreFocus: Boolean) {
         focusAllowed = false
         descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         val hadFocus = hasFocus()
         val root = rootView as? ViewGroup
-        if (hadFocus && root != null && root !== this) {
-            // clearFocus() itself asks the window to reassign focus on TV. Block descendant
-            // search only during that call so Compose cannot measure while nodes are detaching.
-            val previous = root.descendantFocusability
-            root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-            try {
-                clearFocus()
-                isFocusable = false
-            } finally {
-                root.descendantFocusability = previous
-            }
-            val fallback = focusFallback
-            if (restoreFocus && fallback != null) root.post {
-                val focused = root.findFocus()
-                if (root.hasWindowFocus() && (focused == null || focused === root)) fallback.requestFocus()
-            }
-        } else {
-            isFocusable = false
+        clearCinemaFocus()
+        val fallback = focusFallback
+        if (hadFocus && restoreFocus && fallback != null && root != null) root.post {
+            val focused = root.findFocus()
+            if (root.hasWindowFocus() && (focused == null || focused === root)) fallback.requestFocus()
         }
         forgetFocusTarget()
     }
@@ -470,7 +472,7 @@ private class CinemaCardAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CinemaCardHolder {
         val view = if (viewType == 0) CinemaCoverView(parent.context) else CinemaDeviceView(parent.context)
         // Leanback casts each direct child to its own LayoutParams subclass.
-        view.layoutParams = requireNotNull((parent as RecyclerView).layoutManager).generateDefaultLayoutParams()
+        view.layoutParams = parent.cinemaChildParams(0, 0)
         return CinemaCardHolder(view)
     }
 
@@ -499,26 +501,7 @@ private class CinemaCardAdapter(
             grid.onHolderFocus(holder, focused)
         }
         if (holder.itemView.hasFocus()) grid.onHolderFocus(holder, true)
-        val key = card.artKey
-        if (previous?.key == card.key && previous.artKey == key && previous.image === card.image &&
-            previous.tint == card.tint
-        ) return
-        holder.artworkJob?.cancel()
-        val cached = key?.let(artworkCache::get)
-        holder.showArtwork(card.image ?: cached?.bitmap, cached?.ambientColor ?: card.tint)
-        if (key == null || cached != null || card.image != null) return
-        holder.artworkJob = scope.launch {
-            val image = withContext(Dispatchers.IO) {
-                artworkDecoders.withPermit {
-                    artworkCache.get(key) ?: grid.artwork(card)?.also {
-                        it.bitmap.prepareToDraw()
-                        artworkCache.put(key, it)
-                    }
-                }
-            } ?: return@launch
-            val bound = holder.card
-            if (bound?.key == card.key && bound.artKey == key) holder.showArtwork(image.bitmap, image.ambientColor)
-        }
+        holder.bindArtwork(previous, card, scope, grid.artwork)
     }
 
     override fun onViewRecycled(holder: CinemaCardHolder) {
@@ -529,7 +512,7 @@ private class CinemaCardAdapter(
 
 internal class CinemaCardHolder(private val view: CinemaShelfCardView) : RecyclerView.ViewHolder(view) {
     var card: CinemaShelfCard? = null
-    var artworkJob: Job? = null
+    private val artwork = CinemaCardArtwork(::showArtwork)
 
     fun render(card: CinemaShelfCard, width: Int, artworkHeight: Int, height: Int) {
         val params = view.layoutParams
@@ -542,13 +525,19 @@ internal class CinemaCardHolder(private val view: CinemaShelfCardView) : Recycle
         applyFocus(view.hasFocus(), animate = false)
     }
 
+    fun bindArtwork(
+        previous: CinemaShelfCard?,
+        next: CinemaShelfCard,
+        scope: CoroutineScope,
+        load: suspend (CinemaShelfCard) -> MediaArtwork?,
+    ) = artwork.bind(previous, next, scope, load)
+
     fun showArtwork(bitmap: Bitmap?, tint: Int) = view.showArtwork(bitmap, tint)
 
     fun applyFocus(focused: Boolean, animate: Boolean) = view.applyFocus(focused, animate)
 
     fun recycle() {
-        artworkJob?.cancel()
-        artworkJob = null
+        artwork.clear()
         card = null
         view.onFocusChangeListener = null
         view.setOnClickListener(null)
@@ -557,5 +546,47 @@ internal class CinemaCardHolder(private val view: CinemaShelfCardView) : Recycle
         view.setOnKeyListener(null)
         view.clearArtwork()
         view.applyFocus(false, animate = false)
+    }
+}
+
+
+/** Shared artwork cache and cancellation for both shelf cards and native rows. */
+internal class CinemaCardArtwork(private val showArtwork: (Bitmap?, Int) -> Unit) {
+    private var artworkJob: Job? = null
+    private var card: CinemaShelfCard? = null
+
+    fun bind(
+        previous: CinemaShelfCard?,
+        next: CinemaShelfCard,
+        scope: CoroutineScope,
+        load: suspend (CinemaShelfCard) -> MediaArtwork?,
+    ) {
+        val key = next.artKey
+        if (previous?.key == next.key && previous.artKey == key && previous.image === next.image &&
+            previous.tint == next.tint
+        ) return
+        card = next
+        artworkJob?.cancel()
+        val cached = key?.let(artworkCache::get)
+        showArtwork(next.image ?: cached?.bitmap, cached?.ambientColor ?: next.tint)
+        if (key == null || cached != null || next.image != null) return
+        artworkJob = scope.launch {
+            val image = withContext(Dispatchers.IO) {
+                artworkDecoders.withPermit {
+                    artworkCache.get(key) ?: load(next)?.also {
+                        it.bitmap.prepareToDraw()
+                        artworkCache.put(key, it)
+                    }
+                }
+            } ?: return@launch
+            val bound = card
+            if (bound?.key == next.key && bound.artKey == key) showArtwork(image.bitmap, image.ambientColor)
+        }
+    }
+
+    fun clear() {
+        artworkJob?.cancel()
+        artworkJob = null
+        card = null
     }
 }

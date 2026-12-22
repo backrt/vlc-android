@@ -24,10 +24,13 @@
 
 package org.videolan.television.ui.compose.composable.components
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
 import android.content.Context
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,20 +42,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -62,8 +58,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -89,30 +83,17 @@ import org.videolan.vlc.util.MediaListEntry
 import org.videolan.vlc.viewmodels.DisplaySettingsEventManager
 import org.videolan.vlc.viewmodels.mobile.VideoGroupingType
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DisplaySettings(viewModel: MainActivityViewModel? = if (LocalInspectionMode.current) null else hiltViewModel(), inGrouping: Boolean = false) {
     val context = LocalContext.current
 
     val coroutineScope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-    )
     val current by viewModel?.currentMediaListEntry?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
+    val origin = LocalCinemaDisplayFocus.current
 
     if (current != null) {
-        ModalBottomSheet(
-            modifier = Modifier,
-            sheetState = sheetState,
-            sheetGesturesEnabled = false,
-            onDismissRequest = {
-                coroutineScope.launch {
-                    sheetState.hide()
-                }
-                viewModel?.hideDisplaySettings()
-            },
-            dragHandle = null
-        ) {
+        val close = remember { FocusRequester() }
+        CinemaDialog(onDismiss = { viewModel?.hideDisplaySettings() }, restoreFocus = origin?.requester) {
             DisplaySettingsContent(
                 current = current!!,
                 inGrouping = inGrouping,
@@ -166,9 +147,24 @@ fun DisplaySettings(viewModel: MainActivityViewModel? = if (LocalInspectionMode.
                     viewModel?.changeCurrentMediaListEntry(current)
                 }
             )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                CinemaDialogAction(stringResource(R.string.close), { viewModel?.hideDisplaySettings() },
+                    Modifier.focusRequester(close))
+            }
+            LaunchedEffect(Unit) { close.tryCinemaFocus() }
         }
     }
 }
+
+internal class CinemaDisplayFocus { var requester: FocusRequester? = null }
+internal val LocalCinemaDisplayFocus = staticCompositionLocalOf<CinemaDisplayFocus?> { null }
+
+@Composable
+internal fun CinemaDisplayFocusHost(content: @Composable () -> Unit) {
+    val origin = remember { CinemaDisplayFocus() }
+    CompositionLocalProvider(LocalCinemaDisplayFocus provides origin, content = content)
+}
+
 
 @Composable
 fun DisplaySettingsContent(
@@ -185,7 +181,7 @@ fun DisplaySettingsContent(
     val context = LocalContext.current
 
     Column(
-        modifier = Modifier.verticalScroll(rememberScrollState())
+        modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(4.dp)
     ) {
         Text(
             stringResource(R.string.display_settings),
@@ -216,7 +212,7 @@ fun DisplaySettingsContent(
                 painterResource(R.drawable.ic_sort_artist),
                 stringResource(R.string.artists_show_all_title),
                 endView = {
-                    Checkbox(checked = showAllArtists, onCheckedChange = { onShowAllClicked() })
+                    CinemaSwitchIndicator(showAllArtists)
                 }
             ) { onShowAllClicked() }
         }
@@ -229,7 +225,7 @@ fun DisplaySettingsContent(
                 onOnlyFavsChange(onlyFavs)
             }
             DisplaySettingsLine(painterResource(R.drawable.ic_fav_remove), stringResource(R.string.show_only_favs), endView = {
-                Checkbox(checked = onlyFavs, onCheckedChange = { onFavClicked() })
+                CinemaSwitchIndicator(onlyFavs)
             }, onClick = { onFavClicked() })
         }
 
@@ -241,7 +237,7 @@ fun DisplaySettingsContent(
                 onOnlyMultimediaChange(onlyMultimedia)
             }
             DisplaySettingsLine(painterResource(R.drawable.ic_multimedia), stringResource(R.string.browser_show_all_title), endView = {
-                Checkbox(checked = onlyMultimedia, onCheckedChange = { onMultimediaClicked() })
+                CinemaSwitchIndicator(onlyMultimedia)
             }, onClick = { onMultimediaClicked() })
         }
         //Show hidden
@@ -252,7 +248,7 @@ fun DisplaySettingsContent(
                 onShowHiddenFilesChange(showHiddenFiles)
             }
             DisplaySettingsLine(painterResource(R.drawable.ic_hidden), stringResource(R.string.browser_show_hidden_files_title), endView = {
-                Checkbox(checked = showHiddenFiles, onCheckedChange = { onShowHiddenFilesClicked() })
+                CinemaSwitchIndicator(showHiddenFiles)
             }, onClick = { onShowHiddenFilesClicked() })
         }
         VideoGroupingItem(current, inGrouping) { newEntry, videoGroupingType ->
@@ -297,61 +293,15 @@ fun DisplaySettingsContent(
                         .wrapContentHeight(align = Alignment.CenterVertically),
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        modifier = Modifier
-                            .padding(end = 8.dp)
-                            .clip(RoundedCornerShape(50))
-                            .combinedClickable(
-                                onClick = { onSortClick(sortItem.sort, false) }
-                            )
-                    ) {
-                        Text(
-                            stringResource(sortItem.ascending),
-                            color = if (isCurrentSort && !currentSortDesc) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .wrapContentHeight(align = Alignment.CenterVertically)
-                                .padding(horizontal = 16.dp)
-                        )
-                        if (isCurrentSort && !currentSortDesc)
-                            Icon(
-                                Icons.Default.Check,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .padding(vertical = 8.dp, horizontal = 16.dp)
-                                    .size(24.dp)
-                            )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .padding(end = 8.dp)
-                            .clip(RoundedCornerShape(50))
-                            .combinedClickable(
-                                onClick = { onSortClick(sortItem.sort, true) }
-                            )
-                    ) {
-                        Text(
-                            stringResource(sortItem.descending),
-                            color = if (isCurrentSort && currentSortDesc) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .wrapContentHeight(align = Alignment.CenterVertically)
-                                .padding(horizontal = 16.dp)
-                        )
-                        if (isCurrentSort && currentSortDesc)
-                            Icon(
-                                Icons.Default.Check,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .padding(vertical = 8.dp, horizontal = 16.dp)
-                                    .size(24.dp)
-                            )
-                    }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CinemaAction(
+                        sortItem.ascending, if (isCurrentSort && !currentSortDesc) Icons.Default.Check else null,
+                        accented = isCurrentSort && !currentSortDesc,
+                    ) { onSortClick(sortItem.sort, false) }
+                    CinemaAction(
+                        sortItem.descending, if (isCurrentSort && currentSortDesc) Icons.Default.Check else null,
+                        accented = isCurrentSort && currentSortDesc,
+                    ) { onSortClick(sortItem.sort, true) }
                 }
             }
         }
@@ -362,11 +312,15 @@ fun DisplaySettingsContent(
 private fun PlaybackActionsItem(current: MediaListEntry, context: Context) {
     //Playback actions
     var playbackActionsExpanded by remember { mutableStateOf(false) }
-    var currentPlaybackAction = current.defaultPlaybackActionMediaType.getCurrentPlaybackAction(Settings.getInstance(context))
+    var currentPlaybackAction by remember(current) {
+        mutableStateOf(current.defaultPlaybackActionMediaType.getCurrentPlaybackAction(Settings.getInstance(context)))
+    }
+    val actionFocus = remember { FocusRequester() }
     DisplaySettingsLine(
         painterResource(R.drawable.ic_play),
         stringResource(R.string.default_playback_action),
         subtitle = stringResource(current.defaultPlaybackActionMediaType.title),
+        modifier = Modifier.focusRequester(actionFocus),
         endView = {
             Box(
                 modifier = Modifier
@@ -387,32 +341,23 @@ private fun PlaybackActionsItem(current: MediaListEntry, context: Context) {
                         contentDescription = null
                     )
                 }
-                DropdownMenu(
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surfaceDim),
-                    expanded = playbackActionsExpanded,
-                    onDismissRequest = { playbackActionsExpanded = false }
-                ) {
-
-                    val entries =
-                        if (current.defaultPlaybackActionMediaType.allowPlayAll) DefaultPlaybackAction.getEntriesWithSelection(currentPlaybackAction) else DefaultPlaybackAction.getEntriesWithoutPlayAll(
-                            currentPlaybackAction
-                        )
-
-                    entries.forEach { playbackAction ->
-                        DropdownMenuItem(
-                            leadingIcon = {
-                                if (playbackAction.selected)
-                                    Icon(Icons.Default.Check, contentDescription = null)
-                            },
-                            text = { Text(stringResource(playbackAction.title)) },
-                            onClick = {
-                                current.defaultPlaybackActionMediaType.saveCurrentPlaybackAction(Settings.getInstance(context), playbackAction)
-                                currentPlaybackAction = playbackAction
-                                playbackActionsExpanded = false
-                            }
-                        )
+                if (playbackActionsExpanded) CinemaMenu(
+                    stringResource(R.string.default_playback_action), { playbackActionsExpanded = false }, actionFocus,
+                ) { first ->
+                    val entries = if (current.defaultPlaybackActionMediaType.allowPlayAll)
+                        DefaultPlaybackAction.getEntriesWithSelection(currentPlaybackAction)
+                    else DefaultPlaybackAction.getEntriesWithoutPlayAll(currentPlaybackAction)
+                    entries.forEachIndexed { index, playbackAction ->
+                        ItemOptionsLine(
+                            stringResource(playbackAction.title), if (playbackAction.selected) R.drawable.ic_check else 0,
+                            enabled = playbackAction.selected,
+                            modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
+                        ) {
+                            current.defaultPlaybackActionMediaType.saveCurrentPlaybackAction(Settings.getInstance(context), playbackAction)
+                            currentPlaybackAction = playbackAction
+                            playbackActionsExpanded = false
+                        }
                     }
-
                 }
             }
         },
@@ -427,8 +372,10 @@ private fun VideoGroupingItem(
     onClick: (MediaListEntry, VideoGroupingType) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val groupingFocus = remember { FocusRequester() }
     if (current in arrayOf(MediaListEntry.VIDEO, MediaListEntry.VIDEO_GROUPS, MediaListEntry.VIDEO_FOLDER) && !inGrouping) {
-        DisplaySettingsLine(painterResource(R.drawable.ic_group_display), stringResource(R.string.video_min_group_length_title), endView = {
+        DisplaySettingsLine(painterResource(R.drawable.ic_group_display), stringResource(R.string.video_min_group_length_title),
+            modifier = Modifier.focusRequester(groupingFocus), endView = {
             Box(
                 modifier = Modifier
             ) {
@@ -455,45 +402,22 @@ private fun VideoGroupingItem(
                         contentDescription = null
                     )
                 }
-                DropdownMenu(
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surfaceDim),
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false }
-                ) {
-
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            if (current == MediaListEntry.VIDEO_GROUPS)
-                                Icon(Icons.Default.Check, contentDescription = null)
-                        },
-                        text = { Text(stringResource(org.videolan.television.R.string.video_min_group_length_name)) },
-                        onClick = {
-                            onClick(MediaListEntry.VIDEO_GROUPS, VideoGroupingType.NAME)
-                            expanded = false
-                        }
+                if (expanded) CinemaMenu(stringResource(R.string.video_min_group_length_title), { expanded = false }, groupingFocus) { first ->
+                    val choices = listOf(
+                        Triple(MediaListEntry.VIDEO_GROUPS, VideoGroupingType.NAME, org.videolan.television.R.string.video_min_group_length_name),
+                        Triple(MediaListEntry.VIDEO_FOLDER, VideoGroupingType.FOLDER, R.string.video_min_group_length_folder),
+                        Triple(MediaListEntry.VIDEO, VideoGroupingType.NONE, R.string.video_min_group_length_disable),
                     )
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            if (current == MediaListEntry.VIDEO_FOLDER)
-                                Icon(Icons.Default.Check, contentDescription = null)
-                        },
-                        text = { Text(stringResource(org.videolan.television.R.string.video_min_group_length_folder)) },
-                        onClick = {
-                            onClick(MediaListEntry.VIDEO_FOLDER, VideoGroupingType.FOLDER)
+                    choices.forEachIndexed { index, (choice, grouping, title) ->
+                        ItemOptionsLine(
+                            stringResource(title), if (current == choice) R.drawable.ic_check else 0,
+                            enabled = current == choice,
+                            modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
+                        ) {
                             expanded = false
+                            onClick(choice, grouping)
                         }
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            if (current == MediaListEntry.VIDEO)
-                                Icon(Icons.Default.Check, contentDescription = null)
-                        },
-                        text = { Text(stringResource(org.videolan.television.R.string.video_min_group_length_disable)) },
-                        onClick = {
-                            onClick(MediaListEntry.VIDEO, VideoGroupingType.NONE)
-                            expanded = false
-                        }
-                    )
+                    }
                 }
             }
         }, onClick = { expanded = !expanded })
@@ -501,39 +425,20 @@ private fun VideoGroupingItem(
 }
 
 @Composable
-fun DisplaySettingsLine(painter: Painter, text: String, subtitle: String? = null, endView: @Composable (() -> Unit)? = null, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(50))
-            .combinedClickable(
-                onClick = { onClick() }
-            ),
-        verticalAlignment = Alignment.CenterVertically
+fun DisplaySettingsLine(
+    painter: Painter, text: String, subtitle: String? = null, modifier: Modifier = Modifier,
+    endView: @Composable (() -> Unit)? = null, onClick: () -> Unit,
+) {
+    CinemaButton(
+        onClick, modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 48.dp),
+        contentAlignment = Alignment.CenterStart, focusStroke = 2.5.dp,
     ) {
-        Image(
-            painter,
-            contentDescription = stringResource(R.string.display_in_list),
-            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
-            modifier = Modifier
-                .padding(start = 16.dp, end = 16.dp)
-                .size(24.dp)
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (subtitle != null) {
-                Text(
-                    subtitle, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painter, null, Modifier.padding(end = 12.dp).size(24.dp))
+            Column(Modifier.weight(1f)) {
+                Text(text)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall)
             }
-        }
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
             endView?.invoke()
         }
     }

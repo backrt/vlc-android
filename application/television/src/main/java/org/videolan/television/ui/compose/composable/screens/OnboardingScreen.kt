@@ -24,8 +24,7 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
-import org.videolan.television.ui.compose.theme.CinemaIdleStroke
-import org.videolan.television.ui.compose.theme.CinemaControlFocusStroke
+import org.videolan.television.ui.compose.composable.components.CineVaultMark
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -33,25 +32,20 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -71,12 +65,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.launch
 import org.videolan.resources.SCHEME_PACKAGE
 import org.videolan.resources.util.canReadStorage
+import org.videolan.television.ui.compose.composable.components.CinemaButton
 import org.videolan.television.ui.compose.composable.components.VLCButton
 import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.television.ui.compose.composable.components.cinemaAtmosphere
-import org.videolan.television.ui.compose.theme.CinemaCopper
 import org.videolan.television.ui.compose.theme.CinemaCopperLight
-import org.videolan.television.ui.compose.theme.CinemaFocusRim
 import org.videolan.television.ui.compose.utils.VlcPreview
 import org.videolan.tools.isCallable
 import org.videolan.vlc.R as vlcR
@@ -183,11 +176,7 @@ private fun WelcomePage(isVisible: Boolean, onNext: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Image(
-                painter = painterResource(id = vlcR.drawable.ic_launcher_foreground),
-                contentDescription = null,
-                modifier = Modifier.size(152.dp)
-            )
+            CineVaultMark(Modifier.size(136.dp))
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = stringResource(id = vlcR.string.welcome_title),
@@ -306,38 +295,15 @@ private fun PermissionOption(
     onFocused: () -> Unit,
     onClick: () -> Unit
 ) {
-    var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (isFocused || isSelected) 1.1f else 0.8f, label = "scale")
-    val tint by animateColorAsState(if (isFocused || isSelected) CinemaCopperLight else Color.White, label = "tint")
-
-    Box(
-        modifier = modifier
-            .scale(scale)
-            .onFocusChanged {
-                isFocused = it.isFocused
-                if (it.isFocused) onFocused()
-            }
-            .selectable(
-                selected = isSelected,
-                role = Role.RadioButton,
-                interactionSource = null,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(12.dp)
-            .then(
-                if (isFocused || isSelected) {
-                    Modifier.border(if (isFocused) CinemaControlFocusStroke else CinemaIdleStroke,
-                        if (isFocused) CinemaFocusRim else CinemaCopper, RoundedCornerShape(8.dp))
-                } else Modifier
-            ),
-        contentAlignment = Alignment.Center
+    CinemaButton(
+        onClick, modifier.onFocusChanged { if (it.isFocused) onFocused() },
+        selected = isSelected, role = Role.RadioButton, radius = 12.dp,
     ) {
         Image(
             painter = painterResource(level.icon),
             contentDescription = stringResource(level.label),
-            modifier = Modifier.size(56.dp),
-            colorFilter = ColorFilter.tint(tint)
+            modifier = Modifier.padding(12.dp).size(56.dp),
+            colorFilter = ColorFilter.tint(LocalContentColor.current)
         )
     }
 }

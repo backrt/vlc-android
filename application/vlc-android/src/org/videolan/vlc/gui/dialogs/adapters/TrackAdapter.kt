@@ -24,6 +24,7 @@
 
 package org.videolan.vlc.gui.dialogs.adapters
 
+import org.videolan.vlc.gui.applyTvActionChrome
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
@@ -42,6 +43,7 @@ class TrackAdapter(private val tracks: Array<VlcTrack>, var selectedTrack: VlcTr
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val inflater = LayoutInflater.from(parent.context)
         val binding = VideoTrackItemBinding.inflate(inflater, parent, false)
+        if (Settings.showTvUi) binding.root.applyTvActionChrome()
         return ViewHolder(binding)
     }
 
@@ -85,6 +87,11 @@ class TrackAdapter(private val tracks: Array<VlcTrack>, var selectedTrack: VlcTr
             binding.contentDescription = context.getString(R.string.talkback_track, trackTypePrefix, if (trackDescription.getId() == "-1") context.getString(R.string.disable_track) else trackDescription.getName(), if (selected) context.getString(R.string.selected) else "")
             binding.selected = selected
             binding.executePendingBindings()
+            if (Settings.showTvUi) {
+                binding.root.isActivated = selected
+                binding.trackTitle.setTextColor(androidx.core.content.ContextCompat.getColorStateList(context, R.color.tv_player_control_text))
+                binding.trackTitle.isDuplicateParentStateEnabled = true
+            }
         }
     }
 }

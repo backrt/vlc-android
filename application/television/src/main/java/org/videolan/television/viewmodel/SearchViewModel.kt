@@ -38,7 +38,20 @@ import org.videolan.tools.Settings
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 
-internal const val MIN_TV_SEARCH_LENGTH = 2
+internal fun String.isTvSearchable(): Boolean {
+    val query = trim()
+    if (query.isEmpty()) return false
+    if (query.codePointCount(0, query.length) >= 2) return true
+    // Use code points so supplementary Han works and the predicate also runs on API 23.
+    return when (query.codePointAt(0)) {
+        in 0x1100..0x11FF, in 0x3041..0x318F, in 0x31A0..0x31FF,
+        in 0x3400..0x4DBF, in 0x4E00..0x9FFF, in 0xA960..0xA97F,
+        in 0xAC00..0xD7FF, in 0xF900..0xFAFF, in 0xFF66..0xFF9F,
+        in 0x1AFF0..0x1AFFF, in 0x1B000..0x1B16F, in 0x20000..0x2FA1F,
+        in 0x30000..0x3347F -> true
+        else -> false
+    }
+}
 
 internal data class TvSearchResult(
     val query: String,
@@ -59,7 +72,7 @@ class SearchViewModel @Inject constructor(app: Application) : TvMediaViewModel(a
         ::Pair,
     )
         .mapLatest { (query, scanning) ->
-            if (query.length < MIN_TV_SEARCH_LENGTH) null
+            if (!query.isTvSearchable()) null
             else {
                 val matches = getContext().getFromMl { search(query, Settings.includeMissing, false) }
                 TvSearchResult(query, matches ?: SearchAggregate(), scanning)

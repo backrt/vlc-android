@@ -1,16 +1,16 @@
 package org.videolan.television.ui.compose.composable.screens
 
+import androidx.compose.ui.graphics.asAndroidBitmap
+import org.videolan.television.metadata.MediaArtwork
+import org.videolan.television.ui.compose.composable.lists.CinemaNativeRow
+import org.videolan.television.ui.compose.composable.lists.LeanbackNativeRows
+import org.videolan.television.ui.compose.composable.lists.CinemaCatalogEntryEffect
+import org.videolan.television.ui.compose.composable.lists.rememberCinemaVerticalSelection
+import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
 import android.net.Uri
 import android.support.v4.media.session.PlaybackStateCompat
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,9 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -76,7 +73,7 @@ private fun ShowcaseAudioContent(id: String, audio: ShowcaseAudio, catalog: TvSh
     val tracks = audio.tracks
     val track = tracks[selected]
     val artwork = catalog.artwork(track.art, hero = true)
-    val queue = rememberLazyListState()
+    val queue = rememberCinemaVerticalSelection()
 
     fun select(index: Int) {
         selected = index
@@ -104,9 +101,7 @@ private fun ShowcaseAudioContent(id: String, audio: ShowcaseAudio, catalog: TvSh
         }
     }
     LaunchedEffect(tab, selected) {
-        if (tab == AudioTab.Queue && queue.layoutInfo.visibleItemsInfo.none { it.index == selected }) {
-            queue.scrollToItem(selected.coerceAtMost(tracks.lastIndex))
-        }
+        if (tab == AudioTab.Queue && queue.memory.key == null) queue.select(tracks[selected].id, selected)
     }
 
     CinemaAudioPlayer(
@@ -121,24 +116,29 @@ private fun ShowcaseAudioContent(id: String, audio: ShowcaseAudio, catalog: TvSh
             { advance(1, true) }, { repeat = nextAudioRepeat(repeat) },
         ),
         tab, { tab = it }, onBack,
+        seekable = track.lengthMs > 0,
         progress = { AudioTimeline(position, track.lengthMs, it, onSeek = { position = it }) },
         panel = { tabs, pane, play ->
             when (tab) {
-                AudioTab.Queue -> LazyColumn(
-                    Modifier.fillMaxSize().focusRequester(pane).focusRestorer().focusGroup(), state = queue,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 5.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    itemsIndexed(tracks, key = { _, item -> item.id }, contentType = { _, _ -> "audio-track" }) { index, item ->
-                        CinemaAudioQueueRow(
-                            item.title, item.artist, item.lengthMs, catalog.artwork(item.art)?.image,
-                            current = selected == index,
-                            modifier = Modifier.fillMaxWidth().focusProperties {
-                                if (index == 0) up = tabs
-                                left = play
-                            },
-                        ) { select(index) }
+                AudioTab.Queue -> {
+                    CinemaCatalogEntryEffect(queue::enter)
+                    val rows = tracks.mapIndexed { index, item ->
+                        CinemaNativeRow(
+                            item.id, item.title, item.artist, value = audioTime(item.lengthMs),
+                            icon = R.drawable.ic_song_big, artKey = "showcase:${item.art}",
+                            highlighted = index == selected,
+                        )
                     }
+                    LeanbackNativeRows(
+                        rows, queue, Modifier.fillMaxSize(), rowHeight = 61.dp,
+                        up = tabs::tryCinemaFocus, left = play::tryCinemaFocus,
+                        loadArtwork = { key ->
+                            tracks.firstOrNull { it.id == key }?.let { item ->
+                                catalog.artwork(item.art)?.let { MediaArtwork(it.image.asAndroidBitmap(), it.lighting.accent) }
+                            }
+                        },
+                        onClick = { key -> tracks.indexOfFirst { it.id == key }.takeIf { it >= 0 }?.let(::select) },
+                    )
                 }
                 AudioTab.Lyrics -> AudioLyricsPanel(track.lyrics, track.title, track.album, tabs, pane, play)
                 AudioTab.Equalizer -> AudioEqualizerPanel(equalizer, listOf(

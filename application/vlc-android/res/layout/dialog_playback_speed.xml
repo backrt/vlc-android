@@ -237,7 +237,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:background="@drawable/rounded_corners_bottom_orange_500"
+                    style="@style/CineVaultPlaybackSpeedWarning"
                     android:gravity="center"
                     android:padding="8dp"
                     android:text="@string/warning_stream_speed"

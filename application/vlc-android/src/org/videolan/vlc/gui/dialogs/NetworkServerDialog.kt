@@ -1,5 +1,7 @@
 package org.videolan.vlc.gui.dialogs
 
+import org.videolan.vlc.gui.applyTvActionChrome
+import org.videolan.vlc.gui.applyTvFocusRing
 import android.content.DialogInterface
 import android.net.Uri
 import android.os.Bundle
@@ -54,6 +56,8 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
         super.onDismiss(dialog)
         (activity as? MainActivity)?.forceRefresh()
     }
+
+    override val cinemaTvDialog = true
 
     override fun getDefaultState(): Int = BottomSheetBehavior.STATE_EXPANDED
 
@@ -121,6 +125,11 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
         editUsername.editText!!.addTextChangedListener(this)
 
         updateUrl()
+        if (useCinemaTvDialog) {
+            listOf(spinnerProtocol, editAddress, editFolder, editUsername.editText, editServername, editPort)
+                .filterNotNull().forEach { it.applyTvFocusRing() }
+            listOf(save, cancel).forEach { it.applyTvActionChrome() }
+        }
     }
 
     private fun saveServer() {

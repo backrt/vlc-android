@@ -1,6 +1,10 @@
 package org.videolan.television.ui.compose.composable.screens
 
-import org.videolan.television.ui.compose.theme.CinemaGlass
+import org.videolan.television.ui.compose.composable.components.CinemaDialog
+import org.videolan.television.ui.compose.composable.components.CinemaDialogAction
+import androidx.compose.foundation.border
+import androidx.compose.ui.text.style.TextOverflow
+import org.videolan.television.ui.compose.theme.CinemaFocusRim
 import org.videolan.television.ui.compose.theme.CinemaFocusGlass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -12,15 +16,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,14 +36,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.television.R
 import org.videolan.television.ui.compose.composable.components.CinemaAction
-import org.videolan.television.ui.compose.composable.components.GlassSurface
 import org.videolan.television.ui.compose.theme.CinemaTextMuted
-import org.videolan.television.ui.compose.theme.CinemaTextPrimary
 import org.videolan.television.viewmodel.TrackData
 import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.util.LocaleUtil
@@ -58,6 +55,7 @@ internal fun MediaInfoPanel(
     onDismiss: () -> Unit,
     onDownload: (() -> Unit)? = null,
     onOpenPlayer: (() -> Unit)? = null,
+    returnFocus: FocusRequester? = null,
 ) {
     val close = remember { FocusRequester() }
     val audio = remember(playback) { playback?.audioTracks.orEmpty() }
@@ -66,10 +64,8 @@ internal fun MediaInfoPanel(
     var currentSubtitle by remember(playback) { mutableStateOf(playback?.spuTrack) }
     val rawTracks = if (tracksOnly) parsed.filter { it.type != IMedia.Track.Type.Video } else parsed
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        CompositionLocalProvider(LocalContentColor provides CinemaTextPrimary) {
-            GlassSurface(radius = 20.dp, modifier = Modifier.widthIn(max = 580.dp).fillMaxWidth(.9f), subtle = true) {
-                Column(Modifier.background(PanelBackground).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    CinemaDialog(onDismiss, maxWidth = 580.dp, restoreFocus = returnFocus) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         stringResource(if (tracksOnly) R.string.tv_detail_tracks else R.string.info),
                         style = MaterialTheme.typography.titleLarge,
@@ -114,11 +110,9 @@ internal fun MediaInfoPanel(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                         if (tracksOnly && onDownload != null) CinemaAction(R.string.download_subtitles, null, onClick = onDownload)
                         if (tracksOnly && onOpenPlayer != null) CinemaAction(R.string.tv_detail_select_in_player, null, onClick = onOpenPlayer)
-                        CinemaAction(R.string.close, null, Modifier.focusRequester(close), onClick = onDismiss)
+                        CinemaDialogAction(stringResource(R.string.close), onDismiss, Modifier.focusRequester(close))
                     }
                 }
-            }
-        }
         LaunchedEffect(Unit) { close.requestFocus() }
     }
 }
@@ -157,15 +151,16 @@ private fun PanelEntry(title: String, values: List<String>) {
         Modifier.fillMaxWidth().clip(PanelEntryShape)
             .onFocusChanged { focused = it.isFocused }
             .background(if (focused) PanelFocus else Color.Transparent)
+            .border(if (focused) 2.5.dp else 0.dp, if (focused) CinemaFocusRim else Color.Transparent, PanelEntryShape)
             .focusable().padding(12.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            values.forEach { Text(it, color = CinemaTextMuted, style = MaterialTheme.typography.bodyMedium) }
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            values.forEach { Text(it, color = CinemaTextMuted, style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
 
 private val PanelEntryShape = RoundedCornerShape(10.dp)
 private val PanelFocus = CinemaFocusGlass.copy(alpha = .16f)
-private val PanelBackground = CinemaGlass.copy(alpha = .90f)

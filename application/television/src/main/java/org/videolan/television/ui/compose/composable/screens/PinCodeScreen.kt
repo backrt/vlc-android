@@ -24,11 +24,11 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.components.CinemaButton
+import androidx.compose.material3.LocalContentColor
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -248,21 +248,12 @@ private fun PinKey(
     width: Dp = KEY_SIZE,
     content: @Composable (Color) -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
-    Surface(
+    CinemaButton(
         onClick = onClick,
-        shape = RoundedCornerShape(KEY_SIZE / 2),
-        color = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
-        interactionSource = interactionSource,
-        modifier = modifier
-            .width(width)
-            .height(KEY_SIZE)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            content(if (isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
-        }
-    }
+        modifier = modifier.width(width).height(KEY_SIZE),
+        radius = KEY_SIZE / 2,
+        focusStroke = 2.5.dp,
+    ) { content(LocalContentColor.current) }
 }
 
 @Composable

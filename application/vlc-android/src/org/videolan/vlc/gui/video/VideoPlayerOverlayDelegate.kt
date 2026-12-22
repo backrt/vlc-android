@@ -517,6 +517,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
                     }
                 }
                 val hud = tvHud ?: player.findViewById<ViewStubCompat>(R.id.player_tv_hud_stub)?.let {
+                    it.layoutInflater = player.tvHudLayoutInflater()
                     TvPlayerHudDelegate(player, it.inflate() as ConstraintLayout)
                         .also { delegate -> tvHud = delegate }
                 }

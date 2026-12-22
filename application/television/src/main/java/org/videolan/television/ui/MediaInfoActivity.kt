@@ -24,6 +24,13 @@
 
 package org.videolan.television.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.dp
+import org.videolan.television.ui.compose.composable.components.cinemaAtmosphere
+import org.videolan.television.ui.compose.composable.components.CinemaDialogAction
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -31,7 +38,6 @@ import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -90,13 +96,10 @@ class MediaInfoActivity : DefaultTvActivity() {
         val itemId = intent.getLongExtra(EXTRA_ITEM_ID, -1L)
         val itemType = intent.getIntExtra(EXTRA_ITEM_TYPE, -1)
 
-        if (showcaseId == null && (itemId == -1L || itemType == -1)) {
-            finish()
-            return
-        }
         setContent {
             VlcTVTheme(cinema = true) {
                 if (showcaseId != null) ShowcaseInfoRoot(showcaseId, this)
+                else if (itemId < 0 || itemType < 0) MediaInfoStatus(loading = false, onBack = ::finish)
                 else MediaInfoRoot(itemId, itemType, this)
             }
         }
@@ -126,8 +129,8 @@ private fun MediaInfoRoot(itemId: Long, itemType: Int, activity: MediaInfoActivi
     LaunchedEffect(itemId, itemType) { viewModel.setup(itemId, itemType) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     when (val state = uiState) {
-        MediaInfoUiState.Loading -> MediaInfoStatus(loading = true)
-        MediaInfoUiState.Error -> MediaInfoStatus(loading = false)
+        MediaInfoUiState.Loading -> MediaInfoStatus(loading = true, onBack = activity::finish)
+        MediaInfoUiState.Error -> MediaInfoStatus(loading = false, onBack = activity::finish)
         is MediaInfoUiState.Success -> RealMediaInfo(state, activity, viewModel)
     }
 }
@@ -208,6 +211,8 @@ private fun RealMediaInfo(state: MediaInfoUiState.Success, activity: MediaInfoAc
     }
 
     var showPanel by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val tracksFocus = remember { FocusRequester() }
+    val infoFocus = remember { FocusRequester() }
     MediaInfoScreen(
         header, chapters, related,
         onBack = activity::finish,
@@ -216,6 +221,7 @@ private fun RealMediaInfo(state: MediaInfoUiState.Success, activity: MediaInfoAc
         onTracks = media?.let { { showPanel = true } },
         onFavorite = viewModel::toggleFavorite,
         onInfo = { showPanel = false },
+        tracksFocus = tracksFocus, infoFocus = infoFocus,
         onTile = { tile ->
             val sibling = tile.media
             if (sibling != null) MediaInfoActivity.start(activity, sibling.id, sibling.itemType)
@@ -234,6 +240,7 @@ private fun RealMediaInfo(state: MediaInfoUiState.Success, activity: MediaInfoAc
             header, state.tracks, tracksOnly, state.loadingTracks, extraInfo = counts,
             playback = service?.takeIf { media != null && it.currentMediaWrapper?.uri == media.uri },
             onDismiss = { showPanel = null },
+            returnFocus = if (tracksOnly) tracksFocus else infoFocus,
             onDownload = media?.takeIf { it.type == MediaWrapper.TYPE_VIDEO }?.let {
                 {
                     showPanel = null
@@ -254,12 +261,12 @@ private fun RealMediaInfo(state: MediaInfoUiState.Success, activity: MediaInfoAc
 private fun ShowcaseInfoRoot(id: String, activity: MediaInfoActivity) {
     val catalog = rememberTvShowcaseCatalog()
     if (!catalog.enabled) {
-        MediaInfoStatus(loading = TvShowcaseCatalogProvider.create != null)
+        MediaInfoStatus(loading = TvShowcaseCatalogProvider.create != null, onBack = activity::finish)
         return
     }
     val detail = remember(catalog, id) { catalog.detail(id) }
     if (detail == null) {
-        MediaInfoStatus(loading = false)
+        MediaInfoStatus(loading = false, onBack = activity::finish)
         return
     }
     val movie = detail.movie
@@ -297,10 +304,17 @@ private fun ShowcaseInfoRoot(id: String, activity: MediaInfoActivity) {
 }
 
 @Composable
-private fun MediaInfoStatus(loading: Boolean) {
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+private fun MediaInfoStatus(loading: Boolean, onBack: () -> Unit) {
+    val back = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize().cinemaAtmosphere(), contentAlignment = Alignment.Center) {
         if (loading) CircularProgressIndicator()
-        else Text(stringResource(R.string.unknown_error))
+        else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(stringResource(R.string.tv_brand_material_unavailable), style = MaterialTheme.typography.titleLarge)
+            CinemaDialogAction(stringResource(R.string.tv_detail_back), onBack, Modifier.focusRequester(back), primary = true)
+        }
+    }
+    LaunchedEffect(loading) {
+        if (!loading) back.requestFocus()
     }
 }
 

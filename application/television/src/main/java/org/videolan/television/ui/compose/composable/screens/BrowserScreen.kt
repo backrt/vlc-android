@@ -24,12 +24,20 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
-import androidx.compose.animation.core.animateDpAsState
+import org.videolan.television.ui.compose.composable.components.CinemaDisplayFocusHost
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
+import org.videolan.television.ui.compose.composable.lists.CinemaCatalogEntry
+import org.videolan.television.ui.compose.composable.lists.LocalCinemaCatalogEntry
+import org.videolan.television.ui.compose.composable.lists.onShelfDpad
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,7 +46,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
@@ -56,15 +63,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -74,21 +78,20 @@ import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.medialibrary.media.MediaWrapperImpl
 import org.videolan.television.R
 import org.videolan.television.ui.BrowserActivity
+import org.videolan.television.ui.compose.composable.components.CinemaButton
 import org.videolan.television.ui.compose.composable.components.AudioPlayer
+import org.videolan.television.ui.compose.composable.components.AudioDockBottomInset
+import org.videolan.television.ui.compose.composable.components.AudioDockSideInset
 import org.videolan.television.ui.compose.composable.components.cinemaAtmosphere
 import org.videolan.television.ui.compose.composable.components.DisplaySettings
 import org.videolan.television.ui.compose.composable.components.InvalidationComposable
 import org.videolan.television.ui.compose.composable.components.LabeledIconButton
 import org.videolan.television.ui.compose.composable.lists.BrowserList
-import org.videolan.television.ui.compose.theme.Transparent
-import org.videolan.television.ui.compose.theme.VlcTVTheme
-import org.videolan.television.ui.compose.theme.WhiteTransparent10
 import org.videolan.television.ui.compose.utils.LocalMainContentFocusRequester
 import org.videolan.television.ui.compose.utils.VlcPreview
 import org.videolan.television.ui.compose.utils.rememberVlcSnackbarHostState
 import org.videolan.television.viewmodel.FileBrowserViewModel
 import org.videolan.television.viewmodel.MainActivityViewModel
-import org.videolan.television.util.TvSettings
 import org.videolan.vlc.media.PlaylistManager
 import org.videolan.vlc.gui.view.EmptyLoadingState
 import org.videolan.vlc.util.MediaListEntry
@@ -104,9 +107,11 @@ fun BrowserScreen(viewModel: MainActivityViewModel? = if (LocalInspectionMode.cu
             SnackbarHost(hostState = snackbarHostState)
         },
     ) { contentPadding ->
-        Box(Modifier.fillMaxSize().cinemaAtmosphere()) {
-            BrowserScreenContent(Modifier.padding(contentPadding), mainActivityViewModel = viewModel)
-            DisplaySettings(viewModel = viewModel)
+        CinemaDisplayFocusHost {
+            Box(Modifier.fillMaxSize().cinemaAtmosphere()) {
+                BrowserScreenContent(Modifier.padding(contentPadding), mainActivityViewModel = viewModel)
+                DisplaySettings(viewModel = viewModel)
+            }
         }
     }
 
@@ -117,24 +122,24 @@ fun BrowserScreenContent(modifier: Modifier, viewModel: FileBrowserViewModel? = 
     val currentItem by viewModel?.currentPathEntry?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
     val segments = viewModel?.prepareSegments() ?: emptyList()
     val activity = LocalActivity.current as? BrowserActivity
+    val breadcrumbs = remember { FocusRequester() }
+    fun openSegment(index: Int) {
+        if (index <= 0) {
+            activity?.finish()
+        } else if (index < segments.lastIndex) {
+            val uri = segments[index].toUri()
+            if (viewModel?.backTo(uri) == false) {
+                viewModel.setCurrentPathEntry(MediaWrapperImpl(uri).apply { type = MediaWrapper.TYPE_DIR })
+            }
+        }
+    }
     BrowserScreenContent(
         modifier = modifier,
         currentItem = currentItem,
+        breadcrumbFocus = breadcrumbs,
         segments = segments,
         onClose = { activity?.finish() },
-        onSegmentClick = { index ->
-            when (index) {
-                // The first segment is the browser title: back to the storages, like the phone
-                0 -> activity?.finish()
-                // Already in this folder
-                segments.lastIndex -> {}
-                // A parent folder: back to it when it was browsed before (like the phone), else open it
-                else -> {
-                    val uri = segments[index].toUri()
-                    if (viewModel?.backTo(uri) == false) viewModel.setCurrentPathEntry(MediaWrapperImpl(uri).apply { type = MediaWrapper.TYPE_DIR })
-                }
-            }
-        },
+        onSegmentClick = ::openSegment,
         retrieveSafePath = { key ->
             activity?.let {
                 if (PathOperationDelegate.storages.containsKey(key)) {
@@ -156,7 +161,9 @@ fun BrowserScreenContent(modifier: Modifier, viewModel: FileBrowserViewModel? = 
                     end = 24.dp
                 ),
                 mainActivityViewModel = mainActivityViewModel,
-                fileBrowserViewModel = viewModel
+                fileBrowserViewModel = viewModel,
+                breadcrumbFocus = breadcrumbs,
+                onParent = { openSegment(segments.lastIndex - 1) },
             )
         }
     )
@@ -166,6 +173,7 @@ fun BrowserScreenContent(modifier: Modifier, viewModel: FileBrowserViewModel? = 
 private fun BrowserScreenContent(
     modifier: Modifier = Modifier,
     currentItem: MediaLibraryItem?,
+    breadcrumbFocus: FocusRequester = remember { FocusRequester() },
     segments: List<String>,
     onClose: () -> Unit,
     onSegmentClick: (index: Int) -> Unit,
@@ -173,6 +181,7 @@ private fun BrowserScreenContent(
     browserList: @Composable () -> Unit
 ) {
     InvalidationComposable(currentItem) {
+        val entry = remember { CinemaCatalogEntry() }
         Column(
             modifier
                 .fillMaxHeight()
@@ -180,11 +189,15 @@ private fun BrowserScreenContent(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LabeledIconButton(
                     label = stringResource(R.string.close),
-                    vectorImage = Icons.Default.Close
+                    vectorImage = Icons.Default.Close,
+                    modifier = Modifier.then(if (segments.isEmpty()) Modifier.focusRequester(breadcrumbFocus) else Modifier)
+                        .onShelfDpad(Key.DirectionDown, entry::requestFocus),
                 ) {
                     onClose()
                 }
-                LazyRow {
+                val pathScroll = rememberLazyListState()
+                LaunchedEffect(segments) { if (segments.isNotEmpty()) pathScroll.scrollToItem(segments.lastIndex) }
+                LazyRow(state = pathScroll, contentPadding = PaddingValues(end = 12.dp)) {
                     items(segments.size) { index ->
                         Row(
                             Modifier
@@ -193,57 +206,54 @@ private fun BrowserScreenContent(
                         ) {
                             if (index > 0) Image(imageVector = Icons.Default.ChevronRight, contentDescription = null, colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface))
 
-                            val key = segments[index].toUri().path!!
+                            val uri = segments[index].toUri()
+                            val key = uri.path.orEmpty()
                             val text: String? = when {
                                 //substitute a storage path to its name. See [replaceStoragePath]
                                 PathOperationDelegate.storages.containsKey(key) -> retrieveSafePath(key)
 
-                                else -> segments[index].toUri().lastPathSegment
+                                else -> uri.lastPathSegment ?: uri.host
                             }
-                            var focused by remember { mutableStateOf(false) }
-                            Box(
-                                modifier = Modifier
-                                    .padding(vertical = 8.dp)
-                                    .fillMaxHeight()
-                                    .align(Alignment.CenterVertically)
-                                    .onFocusChanged {
-                                        focused = it.isFocused
-                                    }
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (focused) WhiteTransparent10 else Transparent)
-                                    .clickable(
-                                        onClick = { onSegmentClick(index) },
-                                        indication = null,
-                                        interactionSource = remember { MutableInteractionSource() }
-                                    )
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.Center
+                            CinemaButton(
+                                onClick = {
+                                    if (index == segments.lastIndex && index > 0) entry.requestFocus()
+                                    else onSegmentClick(index)
+                                },
+                                modifier = Modifier.padding(vertical = 6.dp).align(Alignment.CenterVertically)
+                                    .widthIn(max = 204.dp)
+                                    .then(if (index == segments.lastIndex) Modifier.focusRequester(breadcrumbFocus) else Modifier)
+                                    .onShelfDpad(Key.DirectionDown, entry::requestFocus),
+                                focusStroke = 2.5.dp,
                             ) {
+                                val label = text ?: segments[index]
                                 Text(
-                                    text ?: "root",
-                                    textAlign = TextAlign.Center,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    )
+                                    label, Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
                 }
             }
-            Box(modifier) {
-                val isPinned by TvSettings.audioPlayerPinned.observeAsState(false)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 val showAudioPlayer by PlaylistManager.showAudioPlayer.observeAsState(false)
-                val pinOffset by animateDpAsState(if (isPinned && showAudioPlayer) VlcTVTheme.dimens.miniPlayerWidth else 0.dp, label = "pinOffset")
+                var audioDrawer by remember { mutableStateOf(false) }
+                val dockEnd = if (showAudioPlayer && audioDrawer) AudioDockSideInset else 0.dp
+                val dockBottom = if (showAudioPlayer && !audioDrawer) AudioDockBottomInset else 0.dp
 
                 val contentFocusRequester = remember { FocusRequester() }
-                CompositionLocalProvider(LocalMainContentFocusRequester provides contentFocusRequester) {
+                CompositionLocalProvider(
+                    LocalMainContentFocusRequester provides contentFocusRequester,
+                    LocalCinemaCatalogEntry provides entry,
+                ) {
                     Box(modifier = Modifier
                         .focusRequester(contentFocusRequester)
                         .focusGroup()
                         .fillMaxSize()
-                        .padding(start = pinOffset)) {
+                        .padding(end = dockEnd, bottom = dockBottom)) {
                         browserList()
                     }
-                    AudioPlayer()
+                    AudioPlayer(onExpandedChange = { audioDrawer = it })
                 }
             }
         }

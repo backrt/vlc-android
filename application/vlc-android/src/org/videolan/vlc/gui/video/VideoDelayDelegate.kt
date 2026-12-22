@@ -24,6 +24,7 @@
 
 package org.videolan.vlc.gui.video
 
+import org.videolan.vlc.gui.applyTvActionChrome
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.annotation.TargetApi
@@ -90,6 +91,7 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
         player.overlayDelegate.info.setInvisible()
         val vsc = player.findViewById<ViewStubCompat>(R.id.player_overlay_settings_stub)
         if (vsc != null) {
+            if (player.isTv) vsc.layoutInflater = player.tvHudLayoutInflater()
             vsc.inflate()
             playbackSettingPlus = player.findViewById(R.id.player_delay_plus)
             playbackSettingMinus = player.findViewById(R.id.player_delay_minus)
@@ -103,6 +105,11 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
             delayApplyAll = player.findViewById(R.id.delay_apply_all)
             delayApplyBt = player.findViewById(R.id.delay_apply_bt)
             close = player.findViewById(R.id.close)
+            if (player.isTv) {
+                delayContainer.setBackgroundResource(R.drawable.tv_player_glass_panel)
+                listOf(playbackSettingPlus, playbackSettingMinus, delayFirstButton, delaySecondButton,
+                    delayResetButton, delayApplyAll, delayApplyBt, close).forEach { it.applyTvActionChrome() }
+            }
         }
         delayFirstButton.text = if (playbackSetting == IPlaybackSettingsController.DelayState.AUDIO) player.getString(R.string.audio_delay_start) else player.getString(R.string.subtitle_delay_first)
         delaySecondButton.text = if (playbackSetting == IPlaybackSettingsController.DelayState.AUDIO) player.getString(R.string.audio_delay_end) else player.getString(R.string.subtitle_delay_end)
@@ -265,7 +272,7 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
             service.playlistManager.delayValue.value = DelayValues()
             player.overlayDelegate.focusPlayPause()
         }
-        if (player.isTalkbackIsEnabled()) player.overlayDelegate.showOverlay()
+        if (player.isTv || player.isTalkbackIsEnabled()) player.overlayDelegate.showOverlay()
     }
 
     /**
@@ -285,16 +292,24 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
         }
         if (!::delayFirstButton.isInitialized) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            delayFirstButton.iconTint = ColorStateList.valueOf(if (delayValues.start == -1L) ContextCompat.getColor(player, R.color.grey400transparent) else ContextCompat.getColor(player, R.color.orange500))
-            delaySecondButton.iconTint = ColorStateList.valueOf(if (delayValues.stop == -1L) ContextCompat.getColor(player, R.color.grey400transparent) else ContextCompat.getColor(player, R.color.orange500))
+            val accent = if (player.isTv) R.color.tv_player_copper else R.color.orange500
+            delayFirstButton.iconTint = ColorStateList.valueOf(if (delayValues.start == -1L) ContextCompat.getColor(player, R.color.grey400transparent) else ContextCompat.getColor(player, accent))
+            delaySecondButton.iconTint = ColorStateList.valueOf(if (delayValues.stop == -1L) ContextCompat.getColor(player, R.color.grey400transparent) else ContextCompat.getColor(player, accent))
             val viewToAnime = if (delayValues.start == -1L && delayValues.stop != -1L) delayFirstButton else if (delayValues.start != -1L && delayValues.stop == -1L) delaySecondButton else if (hasChanged) delayInfoContainer else null
             viewToAnime?.let { button ->
-                val anim = ValueAnimator.ofObject(ArgbEvaluatorCompat(), ContextCompat.getColor(player, R.color.playerbackground), ContextCompat.getColor(player, R.color.orange500focus), ContextCompat.getColor(player, R.color.playerbackground))
+                val rest = if (player.isTv) R.color.tv_player_glass else R.color.playerbackground
+                val highlight = if (player.isTv) R.color.tv_player_glass_pressed else R.color.orange500focus
+                val anim = ValueAnimator.ofObject(ArgbEvaluatorCompat(), ContextCompat.getColor(player, rest),
+                    ContextCompat.getColor(player, highlight), ContextCompat.getColor(player, rest))
                 anim.addUpdateListener {
                     button.backgroundTintList = ColorStateList.valueOf(it.animatedValue as Int)
-                    if (viewToAnime == delayInfoContainer) viewToAnime.background = ContextCompat.getDrawable(player, R.drawable.video_list_length_bg_opaque)
+                    if (viewToAnime == delayInfoContainer && !player.isTv)
+                        viewToAnime.background = ContextCompat.getDrawable(player, R.drawable.video_list_length_bg_opaque)
                 }
-                anim.doOnEnd { button.backgroundTintList = ContextCompat.getColorStateList(player, R.color.player_delay_button_background_tint) }
+                anim.doOnEnd {
+                    val tint = if (player.isTv) R.color.tv_dialog_action_fill else R.color.player_delay_button_background_tint
+                    button.backgroundTintList = ContextCompat.getColorStateList(player, tint)
+                }
                 anim.repeatCount = 1
                 anim.interpolator = AccelerateDecelerateInterpolator()
                 anim.duration = 500

@@ -41,7 +41,7 @@ data class VlcDimens(
     val miniPlayerWidth: Dp = 212.dp,
     val cinemaOverscanFraction: Float = 0.05f,
     val cinemaHeroFraction: Float = 0.54f,
-    val cinemaNavigationHeight: Dp = 36.dp,
+    val cinemaNavigationHeight: Dp = 44.dp,
     val cinemaFocusScale: Float = 1.07f,
     val cinemaVideoWidth: Dp = 212.dp,
     val cinemaSquareWidth: Dp = 128.dp,

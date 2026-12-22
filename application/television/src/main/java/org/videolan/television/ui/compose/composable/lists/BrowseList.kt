@@ -24,6 +24,11 @@
 
 package org.videolan.television.ui.compose.composable.lists
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.mutableStateOf
+import org.videolan.television.ui.compose.composable.components.ItemOptions
+import org.videolan.television.ui.compose.composable.components.openCinemaDetails
 import android.app.Application
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.focusGroup
@@ -34,8 +39,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +58,7 @@ import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
@@ -77,12 +81,10 @@ import org.videolan.resources.HEADER_SERVER
 import org.videolan.television.R
 import org.videolan.television.showcase.showSelection
 import org.videolan.television.showcase.LocalTvShowcaseCatalog
-import org.videolan.television.showcase.ShowcaseDevice
 import org.videolan.television.showcase.ShowcaseProtocol
 import org.videolan.television.ui.MediaInfoActivity
 import org.videolan.television.ui.TvUtil
 import org.videolan.television.ui.compose.composable.components.CinemaAction
-import org.videolan.television.ui.compose.composable.components.CinemaFilterTabs
 import org.videolan.television.ui.compose.composable.components.CinemaTextTabs
 import org.videolan.television.ui.compose.composable.components.CtxClickListenerEffect
 import org.videolan.television.ui.compose.composable.components.LocalCtxMenuContext
@@ -175,11 +177,6 @@ internal fun observeBrowseSources(): BrowseSources {
     return BrowseSources(favorites, storages, networkItems, favoritesDescription, storagesDescription)
 }
 
-private val SourceFilterLabels = listOf(
-    R.string.tv_cinema_all_devices, R.string.tv_cinema_local_storage,
-    R.string.network_browsing, R.string.favorites,
-)
-
 @Composable
 fun BrowseList(
     onFocusExit: () -> Unit,
@@ -193,22 +190,44 @@ fun BrowseList(
     val coroutineScope = rememberCoroutineScope()
     val sourceData = observeBrowseSources()
     val sources = remember(sourceData) { sourceData.asCinemaSources() }
-    var selected by rememberSaveable { mutableIntStateOf(0) }
-    var selectedProtocol by rememberSaveable { mutableIntStateOf(ShowcaseProtocol.All.ordinal) }
-    val labels = SourceFilterLabels
-    val category = SourceKind.entries.getOrNull(selected - 1)
-    val sections = remember(sources, category) {
-        val byKind = sources.groupBy(CinemaSource::kind)
-        val kinds = category?.let(::listOf) ?: SourceKind.entries
-        kinds.mapNotNull { kind -> byKind[kind]?.let { kind to it } }
-    }
-    val addSourceTitle = stringResource(R.string.server_add_title)
-    val addSource = remember(addSourceTitle) { DummyItem(HEADER_SERVER, addSourceTitle, null) }
+    var selected by rememberSaveable { mutableIntStateOf(ShowcaseProtocol.All.ordinal) }
+    val protocol = ShowcaseProtocol.entries[selected]
     val host = activity as? FragmentActivity
     val catalog = LocalTvShowcaseCatalog.current
+    val context = LocalContext.current
     val mockDevices = remember(sources, catalog) { showcaseFallbackDevices(sources, catalog.devices) }
     val localFilters = remember { FocusRequester() }
     val filters = entryFocus ?: localFilters
+    val addFocus = remember { FocusRequester() }
+    val addServer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        addFocus.tryCinemaFocus()
+    }
+    val endFocus = LocalCinemaShelfEndFocus.current
+    val memories = remember { mutableMapOf<ShowcaseProtocol, CinemaShelvesMemory>() }
+    for (filter in ShowcaseProtocol.entries) key(filter) {
+        memories[filter] = rememberCinemaShelvesMemory()
+    }
+    val memory = memories.getValue(protocol)
+    val labels = catalog.labels?.protocols ?: listOf(
+        stringResource(R.string.tv_cinema_all_devices), "SMB",
+        stringResource(R.string.tv_cinema_local_storage), "WebDAV", "UPnP",
+    )
+    val visibleSources = remember(sources, protocol) {
+        sources.filter { source ->
+            protocol == ShowcaseProtocol.All || source.showcaseProtocol() == protocol ||
+                (protocol == ShowcaseProtocol.Local && (source.item as? MediaWrapper)?.uri?.scheme in setOf("file", "content"))
+        }
+    }
+    val visibleMock = mockDevices.filter { protocol == ShowcaseProtocol.All || it.protocol == protocol }
+    val showDirectory = mockDevices.any { it.protocol == ShowcaseProtocol.Smb } &&
+        (protocol == ShowcaseProtocol.All || protocol == ShowcaseProtocol.Smb)
+    val discovered = stringResource(R.string.tv_cinema_device_discovered)
+    val sectionTitles = listOf(
+        stringResource(R.string.tv_cinema_local_storage),
+        stringResource(R.string.network_browsing),
+        stringResource(R.string.favorites),
+    )
+    var menu by remember { mutableStateOf<Pair<MediaLibraryItem, Int>?>(null) }
 
     CtxClickListenerEffect(mainActivityViewModel, MediaListEntry.BROWSER) { item, position, ctxMenuItem ->
         val showSnackbar: (String) -> Unit = {
@@ -231,181 +250,75 @@ fun BrowseList(
         onExit = { onFocusExit() }
         onEnter = { onFocusEnter() }
     }.focusGroup()
-    if (mockDevices.isNotEmpty()) {
-        ShowcaseBrowse(
-            sources, mockDevices, bottomInset, browseFocus, filters, navFocus,
-            selected = selectedProtocol, onSelect = { selectedProtocol = it },
-            onAdd = { host?.let { TvUtil.openMedia(it, addSource) } },
-            onOpen = { item -> host?.let { TvUtil.openMedia(it, item) } },
-        )
-        return
-    }
-
-    val scroll = rememberScrollState()
-    val laneFocus = rememberCinemaLaneFocus()
-    val laneKeys = sections.map { it.first.name }
-    laneFocus.trackOrder(laneKeys)
-    fun enterSources() = laneKeys.firstOrNull()?.let { laneFocus.focusLane(it) } ?: true
-    val exitToNav = if (navFocus != null) Modifier.onShelfDpad(Key.DirectionUp) {
-        laneFocus.focusControl(navFocus)
-    } else Modifier
-
-    Column(
-        browseFocus,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.weight(1f)) {
-                CinemaFilterTabs(labels, selected, modifier = exitToNav, entryFocus = filters,
-                    onEnterContent = { enterSources() }) { selected = it }
-            }
-            CinemaAction(R.string.tv_cinema_add_source, Icons.Default.Add, exitToNav.onShelfDpad(Key.DirectionDown, ::enterSources)) {
-                host?.let { TvUtil.openMedia(it, addSource) }
-            }
-        }
-        if (sections.isEmpty()) {
-            Text(
-                stringResource(R.string.tv_cinema_no_sources), Modifier.padding(top = 22.dp),
-                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            CompositionLocalProvider(
-                LocalCtxMenuContext provides CtxMenuContext(isRoot = true),
-                LocalCinemaShelfFocusFallback provides filters,
-            ) {
-                Column(
-                    Modifier.weight(1f).verticalScroll(scroll).padding(bottom = bottomInset),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    for ((kind, devices) in sections) key(kind) {
-                        Column {
-                            if (category == null) {
-                                Text(
-                                    stringResource(labels[kind.ordinal + 1]),
-                                    Modifier.padding(horizontal = 8.dp),
-                                    style = MaterialTheme.typography.titleLarge,
-                                )
-                            }
-                            CinemaSourceShelf(
-                                devices, horizontalInset = 8.dp, contextMenu = true, verticalInset = 10.dp,
-                                selection = laneFocus.rememberSelection(kind.name),
-                                onMoveUp = { laneFocus.move(laneKeys, kind.name, -1) { laneFocus.focusControl(filters) } },
-                                onMoveDown = { laneFocus.move(laneKeys, kind.name, 1) { true } },
-                            ) { item ->
-                                host?.let { TvUtil.openMedia(it, item) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShowcaseBrowse(
-    sources: List<CinemaSource>,
-    mock: List<ShowcaseDevice>,
-    bottomInset: Dp,
-    modifier: Modifier,
-    filters: FocusRequester,
-    navFocus: FocusRequester?,
-    selected: Int,
-    onSelect: (Int) -> Unit,
-    onAdd: () -> Unit,
-    onOpen: (MediaLibraryItem) -> Unit,
-) {
-    val catalog = LocalTvShowcaseCatalog.current
-    val labels = catalog.labels ?: return
-    val protocol = ShowcaseProtocol.entries[selected]
-    val visibleMock = remember(mock, protocol) {
-        if (protocol == ShowcaseProtocol.All) mock
-        else mock.filter { it.protocol == protocol }
-    }
-    val visibleReal = remember(sources, protocol) {
-        sources.distinctBy(CinemaSource::key).filter {
-            protocol == ShowcaseProtocol.All || it.showcaseProtocol() == protocol
-        }
-    }
-    val showDirectory = mock.any { it.protocol == ShowcaseProtocol.Smb } &&
-        (protocol == ShowcaseProtocol.All || protocol == ShowcaseProtocol.Smb)
-
-    val laneKeys = buildList {
-        if (visibleMock.isNotEmpty() || visibleReal.isNotEmpty()) add("devices")
-        if (showDirectory) add("directory")
-    }
-    val scroll = rememberScrollState()
-    val laneFocus = rememberCinemaLaneFocus()
-    laneFocus.trackOrder(laneKeys)
-    fun enterSources() = laneKeys.firstOrNull()?.let { laneFocus.focusLane(it) } ?: true
-    val exitToNav = if (navFocus != null) Modifier.onShelfDpad(Key.DirectionUp) {
-        laneFocus.focusControl(navFocus)
-    } else Modifier
-    CompositionLocalProvider(LocalCinemaShelfFocusFallback provides filters) {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f)) {
-                    CinemaTextTabs(labels.protocols, selected, modifier = exitToNav, entryFocus = filters,
-                        onEnterContent = { enterSources() }, onSelect = onSelect)
-                }
-                CinemaAction(R.string.tv_cinema_add_source, Icons.Default.Add,
-                    exitToNav.onShelfDpad(Key.DirectionDown, ::enterSources), onClick = onAdd)
-            }
-            Column(
-                Modifier.weight(1f).verticalScroll(scroll).padding(bottom = bottomInset),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (visibleMock.isNotEmpty() || visibleReal.isNotEmpty()) {
-                    CompositionLocalProvider(LocalCtxMenuContext provides CtxMenuContext(isRoot = true)) {
-                        BoxWithConstraints {
-                            val cardWidth = ((maxWidth - 48.dp) / 3).coerceIn(200.dp, 282.dp)
-                            val context = LocalContext.current
-                            CinemaSourceShelf(
-                                visibleReal, horizontalInset = 8.dp, contextMenu = true, cardWidth = cardWidth,
-                                selection = laneFocus.rememberSelection("devices"),
-                                onMoveUp = { laneFocus.focusControl(filters) },
-                                onMoveDown = { laneFocus.move(laneKeys, "devices", 1) { true } },
-                                leading = visibleMock.map { device ->
-                                    SourceShelfAction(device.shelfCard(cardWidth)) {
-                                        catalog.showSelection(context, device.title)
-                                    }
-                                },
-                                onOpen = onOpen,
-                            )
-                        }
-                    }
+    val exitToNav = Modifier.onShelfDpad(Key.DirectionUp) { navFocus?.tryCinemaFocus() == true }
+    CompositionLocalProvider(LocalCtxMenuContext provides CtxMenuContext(isRoot = true)) {
+        BoxWithConstraints(browseFocus) {
+            val cardWidth = ((maxWidth - 48.dp) / 3).coerceIn(200.dp, 282.dp)
+            val shelves = buildList {
+                for (kind in SourceKind.entries) {
+                    val devices = visibleSources.filter { it.kind == kind }.associateBy { it.key }
+                    val demo = visibleMock.filter {
+                        if (kind == SourceKind.Storage) it.protocol == ShowcaseProtocol.Local
+                        else kind == SourceKind.Network && it.protocol != ShowcaseProtocol.Local
+                    }.associateBy { it.id }
+                    val cards = demo.values.map { it.shelfCard(cardWidth) } +
+                        devices.values.map { it.shelfCard(cardWidth, discovered) }
+                    if (cards.isEmpty()) continue
+                    add(CinemaNativeShelf(
+                        key = kind.name, title = sectionTitles[kind.ordinal], cards = cards, artworkHeight = 0.dp,
+                        onOptions = { key, index ->
+                            devices[key]?.let { menu = it.item to (index - demo.size) } != null
+                        },
+                        onDetails = { key, released ->
+                            devices[key]?.let { openCinemaDetails(context, it.item, released) } == true
+                        },
+                        onOpen = { key ->
+                            devices[key]?.let { source -> host?.let { TvUtil.openMedia(it, source.item) } }
+                            demo[key]?.let { catalog.showSelection(context, it.title) }
+                        },
+                    ))
                 }
                 if (showDirectory) {
-                    Column {
-                        Text(labels.directory, Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.titleLarge)
-                        val context = LocalContext.current
-                        val films = remember(catalog) { catalog.directory.associateBy { it.id } }
-                        val folders = remember(catalog) { catalog.folders.associateBy { it.id } }
-                        val cards = remember(catalog, films, folders) {
-                            folders.values.map { it.shelfCard(catalog, 194.dp) } +
-                                films.values.map { it.shelfCard(catalog, 194.dp) }
-                        }
-                        LeanbackCinemaShelf(
-                            cards, 8.dp, artworkHeight = 194.dp / (16f / 9f),
-                            selection = laneFocus.rememberSelection("directory"),
-                            onMoveUp = { laneFocus.move(laneKeys, "directory", -1) { laneFocus.focusControl(filters) } },
-                            onMoveDown = { true },
-                        ) { key ->
-                            films[key]?.let { catalog.openMedia(context, it) }
-                                ?: folders[key]?.let { catalog.showSelection(context, it.title) }
-                        }
+                    val folders = catalog.folders.associateBy { it.id }
+                    val films = catalog.directory.associateBy { it.id }
+                    val cards = folders.values.map { it.shelfCard(catalog, 194.dp) } +
+                        films.values.map { it.shelfCard(catalog, 194.dp) }
+                    if (cards.isNotEmpty()) add(CinemaNativeShelf(
+                        "directory", catalog.labels?.directory.orEmpty(), cards, 194.dp / (16f / 9f),
+                    ) { key ->
+                        films[key]?.let { catalog.openMedia(context, it) }
+                        folders[key]?.let { catalog.showSelection(context, it.title) }
+                    })
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        CinemaTextTabs(labels, selected, modifier = exitToNav, entryFocus = filters, up = navFocus,
+                            onEnterContent = { if (!memory.enter(firstCard = true)) addFocus.tryCinemaFocus() },
+                            onSelect = { selected = it },
+                        )
+                    }
+                    CinemaAction(R.string.tv_cinema_add_source, Icons.Default.Add, exitToNav.focusRequester(addFocus)
+                        .onShelfDpad(Key.DirectionDown) { memory.enter(firstCard = true) || endFocus?.tryCinemaFocus() == true }) {
+                        addServer.launch(TvUtil.addServerIntent(context))
                     }
                 }
-                if (visibleMock.isEmpty() && visibleReal.isEmpty()) {
-                    Text(stringResource(R.string.tv_cinema_no_sources), Modifier.padding(top = 22.dp),
-                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (shelves.isEmpty()) {
+                    Text(
+                        stringResource(R.string.tv_cinema_no_sources), Modifier.padding(top = 22.dp),
+                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else key(protocol) {
+                    LeanbackVerticalShelves(
+                        shelves, memory, 8.dp, bottomInset, Modifier.weight(1f),
+                        onFocus = { if (it) onFocusEnter() else onFocusExit() },
+                        onUp = filters::tryCinemaFocus,
+                    )
                 }
+            }
+            menu?.let { (item, index) ->
+                ItemOptions(item, index, MediaListEntry.BROWSER, onDismiss = { menu = null })
             }
         }
     }
