@@ -30,6 +30,7 @@ import org.videolan.tools.Settings
 import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.PlayerOptionItemBinding
+import org.videolan.vlc.gui.tvUiInflater
 import org.videolan.vlc.gui.AudioPlayerContainerActivity
 import org.videolan.vlc.gui.BaseActivity
 import org.videolan.vlc.gui.DiffUtilAdapter
@@ -79,6 +80,26 @@ private const val ID_AUDIO_CONTROL_SETTING = 20L
 private const val ID_SAFE_MODE_LOCK = 21L
 private const val ID_SAFE_MODE_UNLOCK = 22L
 private const val ID_SHARE = 23L
+private val tvOptionKinds = mapOf(
+    ID_PLAYBACK_SPEED to TvPlayerOptionKind.Speed,
+    ID_REPEAT to TvPlayerOptionKind.Repeat,
+    ID_SLEEP to TvPlayerOptionKind.Sleep,
+    ID_LOCK_PLAYER to TvPlayerOptionKind.Lock,
+    ID_CHAPTER_TITLE to TvPlayerOptionKind.Chapter,
+    ID_JUMP_TO to TvPlayerOptionKind.Time,
+    ID_BOOKMARK to TvPlayerOptionKind.Bookmark,
+    ID_ABREPEAT to TvPlayerOptionKind.AbRepeat,
+    ID_EQUALIZER to TvPlayerOptionKind.Equalizer,
+    ID_PASSTHROUGH to TvPlayerOptionKind.Passthrough,
+    ID_SHUFFLE to TvPlayerOptionKind.Shuffle,
+    ID_SAVE_PLAYLIST to TvPlayerOptionKind.SavePlaylist,
+    ID_VIDEO_STATS to TvPlayerOptionKind.VideoInfo,
+    ID_POPUP_VIDEO to TvPlayerOptionKind.Popup,
+    ID_VIDEO_CONTROL_SETTING to TvPlayerOptionKind.Controls,
+    ID_SAFE_MODE_LOCK to TvPlayerOptionKind.SafeLock,
+    ID_SAFE_MODE_UNLOCK to TvPlayerOptionKind.SafeUnlock,
+)
+
 @SuppressLint("ShowToast")
 class PlayerOptionsDelegate(val activity: FragmentActivity, val service: PlaybackService, private val showABReapeat:Boolean = true)  {
 
@@ -89,8 +110,9 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
     private val toast by lazy(LazyThreadSafetyMode.NONE) { Toast.makeText(activity, "", Toast.LENGTH_SHORT) }
 
     private val primary = activity is VideoPlayerActivity && activity.displayManager.isPrimary
-    private val isChromecast = activity is VideoPlayerActivity && activity.displayManager.isOnRenderer
+    private val isChromecast get() = activity is VideoPlayerActivity && activity.displayManager.isOnRenderer
     private val video = activity is VideoPlayerActivity
+    private val tvView get() = if (::rootView.isInitialized) rootView as? TvPlayerOptionsView else null
     private val res = activity.resources
     private val settings = Settings.getInstance(activity)
     private lateinit var abrBinding: PlayerOptionItemBinding
@@ -100,7 +122,7 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
     private lateinit var sleepBinding: PlayerOptionItemBinding
 
     fun setup() {
-        if (!this::recyclerview.isInitialized || PlayerController.playbackState == PlaybackStateCompat.STATE_STOPPED) return
+        if ((!::recyclerview.isInitialized && tvView == null) || PlayerController.playbackState == PlaybackStateCompat.STATE_STOPPED) return
         val options = mutableListOf<PlayerOption>()
         if (video) options.add(PlayerOption(ID_LOCK_PLAYER, R.drawable.ic_lock_player, res.getString(R.string.lock)))
         options.add(PlayerOption(ID_SLEEP, R.drawable.ic_sleep, res.getString(R.string.sleep_title)))
@@ -144,12 +166,22 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
                 options.add(PlayerOption(ID_SHOW_PLAYLIST_TIPS, R.drawable.ic_playlisttips, res.getString(R.string.playlist_tips)))
             }
         }
-        (recyclerview.adapter as OptionsAdapter).update(options)
+        val drawer = tvView
+        if (drawer != null) {
+            drawer.updateOptions(options.mapNotNull { option ->
+                tvOptionKinds[option.id]?.let { TvPlayerOption(it, option) }
+            })
+        } else (recyclerview.adapter as OptionsAdapter).update(options)
     }
 
     fun show() {
         activity.findViewById<ViewStubCompat>(R.id.player_options_stub)?.let {
+            if (activity is VideoPlayerActivity && activity.isTv) {
+                it.layoutInflater = activity.tvUiInflater()
+                it.layoutResource = R.layout.player_options_tv
+            }
             rootView = it.inflate() as FrameLayout
+            if (tvView != null) return@let
             recyclerview = rootView.findViewById(R.id.options_list)
             val browseFrameLayout =  rootView.findViewById<TvFocusFrameLayout>(R.id.options_background)
             browseFrameLayout.onFocusSearchListener = object : TvFocusFrameLayout.OnFocusSearchListener {
@@ -163,6 +195,14 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
             recyclerview.itemAnimator = null
 
             rootView.setOnClickListener { hide() }
+        }
+        val drawer = tvView
+        if (drawer != null && activity is VideoPlayerActivity) {
+            if (PlayerController.playbackState == PlaybackStateCompat.STATE_STOPPED) return
+            rootView.visibility = View.VISIBLE
+            drawer.show(activity, service, ::onClick, ::dismiss)
+            setup()
+            return
         }
         val windowInfoLayout = if (activity is VideoPlayerActivity) activity.windowLayoutInfo else if (activity is BaseActivity) activity.windowLayoutInfo else null
         val foldingFeature = windowInfoLayout?.displayFeatures?.firstOrNull() as? FoldingFeature
@@ -193,8 +233,15 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
         }
     }
 
+    fun dismiss() {
+        val tvPlayer = (activity as? VideoPlayerActivity)?.takeIf { tvView != null }
+        hide()
+        tvPlayer?.overlayDelegate?.restoreTvOptionsHud()
+    }
+
     fun hide() {
-        rootView.visibility = View.GONE
+        tvView?.hide()
+        if (::rootView.isInitialized) rootView.visibility = View.GONE
     }
 
     fun setBookmarkClickedListener(listener:()->Unit) {
@@ -223,7 +270,7 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
             ID_REPEAT -> setRepeatMode()
             ID_SHUFFLE -> {
                 service.shuffle()
-                setShuffle()
+                tvView?.refreshValues() ?: setShuffle()
             }
             ID_PASSTHROUGH -> togglePassthrough()
             ID_ABREPEAT -> {
@@ -236,9 +283,10 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
                 (activity as VideoPlayerActivity).toggleLock()
             }
             ID_VIDEO_STATS -> {
-                hide()
+                if (tvView == null) hide()
                 (activity as? VideoPlayerActivity)?.overlayDelegate?.prepareLegacyTvHud()
                 service.playlistManager.toggleStats()
+                tvView?.refreshValues()
             }
             ID_SHOW_VIDEO_TIPS -> {
                 hide()
@@ -347,26 +395,26 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
     }
 
     private fun setRepeatMode() {
-        when (service.repeatType) {
-            PlaybackStateCompat.REPEAT_MODE_NONE -> {
-                repeatBinding.optionIcon.setImageResource(R.drawable.ic_repeat_one)
-                service.repeatType = PlaybackStateCompat.REPEAT_MODE_ONE
-                repeatBinding.root.contentDescription = repeatBinding.root.context.getString(R.string.repeat_single)
+        val next = when (service.repeatType) {
+            PlaybackStateCompat.REPEAT_MODE_NONE -> PlaybackStateCompat.REPEAT_MODE_ONE
+            PlaybackStateCompat.REPEAT_MODE_ONE -> if (service.hasPlaylist()) PlaybackStateCompat.REPEAT_MODE_ALL
+                else PlaybackStateCompat.REPEAT_MODE_NONE
+            PlaybackStateCompat.REPEAT_MODE_ALL -> PlaybackStateCompat.REPEAT_MODE_NONE
+            else -> return
+        }
+        val drawer = tvView
+        if (drawer != null) {
+            service.repeatType = next
+            drawer.refreshValues()
+        } else {
+            val (icon, description) = when (next) {
+                PlaybackStateCompat.REPEAT_MODE_ONE -> R.drawable.ic_repeat_one to R.string.repeat_single
+                PlaybackStateCompat.REPEAT_MODE_ALL -> R.drawable.ic_repeat_all to R.string.repeat_all
+                else -> R.drawable.ic_repeat to R.string.repeat_none
             }
-            PlaybackStateCompat.REPEAT_MODE_ONE -> if (service.hasPlaylist()) {
-                repeatBinding.optionIcon.setImageResource(R.drawable.ic_repeat_all)
-                service.repeatType = PlaybackStateCompat.REPEAT_MODE_ALL
-                repeatBinding.root.contentDescription = repeatBinding.root.context.getString(R.string.repeat_all)
-            } else {
-                repeatBinding.optionIcon.setImageResource(R.drawable.ic_repeat)
-                service.repeatType = PlaybackStateCompat.REPEAT_MODE_NONE
-                repeatBinding.root.contentDescription = repeatBinding.root.context.getString(R.string.repeat_none)
-            }
-            PlaybackStateCompat.REPEAT_MODE_ALL -> {
-                repeatBinding.optionIcon.setImageResource(R.drawable.ic_repeat)
-                service.repeatType = PlaybackStateCompat.REPEAT_MODE_NONE
-                repeatBinding.root.contentDescription = repeatBinding.root.context.getString(R.string.repeat_none)
-            }
+            repeatBinding.optionIcon.setImageResource(icon)
+            service.repeatType = next
+            repeatBinding.root.contentDescription = res.getString(description)
         }
     }
 
@@ -402,16 +450,19 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
     private fun togglePassthrough() {
         val enabled = !VLCOptions.isAudioDigitalOutputEnabled(settings)
         if (service.setAudioDigitalOutputEnabled(enabled)) {
-            ptBinding.optionIcon.setImageResource(if (enabled) R.drawable.ic_passthrough_on
-            else UiTools.getResourceFromAttribute(activity, R.attr.ic_passthrough))
+            if (tvView == null) {
+                ptBinding.optionIcon.setImageResource(if (enabled) R.drawable.ic_passthrough_on
+                else UiTools.getResourceFromAttribute(activity, R.attr.ic_passthrough))
+            }
             VLCOptions.setAudioDigitalOutputEnabled(settings, enabled)
             toast.setText(res.getString(if (enabled) R.string.audio_digital_output_enabled else R.string.audio_digital_output_disabled))
         } else
             toast.setText(R.string.audio_digital_failed)
         toast.show()
+        tvView?.refreshValues()
     }
 
-    fun isShowing() = rootView.visibility == View.VISIBLE
+    fun isShowing() = ::rootView.isInitialized && rootView.visibility == View.VISIBLE
 
     private inner class OptionsAdapter : DiffUtilAdapter<PlayerOption, OptionsAdapter.ViewHolder>() {
 

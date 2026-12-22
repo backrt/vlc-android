@@ -457,7 +457,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     val currentScaleType: MediaPlayer.ScaleType
         get() = service?.mediaplayer?.videoScale ?: MediaPlayer.ScaleType.SURFACE_BEST_FIT
 
-    private val isOptionsListShowing: Boolean
+    internal val isOptionsListShowing: Boolean
         get() = optionsDelegate?.isShowing() == true
 
     /* XXX: After a seek, playbackService.getTime can return the position before or after
@@ -675,6 +675,10 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (isTv && optionsDelegate?.isShowing() == true) {
+                    optionsDelegate?.dismiss()
+                    return
+                }
                 if (isTv && overlayDelegate.closeTvTracks()) return
                 if (overlayDelegate.isTvHudVisible) {
                     overlayDelegate.hideOverlay(true)
@@ -697,7 +701,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                     if (overlayDelegate.canUseTvHud()) overlayDelegate.showOverlay()
                 } else if (isPlaybackSettingActive) {
                     delayDelegate.endPlaybackSetting()
-                } else if (isShowing && service?.playlistManager?.videoStatsOn?.value == true) {
+                } else if ((isShowing || isLocalTvHudPlayback) && service?.playlistManager?.videoStatsOn?.value == true) {
                     //hides video stats if they are displayed
                     service?.playlistManager?.videoStatsOn?.postValue(false)
                 } else if (overlayDelegate.isBookmarkShown()) {
@@ -1261,6 +1265,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         if (!isTv) return super.dispatchKeyEvent(event)
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_UP && handledTvKeyDowns.remove(code)) return true
+        if (event.action == KeyEvent.ACTION_UP && overlayDelegate.interceptTvHudDpad(event)) return true
         if (event.action != KeyEvent.ACTION_DOWN || !event.hasNoModifiers() ||
             !overlayDelegate.canUseTvHud()) return super.dispatchKeyEvent(event)
 
@@ -1275,7 +1280,10 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
             else -> null
         }
         if (!wasHandled && ((isLoading && !visible) || (shortcut == null && (!isNavigation || isShowing)))) {
-            if (visible) overlayDelegate.scheduleTvHudTimeout()
+            if (visible) {
+                overlayDelegate.scheduleTvHudTimeout()
+                if (overlayDelegate.interceptTvHudDpad(event)) return true
+            }
             return super.dispatchKeyEvent(event)
         }
 
@@ -1576,8 +1584,9 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                 lifecycleScope.launch { if (!showPinIfNeeded()) overlayDelegate.showBookmarks() else overlayDelegate.showOverlay() }
             }
         }
+        if (isTv) overlayDelegate.hideOverlay(fromUser = true, forceTalkback = true)
         optionsDelegate?.show()
-        overlayDelegate.hideOverlay(fromUser = false, forceTalkback = true)
+        if (!isTv) overlayDelegate.hideOverlay(fromUser = false, forceTalkback = true)
     }
 
     private fun volumeUp() {

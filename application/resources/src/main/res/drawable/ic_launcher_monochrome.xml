@@ -1,7 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <group android:scaleX="0.74" android:scaleY="0.74" android:translateX="17" android:translateY="17">
-        <path android:fillColor="#FFFFFFFF" android:pathData="M37,26 Q34,24 34,29 V72 Q34,77 39,74 L74,54 Q80,50 74,46 Z" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Fit the rounded base inside the centered 66dp safe circle. -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.905"
+        android:scaleY="0.905">
+        <group
+            android:scaleX="0.45"
+            android:scaleY="0.45"
+            android:translateX="18"
+            android:translateY="18.9">
+            <path
+                android:fillColor="#FFF9F5"
+                android:pathData="M 69.5 26 Q 73 16 80 16 Q 87 16 90.5 26 L 98 50 Q 99.3 54 95 54 H 65 Q 60.7 54 62 50 Z" />
+            <path
+                android:fillColor="#FFF9F5"
+                android:pathData="M 56.5 72 Q 57.8 68 62 68 H 98 Q 102.2 68 103.5 72 L 109.5 92 Q 110.8 96 106.5 96 H 53.5 Q 49.2 96 50.5 92 Z" />
+            <path
+                android:fillColor="#FFF9F5"
+                android:pathData="M 44 114 Q 45.3 110 49.5 110 H 110.5 Q 114.7 110 116 114 L 118.5 123 H 126 A 9.5 9.5 0 0 1 126 142 H 34 A 9.5 9.5 0 0 1 34 123 H 41.5 Z" />
+        </group>
     </group>
 </vector>

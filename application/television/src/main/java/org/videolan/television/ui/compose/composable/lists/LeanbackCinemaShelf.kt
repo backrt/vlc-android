@@ -26,6 +26,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import org.videolan.vlc.gui.view.TvEdgeBump
+import org.videolan.vlc.gui.view.TvEdgeDirection
+import org.videolan.vlc.gui.view.TvEdgeKeys
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.unit.Dp
@@ -144,6 +149,7 @@ internal fun LeanbackCinemaShelf(
     enabled: Boolean = true,
     onMoveUp: (() -> Boolean)? = null,
     onMoveDown: (() -> Boolean)? = null,
+    onMoveStart: (() -> Boolean)? = null,
     loadArtwork: (suspend (CinemaShelfCard) -> MediaArtwork?)? = null,
     onFocused: (String, Boolean) -> Unit = { _, _ -> },
     onOptions: ((String, Int) -> Boolean)? = null,
@@ -161,18 +167,20 @@ internal fun LeanbackCinemaShelf(
     Box(modifier.then(ShelfFocusBoundary(shelf)).bringIntoViewRequester(selection.bringIntoView)) {
         AndroidView(
             modifier = Modifier.fillMaxWidth().height(cardHeight + gutter * 2)
-                // Compose can preview keys before dispatching to the embedded Android view.
-                .onShelfDpad(Key.DirectionUp) { onMoveUp?.invoke() == true }
-                .onShelfDpad(Key.DirectionDown) { onMoveDown?.invoke() ?: true },
-            factory = ::CinemaGridView,
+                .onPreviewKeyEvent {
+                    (it.key == Key.DirectionUp || it.key == Key.DirectionDown) &&
+                        shelf.grid?.interceptShelfKey(it.nativeKeyEvent) == true
+                },
+            factory = { CinemaGridView(it) },
             onReset = CinemaGridView::reset,
             onRelease = CinemaGridView::release,
             update = { grid ->
                 grid.bind(shelf)
                 grid.focusFallback = fallback
                 grid.updateFocusAvailability(focusEnabled, cards)
-                grid.moveUp = { onMoveUp?.invoke() ?: false }
-                grid.moveDown = { onMoveDown?.invoke() ?: true }
+                grid.moveUp = onMoveUp
+                grid.moveDown = onMoveDown
+                grid.moveStart = onMoveStart
                 grid.onCardFocus = onFocused
                 grid.onCardClick = onClick
                 grid.onCardOptions = { key, position -> onOptions?.invoke(key, position) == true }
@@ -193,7 +201,10 @@ private fun shelfPool(context: Context): RecyclerView.RecycledViewPool =
         recycledPools[context] = WeakReference(it)
     }
 
-internal class CinemaGridView(context: Context) : HorizontalGridView(context), CinemaNativeFocus {
+internal class CinemaGridView(
+    context: Context,
+    private val ownsVerticalNavigation: Boolean = true,
+) : HorizontalGridView(context), CinemaNativeFocus {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val cardsAdapter = CinemaCardAdapter(scope, this)
     private var submitted: List<CinemaShelfCard>? = null
@@ -202,11 +213,12 @@ internal class CinemaGridView(context: Context) : HorizontalGridView(context), C
     private var focusAllowed = false
     private var awaitingCards = false
     private var focusedKey: String? = null
-    private var consumedVertical = KeyEvent.KEYCODE_UNKNOWN
+    private val edgeKeys = TvEdgeKeys()
 
-    var moveUp: () -> Boolean = { false }
-    var moveDown: () -> Boolean = { true }
-    var movePastEnd: () -> Boolean = { false }
+    var onFocusLayoutChanged: (() -> Unit)? = null
+    var moveUp: (() -> Boolean)? = null
+    var moveDown: (() -> Boolean)? = null
+    var moveStart: (() -> Boolean)? = null
     var onCardFocus: (String, Boolean) -> Unit = { _, _ -> }
     var onCardClick: (String) -> Unit = {}
     var onCardOptions: (String, Int) -> Boolean = { _, _ -> false }
@@ -313,6 +325,7 @@ internal class CinemaGridView(context: Context) : HorizontalGridView(context), C
             val index = if (saved >= 0) saved else state.position.coerceIn(cards.indices)
             if (selectedPosition != index) selectedPosition = index
             if (!hasPendingAdapterUpdates()) publishFocusTarget()
+            onFocusLayoutChanged?.invoke()
         }
     }
 
@@ -326,14 +339,25 @@ internal class CinemaGridView(context: Context) : HorizontalGridView(context), C
         } else state.detach(this)
     }
 
-    fun restoreSelectedCardFocus(firstCard: Boolean = false): Boolean {
-        val state = selection ?: return false
+    fun firstCardHasFocus(): Boolean = layoutManager?.findViewByPosition(0)?.hasFocus() == true
+
+    fun restoreSelectedCardFocus(firstCard: Boolean = false): Boolean =
+        focusCard(firstCard) == CinemaFocusAttempt.Focused
+
+    fun focusCard(firstCard: Boolean): CinemaFocusAttempt {
+        val state = selection ?: return CinemaFocusAttempt.WaitingForLayout
+        if (!focusAllowed) return CinemaFocusAttempt.Unavailable
+        if (!isAttachedToWindow || awaitingCards || hasPendingAdapterUpdates()) return CinemaFocusAttempt.WaitingForLayout
+        if (!hasWindowFocus()) return CinemaFocusAttempt.Unavailable
         val cards = cardsAdapter.currentList
-        if (!focusAllowed || awaitingCards || !isAttachedToWindow || cards.isEmpty()) return false
+        if (cards.isEmpty()) return CinemaFocusAttempt.Unavailable
         val saved = cards.indexOfFirst { it.key == state.key }
         val index = if (firstCard) 0 else if (saved >= 0) saved else state.position.coerceIn(cards.indices)
-        if (selectedPosition != index) selectedPosition = index
-        return layoutManager?.findViewByPosition(index)?.takeIf { it.isLaidOut }?.requestFocus() == true
+        val item = layoutManager?.findViewByPosition(index)
+        if (item?.isLaidOut == true && !item.isLayoutRequested) descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        val attempt = item.focusCinemaItem()
+        if (attempt == CinemaFocusAttempt.WaitingForLayout && selectedPosition != index) selectedPosition = index
+        return attempt
     }
 
     fun onHolderFocus(holder: CinemaCardHolder, gained: Boolean) {
@@ -355,38 +379,20 @@ internal class CinemaGridView(context: Context) : HorizontalGridView(context), C
         }
     }
 
-    private fun interceptShelfKey(event: KeyEvent?): Boolean {
-        if (event == null) return false
-        val move = when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> moveUp
-            KeyEvent.KEYCODE_DPAD_DOWN -> moveDown
-            else -> {
-                if (event.action == KeyEvent.ACTION_DOWN &&
-                    (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
-                ) {
-                    selection?.lastHorizontalActivity = SystemClock.uptimeMillis()
-                    val trailingKey = if (layoutDirection == LAYOUT_DIRECTION_RTL) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
-                    if (event.keyCode == trailingKey && selectedPosition == cardsAdapter.itemCount - 1 && movePastEnd()) {
-                        consumedVertical = event.keyCode
-                        return true
-                    }
-                }
-                if (event.action == KeyEvent.ACTION_UP && consumedVertical == event.keyCode) {
-                    consumedVertical = KeyEvent.KEYCODE_UNKNOWN
-                    return true
-                }
-                return false
-            }
+    fun interceptShelfKey(event: KeyEvent?): Boolean = edgeKeys.intercept(event) handle@{ direction ->
+        val focused = findFocus() ?: return@handle false
+        if (!direction.horizontal) {
+            if (!ownsVerticalNavigation) return@handle false
+            val up = direction == TvEdgeDirection.Up
+            val handoff = if (up) moveUp else moveDown
+            return@handle handoff?.invoke()
+                ?: handleCinemaEdge(if (up) CinemaGridEdge.Top else CinemaGridEdge.Bottom, direction)
         }
-        if (event.action == KeyEvent.ACTION_DOWN && move()) {
-            consumedVertical = event.keyCode
-            return true
-        }
-        if (event.action == KeyEvent.ACTION_UP && consumedVertical == event.keyCode) {
-            consumedVertical = KeyEvent.KEYCODE_UNKNOWN
-            return true
-        }
-        return false
+        selection?.lastHorizontalActivity = SystemClock.uptimeMillis()
+        val holder = findContainingViewHolder(focused)
+        val position = holder?.bindingAdapterPosition ?: selectedPosition
+        val edge = cinemaShelfEdge(position, cardsAdapter.itemCount, direction, layoutDirection == LAYOUT_DIRECTION_RTL)
+        handleCinemaEdge(edge, direction, if (edge == CinemaGridEdge.Start) moveStart else null)
     }
 
     override fun onAttachedToWindow() {
@@ -397,9 +403,11 @@ internal class CinemaGridView(context: Context) : HorizontalGridView(context), C
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         publishFocusTarget()
+        onFocusLayoutChanged?.invoke()
     }
 
     override fun onDetachedFromWindow() {
+        edgeKeys.reset()
         forgetFocusTarget()
         super.onDetachedFromWindow()
     }
@@ -420,7 +428,7 @@ internal class CinemaGridView(context: Context) : HorizontalGridView(context), C
         val fallback = focusFallback
         if (hadFocus && restoreFocus && fallback != null && root != null) root.post {
             val focused = root.findFocus()
-            if (root.hasWindowFocus() && (focused == null || focused === root)) fallback.requestFocus()
+            if (root.hasWindowFocus() && (focused == null || focused === root)) fallback.tryCinemaFocus()
         }
         forgetFocusTarget()
     }
@@ -431,7 +439,7 @@ internal class CinemaGridView(context: Context) : HorizontalGridView(context), C
         submitted = null
         selection = null
         awaitingCards = false
-        consumedVertical = KeyEvent.KEYCODE_UNKNOWN
+        edgeKeys.reset()
         stopScroll()
         cardsAdapter.submitList(null)
     }
@@ -537,6 +545,7 @@ internal class CinemaCardHolder(private val view: CinemaShelfCardView) : Recycle
     fun applyFocus(focused: Boolean, animate: Boolean) = view.applyFocus(focused, animate)
 
     fun recycle() {
+        TvEdgeBump.clear(view)
         artwork.clear()
         card = null
         view.onFocusChangeListener = null

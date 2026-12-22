@@ -6,6 +6,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import java.text.SimpleDateFormat
 import java.util.Locale
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.focusGroup
@@ -39,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.TransformOrigin
@@ -57,12 +61,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import org.videolan.television.R
 import org.videolan.television.ui.compose.TvRoute
+import org.videolan.television.ui.compose.theme.CinemaBlack
+import org.videolan.television.ui.compose.theme.CinemaCopper
 import org.videolan.television.ui.compose.theme.CinemaFocus
 import org.videolan.television.ui.compose.theme.CinemaTextPrimary
 import org.videolan.television.ui.compose.theme.VlcTVTheme
@@ -72,6 +80,7 @@ import java.util.Date
 internal fun TopGlassNavigation(
     selected: TvRoute,
     navFocus: FocusRequester,
+    selectedTabFocus: FocusRequester,
     contentFocus: FocusRequester,
     horizontalInset: Dp,
     modifier: Modifier = Modifier,
@@ -80,6 +89,7 @@ internal fun TopGlassNavigation(
     onTabEnter: (route: TvRoute, focusHero: Boolean) -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
+    updateAvailable: Boolean = false,
 ) {
     val tabs = TvRoute.topLevel
     val active = selected.takeIf { it in tabs } ?: TvRoute.Home
@@ -94,7 +104,7 @@ internal fun TopGlassNavigation(
         val compact = pillWidth < 545.dp
         Row(Modifier.align(Alignment.CenterStart).widthIn(max = sideWidth), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CineVaultMark(Modifier.size(26.dp))
+            CineVaultMark(Modifier.size(28.dp))
             Text(stringResource(R.string.app_name), color = CinemaFocus.copy(alpha = 0.82f),
                 fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -118,22 +128,24 @@ internal fun TopGlassNavigation(
                                 onTabFocusChanged(null, false)
                             }
                         }
+                        .focusRequester(navFocus)
                         .preferTabOnEnter(tabFocus.getValue(active))
                         .selectableGroup()
                         .focusGroup(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    tabs.forEach { route ->
+                    tabs.forEachIndexed { index, route ->
                         val width = if (compact) Modifier.weight(1f) else Modifier.widthIn(min = 61.dp)
                         TopGlassTab(
                             route = route,
                             selected = route == active,
-                            focused = route == focusedRoute,
                             contentFocus = contentFocus,
                             compact = compact,
-                            modifier = width.onPlaced { coordinates ->
+                            modifier = width.cinemaRowEdge(index, tabs.size + 1, blockUp = true).onPlaced { coordinates ->
                                 tabBounds[route] = TabBounds(coordinates.positionInParent().x, coordinates.size.width)
-                            }.tabItemFocus(tabFocus.getValue(route), navFocus.takeIf { route == active }),
+                            }.focusRequester(tabFocus.getValue(route)).then(
+                                if (route == active) Modifier.focusRequester(selectedTabFocus) else Modifier,
+                            ),
                             onPressed = { pressed ->
                                 if (pressed) pressedRoute = route
                                 else if (pressedRoute == route) pressedRoute = null
@@ -147,7 +159,7 @@ internal fun TopGlassNavigation(
                                 }
                             },
                             onConfirmDown = { onTabCommit(route) },
-                            onDown = { onTabEnter(route, false) },
+                            onDown = { onTabEnter(route, route == TvRoute.Home) },
                             onClick = { onTabEnter(route, route == TvRoute.Home) },
                         )
                     }
@@ -160,8 +172,11 @@ internal fun TopGlassNavigation(
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
         ) {
             val actionSize = if (compact) 30.dp else 33.dp
-            GlassIconButton(Icons.Default.Search, R.string.search, contentFocus, size = actionSize, onClick = onSearch)
-            GlassIconButton(Icons.Default.Settings, R.string.preferences, contentFocus, size = actionSize, onClick = onSettings)
+            GlassIconButton(Icons.Default.Search, R.string.search, contentFocus,
+                modifier = Modifier.cinemaEdgeBoundary(blockUp = true), size = actionSize, onClick = onSearch)
+            GlassIconButton(Icons.Default.Settings, R.string.preferences, contentFocus,
+                modifier = Modifier.cinemaRowEdge(tabs.size + 1, tabs.size + 1, blockUp = true),
+                size = actionSize, badge = updateAvailable, onClick = onSettings)
             if (sideWidth >= 124.dp) TvClock()
         }
     }
@@ -191,7 +206,6 @@ private fun TopGlassSlider(bounds: TabBounds, focused: Boolean, pressed: Boolean
 private fun TopGlassTab(
     route: TvRoute,
     selected: Boolean,
-    focused: Boolean,
     contentFocus: FocusRequester,
     compact: Boolean,
     modifier: Modifier,
@@ -202,6 +216,7 @@ private fun TopGlassTab(
     onClick: () -> Unit,
 ) {
     val press = remember { CinemaPress() }
+    val focused = press.focused
     val pressed = press.isPressed()
     androidx.compose.runtime.SideEffect { onPressed(pressed) }
     val scale = cinemaControlScale(focused = false, pressed = pressed)
@@ -212,7 +227,7 @@ private fun TopGlassTab(
             .onPreviewKeyEvent { event ->
                 when (event.key) {
                     Key.DirectionDown -> {
-                        if (event.type == KeyEventType.KeyDown) onDown()
+                        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) onDown()
                         true
                     }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
@@ -234,17 +249,14 @@ private fun TopGlassTab(
                 }
                 .then(if (selected) Modifier.cinemaTabCapsule(focused, selected = true, pressed = pressed) else Modifier),
         ) {
-            Box(Modifier.align(Alignment.Center).padding(CinemaTabLabelPadding)) {
-                CinemaTabContent(selected, focused) {
-                    Text(
-                        text = stringResource(route.titleRes),
-                        modifier = Modifier.padding(horizontal = if (compact) 6.dp else 12.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            CinemaTabContent(selected, focused) {
+                Text(
+                    text = stringResource(route.titleRes),
+                    modifier = Modifier.padding(horizontal = if (compact) 6.dp else 12.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            CinemaTabSelectionMarker(selected)
         }
     }
 }
@@ -257,15 +269,22 @@ internal fun GlassIconButton(
     modifier: Modifier = Modifier,
     size: Dp = 38.dp,
     selected: Boolean? = null,
+    badge: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val badged = if (badge) {
+        val available = stringResource(R.string.tv_update_found)
+        modifier.semantics { stateDescription = available }
+    } else modifier
     CinemaButton(
         onClick,
-        modifier.size(size).focusProperties { if (down != null) this.down = down },
+        badged.size(size).focusProperties { if (down != null) this.down = down },
         coreIcon = true,
         selected = selected,
     ) {
         Icon(icon, stringResource(label), Modifier.size(17.dp))
+        if (badge) Box(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp).size(6.dp)
+            .background(CinemaCopper, CircleShape).border(1.dp, CinemaBlack, CircleShape))
     }
 }
 

@@ -2,7 +2,8 @@ package org.videolan.television.ui.compose.composable.lists
 
 import android.content.Context
 import android.os.SystemClock
-import android.view.KeyEvent
+import org.videolan.vlc.gui.view.TvEdgeBump
+import org.videolan.vlc.gui.view.TvEdgeDirection
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -53,7 +54,17 @@ internal class CinemaShelvesMemory {
 
     fun enter(firstCard: Boolean = false): Boolean {
         val view = vertical.view as? CinemaShelvesView ?: return false
-        return view.enterShelf(firstCard)
+        return view.enterRemembered(firstItem = firstCard)
+    }
+
+    fun enterFirstCard(timeoutMillis: Long): CinemaFocusAttempt =
+        vertical.view?.enterRememberedResult(firstItem = true, timeoutMillis = timeoutMillis)
+            ?: CinemaFocusAttempt.Unavailable
+
+    fun firstCardHasFocus(): Boolean = (vertical.view as? CinemaShelvesView)?.firstCardHasFocus() == true
+
+    fun cancelPendingEntry() {
+        vertical.view?.cancelPendingEntry()
     }
 }
 
@@ -91,7 +102,7 @@ private class CinemaShelfRow(context: Context) : LinearLayout(context) {
         maxLines = 1
         if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
     }
-    val grid = CinemaGridView(context)
+    val grid = CinemaGridView(context, ownsVerticalNavigation = false)
     var shelfKey: String? = null
 
     init {
@@ -107,22 +118,15 @@ private class CinemaShelfRow(context: Context) : LinearLayout(context) {
 private class CinemaShelfRowHolder(val row: CinemaShelfRow) : RecyclerView.ViewHolder(row)
 
 private class CinemaShelvesView(context: Context) : CinemaVerticalView<CinemaNativeShelf>(
-    context, CinemaNativeShelf::key, CinemaNativeShelf::sameContent,
+    context, CinemaNativeShelf::key, CinemaNativeShelf::sameContent, alignToTop = true,
 ) {
     var memory: CinemaShelvesMemory? = null
     var inset = 0.dp
     var rowWidth = 0
     var shelvesEnabled = false
+    var requireFirstCard = false
     @Volatile private var latest = emptyMap<String, CinemaNativeShelf>()
     private var submittedShelves = emptyList<CinemaNativeShelf>()
-    private var firstCardOnEntry = false
-
-    fun enterShelf(firstCard: Boolean): Boolean {
-        firstCardOnEntry = firstCard
-        return enterRemembered()
-    }
-    var dockFocus: () -> Boolean = { false }
-
     init {
         setRecycledViewPool(RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 6) })
         addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -152,6 +156,15 @@ private class CinemaShelvesView(context: Context) : CinemaVerticalView<CinemaNat
         ) submittedShelves = shelves
         return submittedShelves
     }
+
+    fun firstCardHasFocus(): Boolean {
+        val position = entries.indexOfFirst(::canEnterFirstItem)
+        if (position == RecyclerView.NO_POSITION) return false
+        val row = layoutManager?.findViewByPosition(position) as? CinemaShelfRow
+        return row?.shelfKey == entries[position].key && row.grid.firstCardHasFocus()
+    }
+
+    override fun canEnterFirstItem(item: CinemaNativeShelf) = !requireFirstCard || item.cards.isNotEmpty()
 
     override fun viewType(item: CinemaNativeShelf) = 0
 
@@ -184,11 +197,7 @@ private class CinemaShelvesView(context: Context) : CinemaVerticalView<CinemaNat
             row.layoutParams.width = rowWidth
             row.requestLayout()
         }
-        row.grid.moveUp = {
-            if (row.title.isFocusable) row.title.requestFocus() else moveShelf(item.key, -1)
-        }
-        row.grid.moveDown = { moveShelf(item.key, 1) }
-        row.grid.movePastEnd = { dockFocus() }
+        row.grid.onFocusLayoutChanged = ::retryPendingFocus
         row.grid.onCardFocus = { key, focused -> latest[item.key]?.onFocus?.invoke(key, focused) }
         row.grid.onCardClick = { key -> latest[item.key]?.onOpen?.invoke(key) }
         row.grid.onCardOptions = { key, index -> latest[item.key]?.onOptions?.invoke(key, index) == true }
@@ -198,46 +207,38 @@ private class CinemaShelvesView(context: Context) : CinemaVerticalView<CinemaNat
         row.grid.update(item.cards, shelfSelection, inset, 11.dp, if (device) 16.dp else 18.dp, artworkHeight, cardHeight)
     }
 
-    private fun moveShelf(key: String, step: Int): Boolean {
-        val from = entries.indexOfFirst { it.key == key }
-        return if (from < 0) true else moveDirection(from, step)
-    }
-
-    private fun moveDirection(from: Int, step: Int): Boolean {
-        val next = from + step
-        return when {
-            next < 0 -> onTop()
-            next >= entries.size -> onBottom()
-            else -> moveTo(next)
+    override fun handleDirection(index: Int, direction: TvEdgeDirection): Boolean {
+        if (index !in entries.indices) return false
+        val row = layoutManager?.findViewByPosition(index) as? CinemaShelfRow
+        if (direction.horizontal) {
+            // The inner grid owns horizontal movement whenever a card has focus.
+            return row?.title?.isFocused == true && super.handleDirection(index, direction)
         }
+        if (direction == TvEdgeDirection.Up) {
+            if (row?.title?.isFocusable == true && row.grid.hasFocus() && row.title.requestCinemaNativeFocus()) return true
+            if (index > 0) return moveTo(index - 1)
+            return focusAbove()
+        }
+        if (row?.title?.isFocused == true && row.grid.visibility == View.VISIBLE &&
+            row.grid.restoreSelectedCardFocus()
+        ) return true
+        if (index < entries.lastIndex) return moveTo(index + 1)
+        return handleCinemaEdge(CinemaGridEdge.Bottom, direction, onBottom)
     }
 
-    override fun handleDirection(index: Int, key: Int): Boolean = when (key) {
-        KeyEvent.KEYCODE_DPAD_UP -> if (index >= 0) {
-            val row = layoutManager?.findViewByPosition(index) as? CinemaShelfRow
-            if (row?.title?.isFocusable == true && row.grid.hasFocus()) row.title.requestFocus()
-            else moveDirection(index, -1)
-        } else onTop()
-        KeyEvent.KEYCODE_DPAD_DOWN -> if (index >= 0) {
-            val row = layoutManager?.findViewByPosition(index) as? CinemaShelfRow
-            if (row?.title?.isFocused == true && row.grid.visibility == View.VISIBLE) row.grid.restoreSelectedCardFocus()
-            else moveDirection(index, 1)
-        } else onBottom()
-        else -> false
-    }
-
-    override fun focusItem(position: Int): Boolean {
-        val row = layoutManager?.findViewByPosition(position) as? CinemaShelfRow ?: return false
-        val focused = if (row.title.isFocusable && !firstCardOnEntry) row.title.requestFocus()
-            else row.grid.restoreSelectedCardFocus(firstCardOnEntry) ||
-                (row.grid.visibility == View.GONE && row.title.requestFocus())
-        if (focused) firstCardOnEntry = false
-        return focused
+    override fun focusItem(position: Int, firstItem: Boolean): CinemaFocusAttempt {
+        val row = layoutManager?.findViewByPosition(position) as? CinemaShelfRow
+        if (row == null || row.shelfKey != entries.getOrNull(position)?.key || !row.isLaidOut || row.isLayoutRequested) return CinemaFocusAttempt.WaitingForLayout
+        return if (row.title.isFocusable && (!firstItem || row.grid.visibility == View.GONE)) {
+            row.title.focusCinemaItem()
+        } else row.grid.focusCard(firstItem)
     }
 
     override fun recycleHolder(holder: RecyclerView.ViewHolder) {
         val row = (holder as CinemaShelfRowHolder).row
+        TvEdgeBump.clear(row.title)
         if (row.title.hasFocus()) row.title.clearCinemaFocus()
+        row.grid.onFocusLayoutChanged = null
         row.grid.reset()
         row.shelfKey = null
     }
@@ -264,10 +265,10 @@ internal fun LeanbackVerticalShelves(
     onFocus: (Boolean) -> Unit,
     onUp: () -> Boolean,
     fallback: () -> Boolean = onUp,
+    requireFirstCard: Boolean = false,
 ) {
     val attachment = remember { CinemaVerticalAttachment() }
     val enabled = LocalCinemaShelfFocusEnabled.current
-    val end = LocalCinemaShelfEndFocus.current
     BoxWithConstraints(modifier.then(CinemaVerticalBoundary(attachment))) {
         val width = maxWidth
         AndroidView(
@@ -277,11 +278,10 @@ internal fun LeanbackVerticalShelves(
             onRelease = { it.release() },
             update = { view ->
                 view.memory = memory
+                view.requireFirstCard = requireFirstCard
                 view.onTop = onUp
                 view.fallback = fallback
                 view.onGridFocus = onFocus
-                view.onBottom = { true }
-                view.dockFocus = { end?.requestFocus() == true }
                 view.configureWidth(width, bottomInset)
                 val stableShelves = view.setShelves(shelves, horizontalInset, view.widthPx(width), enabled)
                 view.update(stableShelves, memory.vertical, attachment, enabled)

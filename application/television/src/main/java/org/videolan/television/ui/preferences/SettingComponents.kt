@@ -24,6 +24,9 @@
 
 package org.videolan.television.ui.preferences
 
+import org.videolan.television.ui.compose.composable.components.cinemaEdgeBoundary
+import org.videolan.television.ui.compose.composable.components.cinemaHorizontalEdges
+import org.videolan.television.ui.compose.composable.components.cinemaRowEdge
 import org.videolan.television.ui.compose.composable.components.CinemaDialog
 import org.videolan.television.ui.compose.composable.lists.CinemaNativeRow
 import org.videolan.television.ui.compose.composable.lists.LeanbackNativeRows
@@ -73,6 +76,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -101,11 +105,11 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.flow.first
 import org.videolan.television.ui.compose.composable.components.CinemaButton
 import org.videolan.television.ui.compose.composable.components.CinemaAction
 import org.videolan.television.ui.compose.composable.components.CinemaSearchField
+import org.videolan.television.ui.compose.composable.components.CinemaSwitchGeometry
 import org.videolan.television.ui.compose.composable.components.CinemaSwitchIndicator
 import org.videolan.television.ui.compose.composable.components.CinemaTab
 import org.videolan.television.ui.compose.composable.components.GlassSurface
@@ -368,7 +372,7 @@ fun ToggleSettingItem(
         onClick = { onCheckedChange(!checked) },
         modifier = modifier
     ) {
-        CinemaSwitchIndicator(checked, enabled)
+        CinemaSwitchIndicator(checked)
     }
 }
 
@@ -527,7 +531,7 @@ private fun BaseSettingItem(
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (checked == null) 12.dp else CinemaSwitchGeometry.LabelGapDp.dp),
         ) {
             icon?.let { Icon(painterResource(it), null, Modifier.size(20.dp)) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -564,10 +568,11 @@ private fun SettingsDialogButton(
     onClick: () -> Unit,
     isPrimary: Boolean = false,
     focusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
 ) {
     CinemaAction(
         label = text, icon = null, prominent = isPrimary,
-        modifier = if (focusRequester == null) Modifier else Modifier.focusRequester(focusRequester),
+        modifier = if (focusRequester == null) modifier else modifier.focusRequester(focusRequester),
         onClick = onClick,
     )
 }
@@ -631,7 +636,8 @@ fun SelectionDialog(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    SettingsDialogButton(stringResource(R.string.cancel), onClick = onDismiss)
+                    SettingsDialogButton(stringResource(R.string.cancel), onClick = onDismiss,
+                        modifier = Modifier.cinemaRowEdge(0, 0, blockDown = true))
                 }
             }
         }
@@ -681,8 +687,9 @@ fun MultiSelectionDialog(
                 }
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    SettingsDialogButton(stringResource(R.string.cancel), onClick = onDismiss, focusRequester = cancel)
-                    SettingsDialogButton(stringResource(R.string.ok), isPrimary = true, onClick = {
+                    SettingsDialogButton(stringResource(R.string.cancel), onClick = onDismiss, focusRequester = cancel,
+                        modifier = Modifier.cinemaRowEdge(0, 1, blockDown = true))
+                    SettingsDialogButton(stringResource(R.string.ok), isPrimary = true, modifier = Modifier.cinemaRowEdge(1, 1, blockDown = true), onClick = {
                         onValuesSelected(selectedValues)
                         onDismiss()
                     })
@@ -744,6 +751,7 @@ fun InputDialog(
                             }
                         },
                         modifier = Modifier.fillMaxSize().clip(SettingRowShape)
+                            .cinemaEdgeBoundary(blockUp = true)
                             .onFocusChanged { inputFocused = it.isFocused }
                             .focusProperties { down = okButtonFocusRequester }
                             .onPreviewKeyEvent {
@@ -780,6 +788,7 @@ fun InputDialog(
                 ) {
                     SettingsDialogButton(
                         text = stringResource(id = R.string.cancel),
+                        modifier = Modifier.cinemaRowEdge(0, 1, blockDown = true),
                         onClick = onDismiss
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -787,6 +796,7 @@ fun InputDialog(
                         text = stringResource(id = R.string.ok),
                         onClick = confirm,
                         isPrimary = true,
+                        modifier = Modifier.cinemaRowEdge(1, 1, blockDown = true),
                         focusRequester = okButtonFocusRequester
                     )
                 }
@@ -837,6 +847,11 @@ fun SliderDialog(
                         onValueChange = { sliderValue = it },
                         valueRange = item.min.toFloat()..item.max.toFloat(),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
+                            .cinemaHorizontalEdges(
+                                start = sliderValue <= item.min,
+                                end = sliderValue >= item.max,
+                                blockUp = true,
+                            )
                             .onFocusChanged { sliderFocused = it.isFocused }
                             .clip(SettingRowShape)
                             .onPreviewKeyEvent {
@@ -869,6 +884,7 @@ fun SliderDialog(
                 ) {
                     SettingsDialogButton(
                         text = stringResource(id = R.string.cancel),
+                        modifier = Modifier.cinemaRowEdge(0, 1, blockDown = true),
                         onClick = onDismiss
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -879,6 +895,7 @@ fun SliderDialog(
                             onDismiss()
                         },
                         isPrimary = true,
+                        modifier = Modifier.cinemaRowEdge(1, 1, blockDown = true),
                         focusRequester = okButtonFocusRequester
                     )
                 }

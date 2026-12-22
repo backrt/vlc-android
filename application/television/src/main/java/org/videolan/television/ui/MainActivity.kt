@@ -31,26 +31,25 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import androidx.core.os.bundleOf
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.videolan.television.update.AppUpdater
 import org.videolan.resources.ACTIVITY_RESULT_PREFERENCES
 import org.videolan.television.ui.compose.composable.screens.MainScreen
 import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.television.ui.preferences.PreferencesActivity
 import org.videolan.television.util.TvSettings
-import org.videolan.tools.KEY_SHOW_UPDATE
 import org.videolan.tools.RESULT_RESCAN
 import org.videolan.tools.RESULT_RESTART
 import org.videolan.tools.RESULT_RESTART_APP
 import org.videolan.tools.Settings
-import org.videolan.vlc.gui.dialogs.UPDATE_DATE
-import org.videolan.vlc.gui.dialogs.UPDATE_URL
-import org.videolan.vlc.gui.dialogs.UpdateDialog
 import org.videolan.vlc.reloadLibrary
-import org.videolan.vlc.util.AutoUpdate
 import org.videolan.vlc.util.Util
 
 
@@ -66,26 +65,30 @@ class MainActivity : DefaultTvActivity() {
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
         }
+        AppUpdater.configureDebugIntent(this, intent)
+        val updater = AppUpdater.session(this)
         setContent {
+            val update by updater.status.collectAsStateWithLifecycle()
             VlcTVTheme(cinema = true) {
                 // A surface container using the 'background' color from the theme
                 Surface(modifier = Modifier.fillMaxSize()) {
                     MainScreen(
                         onSearch = { startActivity(Intent(this, SearchActivity::class.java)) },
                         onSettings = ::openPreferences,
+                        updateAvailable = update.offer != null,
                     )
                 }
             }
         }
 
         lifecycleScope.launch {
-            AutoUpdate.clean(this@MainActivity.application)
-            if (!Settings.getInstance(this@MainActivity).getBoolean(KEY_SHOW_UPDATE, true)) return@launch
-            AutoUpdate.checkUpdate(this@MainActivity.application) { url, date ->
-                val updateDialog = UpdateDialog().apply {
-                    arguments = bundleOf(UPDATE_URL to url, UPDATE_DATE to date.time)
-                }
-                updateDialog.show(supportFragmentManager, "fragment_update")
+            delay(3_000)
+            try {
+                updater.refresh(background = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A manual check in Settings reports network and compatibility errors.
             }
         }
     }

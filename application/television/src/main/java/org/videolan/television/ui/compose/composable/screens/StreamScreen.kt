@@ -24,6 +24,7 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.components.cinemaEdgeBoundary
 import org.videolan.television.ui.compose.composable.lists.CinemaShelfCard
 import org.videolan.television.ui.compose.composable.lists.CinemaShelfDevice
 import org.videolan.television.ui.compose.composable.lists.CinemaGridItem
@@ -38,6 +39,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -166,8 +168,7 @@ fun StreamScreen(
     val historyFocus = rememberCinemaVerticalSelection()
     var returnToPlay by remember { mutableStateOf(false) }
     val enterHistory: (Boolean) -> Boolean = {
-        returnToPlay = it
-        historyFocus.enter()
+        historyFocus.enter().also { accepted -> if (accepted) returnToPlay = it }
     }
     val leaveHistory = { if (returnToPlay) play.tryCinemaFocus() else address.tryCinemaFocus() }
     var editing by remember { mutableStateOf(false) }
@@ -191,7 +192,8 @@ fun StreamScreen(
         Text(stringResource(R.string.tv_cinema_stream_hint), style = MaterialTheme.typography.bodyLarge,
             color = CinemaTextMuted)
         Row(
-            Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().onFocusChanged { if (!it.hasFocus) historyFocus.cancelPendingEntry() }.focusGroup(),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             StreamUrlField(
@@ -206,9 +208,10 @@ fun StreamScreen(
             )
             CinemaAction(
                 R.string.tv_cinema_open_stream, Icons.AutoMirrored.Filled.Send,
-                modifier = Modifier.focusRequester(play).focusProperties {
+                modifier = Modifier.focusRequester(play)
+                    .onShelfDpad(Key.DirectionUp) { navFocus?.tryCinemaFocus() == true }
+                    .cinemaEdgeBoundary(blockRight = true, blockUp = navFocus == null, blockDown = !hasHistory).focusProperties {
                     left = address
-                    if (navFocus != null) up = navFocus
                 }.onShelfDpad(Key.DirectionDown) { hasHistory && enterHistory(true) },
                 prominent = true,
             ) {
@@ -330,7 +333,7 @@ private fun StreamUrlField(
         GlassSurface(radius = 18.dp, modifier = modifier.height(52.dp), highlighted = true, subtle = true) {
             BasicTextField(
                 value = value, onValueChange = onValueChange,
-                modifier = Modifier.fillMaxSize().focusRequester(editor).onFocusChanged {
+                modifier = Modifier.fillMaxSize().focusRequester(editor).cinemaEdgeBoundary().onFocusChanged {
                     if (it.isFocused) editorFocused = true
                     else if (editorFocused) finishEditing(restoreFocus = false)
                 }.onPreviewKeyEvent { event ->
@@ -369,10 +372,11 @@ private fun StreamUrlField(
     } else {
         CinemaButton(
             onClick = { onEditingChange(true) },
-            modifier = modifier.height(52.dp).focusRequester(address).focusProperties {
-                if (nav != null) up = nav
+            modifier = modifier.height(52.dp).focusRequester(address)
+                .cinemaEdgeBoundary(blockLeft = true, blockUp = nav == null, blockDown = onHistory == null).focusProperties {
                 right = play
-            }.onShelfDpad(Key.DirectionDown) { onHistory?.invoke() == true }.semantics { if (value.isNotEmpty()) contentDescription = hint },
+            }.onShelfDpad(Key.DirectionUp) { nav?.tryCinemaFocus() == true }
+                .onShelfDpad(Key.DirectionDown) { onHistory?.invoke() == true }.semantics { if (value.isNotEmpty()) contentDescription = hint },
             radius = 18.dp,
             contentAlignment = Alignment.CenterStart,
         ) {

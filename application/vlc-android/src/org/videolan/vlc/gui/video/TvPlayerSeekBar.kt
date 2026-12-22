@@ -14,6 +14,8 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.KeyEvent
+import org.videolan.vlc.gui.view.TvEdgeBump
+import org.videolan.vlc.gui.view.TvEdgeDirection
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import org.videolan.vlc.R
@@ -172,6 +174,11 @@ class TvPlayerSeekBar @JvmOverloads constructor(
             KeyEvent.KEYCODE_DPAD_RIGHT -> 10_000L
             else -> return super.onKeyDown(keyCode, event)
         }
+        val time = preview ?: position
+        if ((step < 0 && time <= 0) || (step > 0 && time >= duration)) {
+            TvEdgeBump.play(this, if (step < 0) TvEdgeDirection.Left else TvEdgeDirection.Right)
+            return true
+        }
         val now = SystemClock.uptimeMillis()
         if (event.repeatCount == 0 || now - lastRepeat >= 160L) {
             lastRepeat = now
@@ -182,6 +189,7 @@ class TvPlayerSeekBar @JvmOverloads constructor(
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        if (!gainFocus) TvEdgeBump.clear(this)
         invalidate()
     }
 
@@ -213,6 +221,7 @@ class TvPlayerSeekBar @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        TvEdgeBump.clear(this)
         clearPreview()
         super.onDetachedFromWindow()
     }

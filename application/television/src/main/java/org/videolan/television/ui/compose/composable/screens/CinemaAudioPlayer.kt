@@ -1,5 +1,7 @@
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.components.cinemaEdgeBoundary
+import org.videolan.television.ui.compose.composable.components.cinemaRowEdge
 import org.videolan.television.ui.compose.composable.components.CineVaultMark
 import org.videolan.television.ui.compose.composable.lists.CinemaCatalogEntry
 import org.videolan.television.ui.compose.composable.lists.LocalCinemaCatalogEntry
@@ -142,9 +144,8 @@ internal fun CinemaAudioPlayer(
     val tabs = remember { FocusRequester() }
     val pane = remember { FocusRequester() }
     val panelEntry = remember { CinemaCatalogEntry() }
-    val tabSelection = rememberCinemaTabSelection(tab, onTab) {
-        if (!panelEntry.requestFocus()) pane.tryCinemaFocus()
-    }
+    val enterPanel = { panelEntry.requestFocus() || pane.tryCinemaFocus() }
+    val tabSelection = rememberCinemaTabSelection(tab, onTab, enterPanel)
     val tabFocus = remember { AudioTab.entries.associateWith { FocusRequester() } }
     var enterEqualizer by remember { mutableStateOf(false) }
     LaunchedEffect(enterEqualizer, tab) {
@@ -164,7 +165,7 @@ internal fun CinemaAudioPlayer(
                 Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, R.string.tv_detail_back, down = play,
-                        modifier = Modifier.focusRequester(back), size = 33.dp, onClick = onBack)
+                        modifier = Modifier.focusRequester(back).cinemaRowEdge(0, 1, blockUp = true), size = 33.dp, onClick = onBack)
                     CineVaultMark(Modifier.size(28.dp))
                     Text(stringResource(R.string.app_name), Modifier.weight(1f), color = CinemaTextPrimary,
                         style = MaterialTheme.typography.titleMedium)
@@ -233,12 +234,13 @@ internal fun CinemaAudioPlayer(
                                         onFocus = { tabSelection.onFocus(entry, it) },
                                         modifier = Modifier
                                             .tabItemFocus(tabFocus.getValue(entry), tabs.takeIf { tab == entry })
+                                            .cinemaRowEdge(entry.ordinal, AudioTab.entries.lastIndex, exitStart = true)
                                             .focusProperties {
                                                 up = back
                                                 down = pane
                                                 if (entry == AudioTab.Queue) left = play
                                             }
-                                            .cinemaTabKeys(tabSelection, entry, Key.DirectionDown),
+                                            .cinemaTabKeys(tabSelection, entry, Key.DirectionDown, enterPanel),
                                     ) {
                                         Text(
                                             stringResource(entry.label),
@@ -271,8 +273,8 @@ private fun AudioTransportRow(
 ) {
     Row(Modifier.focusGroup(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        val up = Modifier.focusProperties { up = seek }
-        AudioControl(Icons.Default.Shuffle, R.string.shuffle_title, up, active = controls.shuffled, onClick = controls.onShuffle)
+        val up = Modifier.cinemaEdgeBoundary(blockDown = true).focusProperties { up = seek }
+        AudioControl(Icons.Default.Shuffle, R.string.shuffle_title, up.cinemaRowEdge(0, 1), active = controls.shuffled, onClick = controls.onShuffle)
         AudioControl(Icons.Default.SkipPrevious, R.string.previous, up, onClick = controls.onPrevious)
         AudioControl(if (controls.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
             if (controls.playing) R.string.pause else R.string.play,
@@ -287,12 +289,12 @@ private fun AudioTransportRow(
             },
             up, active = repeat != PlaybackStateCompat.REPEAT_MODE_NONE, onClick = controls.onRepeat)
         AudioControl(Icons.Default.Tune, R.string.equalizer,
-            Modifier.focusProperties {
+            Modifier.cinemaEdgeBoundary(blockDown = true).focusProperties {
                 this.up = seek
                 if (options == null) right = tabs
             },
             onClick = onEqualizer)
-        options?.invoke(Modifier.focusProperties {
+        options?.invoke(Modifier.cinemaEdgeBoundary(blockDown = true).focusProperties {
             this.up = seek
             right = tabs
         })
@@ -334,6 +336,7 @@ internal fun AudioTimeline(
     Column(Modifier.fillMaxWidth()) {
         Box(
             modifier.fillMaxWidth().height(18.dp)
+                .cinemaEdgeBoundary(blockLeft = duration > 0 && time <= 0, blockRight = duration > 0 && time >= duration)
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
                     val direction = when (event.key) {

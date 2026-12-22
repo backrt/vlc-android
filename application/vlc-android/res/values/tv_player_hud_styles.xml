@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <dimen name="tv_player_control_focus_stroke">2.5dp</dimen>
+    <dimen name="tv_player_tab_radius">20dp</dimen>
+    <dimen name="tv_player_tab_label_padding">8dp</dimen>
+    <dimen name="tv_player_tab_label_lift">2dp</dimen>
     <style name="VlcTvPlayerText">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
@@ -56,8 +59,8 @@
         <item name="android:focusable">true</item>
         <item name="android:gravity">center</item>
         <item name="android:paddingHorizontal">12dp</item>
-        <item name="android:paddingTop">6dp</item>
-        <item name="android:paddingBottom">10dp</item>
+        <item name="android:paddingTop">@dimen/tv_player_tab_label_padding</item>
+        <item name="android:paddingBottom">@dimen/tv_player_tab_label_padding</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
         <item name="android:textSize">15sp</item>

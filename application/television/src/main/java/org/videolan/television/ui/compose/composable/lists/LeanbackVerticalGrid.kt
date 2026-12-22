@@ -2,9 +2,13 @@ package org.videolan.television.ui.compose.composable.lists
 
 import android.content.Context
 import android.view.KeyEvent
+import org.videolan.vlc.gui.view.TvEdgeBump
+import org.videolan.vlc.gui.view.TvEdgeDirection
+import org.videolan.vlc.gui.view.TvEdgeKeys
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -47,22 +51,6 @@ internal class CinemaGridMemory(
     }
 }
 
-internal enum class CinemaGridEdge { Top, Bottom, Start, End }
-
-internal fun cinemaGridEdge(position: Int, size: Int, columns: Int, key: Int, rtl: Boolean): CinemaGridEdge? {
-    if (position !in 0 until size) return null
-    return when (key) {
-        KeyEvent.KEYCODE_DPAD_UP -> CinemaGridEdge.Top.takeIf { position < columns }
-        KeyEvent.KEYCODE_DPAD_DOWN -> CinemaGridEdge.Bottom.takeIf { position / columns == (size - 1) / columns }
-        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-            val towardsEnd = (key == KeyEvent.KEYCODE_DPAD_RIGHT) != rtl
-            if (towardsEnd) CinemaGridEdge.End.takeIf { position % columns == columns - 1 || position == size - 1 }
-            else CinemaGridEdge.Start.takeIf { position % columns == 0 }
-        }
-        else -> null
-    }
-}
-
 internal class CinemaVerticalSelection(val memory: CinemaGridMemory = CinemaGridMemory()) {
     internal var view: CinemaVerticalView<*>? = null
     val hasFocus get() = view?.hasFocus() == true
@@ -75,6 +63,7 @@ internal class CinemaVerticalSelection(val memory: CinemaGridMemory = CinemaGrid
         view?.alignRemembered()
     }
     fun enter(): Boolean = view?.enterRemembered() == true
+    fun cancelPendingEntry() { view?.cancelPendingEntry() }
     fun scrollToTop() {
         memory.key = null
         memory.position = 0
@@ -118,6 +107,7 @@ internal abstract class CinemaVerticalView<T : Any>(
     context: Context,
     private val keyOf: (T) -> String,
     sameContent: (T, T) -> Boolean,
+    private val alignToTop: Boolean = false,
 ) : VerticalGridView(context), CinemaNativeFocus {
     protected val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val ids = mutableMapOf<String, Long>()
@@ -126,10 +116,16 @@ internal abstract class CinemaVerticalView<T : Any>(
     private var pending: Runnable? = null
     private var layoutTarget: Int? = null
     private var activationOwner: View? = null
+    private var pendingFirstItem = false
+    private var entryPending = false
+    private var requestObserver: ViewTreeObserver? = null
+    private val requestFocusListener = ViewTreeObserver.OnGlobalFocusChangeListener { _, next ->
+        if (!stillOwnsCinemaRequest(activationOwner, next, hasFocus(), hasWindowFocus())) clearRequest()
+    }
     private var awaiting = false
     private var focusAllowed = false
     private var columnWidth = 0
-    private var consumedKey = KeyEvent.KEYCODE_UNKNOWN
+    private val edgeKeys = TvEdgeKeys()
     private var attachment: CinemaVerticalAttachment? = null
     private var selection: CinemaVerticalSelection? = null
     private val scrollOffsets = IntArray(2)
@@ -138,8 +134,8 @@ internal abstract class CinemaVerticalView<T : Any>(
 
     var fallback: (() -> Boolean)? = null
     var onGridFocus: (Boolean) -> Unit = {}
-    var onTop: () -> Boolean = { false }
-    var onBottom: () -> Boolean = { true }
+    var onTop: (() -> Boolean)? = null
+    var onBottom: () -> Boolean = { false }
     var onStart: () -> Boolean = { false }
     var onEnd: () -> Boolean = { false }
     protected var columns = 1
@@ -156,7 +152,10 @@ internal abstract class CinemaVerticalView<T : Any>(
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = createHolder(parent, viewType)
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = bindHolder(holder, getItem(position), position)
         override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
-            if (holder.itemView.hasFocus()) holder.itemView.clearCinemaFocus()
+            val item = holder.itemView
+            item.findFocus()?.takeUnless { it === item }?.let(TvEdgeBump::clear)
+            TvEdgeBump.clear(item)
+            if (item.hasFocus()) item.clearCinemaFocus()
             recycleHolder(holder)
         }
     }
@@ -164,8 +163,10 @@ internal abstract class CinemaVerticalView<T : Any>(
     init {
         windowAlignment = BaseGridView.WINDOW_ALIGN_BOTH_EDGE
         setWindowAlignmentPreferKeyLineOverHighEdge(false)
-        windowAlignmentOffsetPercent = BaseGridView.WINDOW_ALIGN_OFFSET_PERCENT_DISABLED
-        itemAlignmentOffsetPercent = 0f
+        windowAlignmentOffset = 0
+        windowAlignmentOffsetPercent = if (alignToTop) BaseGridView.WINDOW_ALIGN_OFFSET_PERCENT_DISABLED else 50f
+        itemAlignmentOffsetPercent = if (alignToTop) 0f else 50f
+        isItemAlignmentOffsetWithPadding = !alignToTop
         focusScrollStrategy = BaseGridView.FOCUS_SCROLL_ALIGNED
         setFocusDrawingOrderEnabled(true)
         setNumColumns(1)
@@ -188,6 +189,7 @@ internal abstract class CinemaVerticalView<T : Any>(
     }
 
     protected open fun canFocus(item: T) = true
+    protected open fun canEnterFirstItem(item: T) = canFocus(item)
     protected abstract fun viewType(item: T): Int
     protected abstract fun createHolder(parent: ViewGroup, type: Int): RecyclerView.ViewHolder
     protected abstract fun bindHolder(holder: RecyclerView.ViewHolder, item: T, position: Int)
@@ -205,7 +207,7 @@ internal abstract class CinemaVerticalView<T : Any>(
         if (horizontalSpacing != horizontalGap) horizontalSpacing = horizontalGap
         if (verticalSpacing != verticalGap) verticalSpacing = verticalGap
         if (paddingStart != inset || paddingTop != top || paddingBottom != bottom) setPaddingRelative(inset, top, inset, bottom)
-        if (windowAlignmentOffset != top) windowAlignmentOffset = top
+        if (alignToTop && windowAlignmentOffset != top) windowAlignmentOffset = top
     }
 
     protected fun dimensionsChanged() { if (itemAdapter.itemCount > 0) itemAdapter.notifyItemRangeChanged(0, itemAdapter.itemCount) }
@@ -217,6 +219,7 @@ internal abstract class CinemaVerticalView<T : Any>(
             boundary.view = this
         }
         if (selection !== state) {
+            clearRequest()
             selection?.view = null
             selection = state
         }
@@ -242,14 +245,18 @@ internal abstract class CinemaVerticalView<T : Any>(
         itemAdapter.submitList(items) {
             if (submitted !== items || selection !== state) return@submitList
             awaiting = false
-            val target = rememberedPosition()
+            val first = entryPending && pendingFirstItem
+            val target = entryPosition(first)
             if (target != NO_POSITION) {
-                if (!hasFocus()) scrollToRemembered(target)
+                if (!hasFocus()) {
+                    if (first) setSelectedPosition(target) else scrollToRemembered(target)
+                }
                 if (losesSelection && focusAllowed && pending == null &&
                     stillOwnsCinemaRequest(recoveryOwner, rootView.findFocus(), hasFocus())
                 ) enterRemembered()
             }
             publish()
+            retryPendingFocus()
         }
     }
 
@@ -297,102 +304,144 @@ internal abstract class CinemaVerticalView<T : Any>(
         isFocusable = true
     }
 
-    protected open fun focusItem(position: Int): Boolean =
-        layoutManager?.findViewByPosition(position)?.takeIf { it.isLaidOut }?.requestFocus() == true
+    protected open fun focusItem(position: Int, firstItem: Boolean = false): CinemaFocusAttempt =
+        layoutManager?.findViewByPosition(position).focusCinemaItem()
 
     fun focusRemembered(): Boolean {
-        if (!focusAllowed || awaiting || hasPendingAdapterUpdates() || !isAttachedToWindow) return false
+        if (!focusAllowed || awaiting || hasPendingAdapterUpdates() || !isAttachedToWindow || !hasWindowFocus()) return false
         val index = rememberedPosition()
-        return index != NO_POSITION && focusItem(index)
+        return index != NO_POSITION && focusItem(index) == CinemaFocusAttempt.Focused
     }
 
-    fun enterRemembered(): Boolean {
-        if (!focusAllowed || !isAttachedToWindow) return false
-        if (focusRemembered()) return true
-        if (!awaiting && entries.isEmpty()) return false
-        val token = Runnable {
-            val stillEntering = stillOwnsCinemaRequest(activationOwner, rootView.findFocus(), hasFocus())
-            clearRequest()
-            if (stillEntering) fallback?.invoke()
+    private fun entryPosition(firstItem: Boolean): Int =
+        if (firstItem) entries.indexOfFirst(::canEnterFirstItem) else rememberedPosition()
+
+    fun enterRemembered(firstItem: Boolean = false): Boolean =
+        enterRememberedResult(firstItem) != CinemaFocusAttempt.Unavailable
+
+    fun enterRememberedResult(firstItem: Boolean, timeoutMillis: Long = 220L): CinemaFocusAttempt {
+        if (!focusAllowed || !isAttachedToWindow || !hasWindowFocus() || !isShown) return CinemaFocusAttempt.Unavailable
+        val position = if (awaiting) NO_POSITION else entryPosition(firstItem)
+        if (!awaiting && position == NO_POSITION) return CinemaFocusAttempt.Unavailable
+        if (position != NO_POSITION && !hasPendingAdapterUpdates()) {
+            val attempt = focusItem(position, firstItem)
+            if (attempt != CinemaFocusAttempt.WaitingForLayout) {
+                clearRequest()
+                return attempt
+            }
         }
-        // Only retry after layout and never steal focus if the user has already moved elsewhere.
-        pending?.let(::removeCallbacks)
-        pending = token
-        activationOwner = rootView.findFocus()
-        layoutTarget = if (awaiting) null else rememberedPosition().takeIf { it != NO_POSITION }
-        layoutTarget?.let(::scrollToRemembered)
+        if (entryPending && pendingFirstItem == firstItem) return CinemaFocusAttempt.WaitingForLayout
+        awaitFocusLayout(position.takeIf { it != NO_POSITION }, firstItem, entering = true, timeoutMillis = timeoutMillis)
+        if (position != NO_POSITION) {
+            if (firstItem) setSelectedPosition(position) else scrollToRemembered(position)
+        }
         requestLayout()
-        postDelayed(token, 220L)
-        return true
+        return CinemaFocusAttempt.WaitingForLayout
+    }
+
+    fun cancelPendingEntry() {
+        if (entryPending) clearRequest()
     }
 
     protected fun moveTo(position: Int): Boolean {
         if (position !in entries.indices || !focusAllowed) return false
         if (rememberScrollOffset) setSelectedPosition(position, 0)
-        if (!hasPendingAdapterUpdates() && focusItem(position)) return true
-        if (layoutTarget == position && pending != null) return true
-        pending?.let(::removeCallbacks)
-        val token = Runnable {
-            pending = null
-            layoutTarget = null
-            activationOwner = null
+        if (!hasPendingAdapterUpdates()) {
+            when (focusItem(position)) {
+                CinemaFocusAttempt.Focused -> {
+                    clearRequest()
+                    return true
+                }
+                CinemaFocusAttempt.Unavailable -> {
+                    clearRequest()
+                    return false
+                }
+                CinemaFocusAttempt.WaitingForLayout -> Unit
+            }
         }
-        pending = token
-        layoutTarget = position
-        activationOwner = rootView.findFocus()
+        if (layoutTarget == position && pending != null) return true
+        awaitFocusLayout(position)
         setSelectedPosition(position)
         requestLayout()
-        postDelayed(token, 220L)
         return true
+    }
+
+    private fun awaitFocusLayout(
+        position: Int?, firstItem: Boolean = false, entering: Boolean = false, timeoutMillis: Long = 220L,
+    ) {
+        clearRequest()
+        val token = Runnable(::clearRequest)
+        pending = token
+        layoutTarget = position
+        pendingFirstItem = firstItem
+        entryPending = entering
+        activationOwner = rootView.findFocus()
+        requestObserver = viewTreeObserver.also { it.addOnGlobalFocusChangeListener(requestFocusListener) }
+        postDelayed(token, timeoutMillis)
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
         publish()
-        if (pending != null && !awaiting) {
-            val index = layoutTarget ?: rememberedPosition()
-            val request = pending
-            post {
-                if (pending !== request || awaiting || hasPendingAdapterUpdates()) return@post
-                if (!stillOwnsCinemaRequest(activationOwner, rootView.findFocus(), hasFocus())) clearRequest()
-                else if (index != NO_POSITION && focusItem(index)) clearRequest()
-                else if (index != NO_POSITION && layoutTarget == null) {
-                    layoutTarget = index
-                    scrollToRemembered(index)
-                }
+        retryPendingFocus()
+    }
+
+    protected fun retryPendingFocus() {
+        val request = pending ?: return
+        if (awaiting) return
+        post {
+            if (pending !== request || awaiting || hasPendingAdapterUpdates()) return@post
+            if (!focusAllowed || !stillOwnsCinemaRequest(activationOwner, rootView.findFocus(), hasFocus(), hasWindowFocus())) {
+                clearRequest()
+                return@post
+            }
+            val index = layoutTarget ?: entryPosition(pendingFirstItem)
+            if (index == NO_POSITION || focusItem(index, pendingFirstItem) != CinemaFocusAttempt.WaitingForLayout) {
+                clearRequest()
+            } else if (layoutTarget == null) {
+                layoutTarget = index
+                if (pendingFirstItem) setSelectedPosition(index) else scrollToRemembered(index)
             }
         }
     }
 
     private fun clearRequest() {
         pending?.let(::removeCallbacks)
+        requestObserver?.takeIf { it.isAlive }?.removeOnGlobalFocusChangeListener(requestFocusListener)
+        requestObserver = null
         pending = null
         layoutTarget = null
         activationOwner = null
+        pendingFirstItem = false
+        entryPending = false
     }
 
-    private fun intercept(event: KeyEvent?): Boolean {
-        if (event == null) return false
-        if (event.action == KeyEvent.ACTION_UP && consumedKey == event.keyCode) {
-            consumedKey = KeyEvent.KEYCODE_UNKNOWN
-            return true
-        }
-        if (event.action != KeyEvent.ACTION_DOWN) return false
-        val child = findFocus()?.let(::findContainingViewHolder)
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) clearRequest()
+    }
+
+    private fun intercept(event: KeyEvent?): Boolean = edgeKeys.intercept(event) handle@{ direction ->
+        val focused = findFocus() ?: return@handle false
+        val child = findContainingViewHolder(focused)
         val index = child?.bindingAdapterPosition ?: selectedPosition
-        val handled = handleDirection(index, event.keyCode)
-        if (handled) consumedKey = event.keyCode
-        return handled
+        handleDirection(index, direction)
     }
 
-    protected open fun handleDirection(index: Int, key: Int): Boolean =
-        when (cinemaGridEdge(index, entries.size, columns, key, layoutDirection == LAYOUT_DIRECTION_RTL)) {
-            CinemaGridEdge.Top -> onTop()
-            CinemaGridEdge.Bottom -> onBottom()
-            CinemaGridEdge.Start -> onStart()
-            CinemaGridEdge.End -> onEnd()
-            null -> false
+    protected open fun handleDirection(index: Int, direction: TvEdgeDirection): Boolean {
+        val edge = cinemaGridEdge(index, entries.size, columns, direction, layoutDirection == LAYOUT_DIRECTION_RTL)
+        val exit = when (edge) {
+            CinemaGridEdge.Top -> return focusAbove()
+            null -> return false
+            CinemaGridEdge.Bottom -> onBottom
+            CinemaGridEdge.Start -> onStart
+            CinemaGridEdge.End -> onEnd
         }
+        return handleCinemaEdge(edge, direction, exit)
+    }
+
+    protected fun focusAbove(): Boolean =
+        onTop?.invoke() ?: handleCinemaEdge(CinemaGridEdge.Top, TvEdgeDirection.Up)
 
     override fun requestChildFocus(child: View?, focused: View?) {
         super.requestChildFocus(child, focused)
@@ -426,6 +475,7 @@ internal abstract class CinemaVerticalView<T : Any>(
     }
 
     override fun onDetachedFromWindow() {
+        edgeKeys.reset()
         clearRequest()
         super.onDetachedFromWindow()
     }
@@ -438,7 +488,7 @@ internal abstract class CinemaVerticalView<T : Any>(
         attachment = null
         submitted = null
         awaiting = false
-        consumedKey = KeyEvent.KEYCODE_UNKNOWN
+        edgeKeys.reset()
         stopScroll()
         itemAdapter.submitList(null)
     }
@@ -562,8 +612,8 @@ internal fun LeanbackVerticalGrid(
             onRelease = { it.release() },
             update = { grid ->
                 grid.fallback = fallback
-                grid.onTop = up ?: { false }
-                grid.onBottom = down ?: { true }
+                grid.onTop = up
+                grid.onBottom = down ?: { false }
                 grid.onStart = left ?: { false }
                 grid.onEnd = right ?: { false }
                 grid.onGridFocus = onGridFocus

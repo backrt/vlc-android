@@ -57,7 +57,7 @@ internal fun VLCTabRow(
     entryFocus: FocusRequester? = null,
     forceFocus: Boolean = false,
     containerColor: Color = Color.Transparent,
-    onEnterContent: (() -> Unit)? = null,
+    onEnterContent: (() -> Boolean)? = null,
     onSelected: (Int) -> Unit,
 ) {
     val selection = rememberCinemaTabSelection(selectedTabIndex, onSelected, onEnterContent)
@@ -81,7 +81,8 @@ internal fun VLCTabRow(
             CinemaTab(
                 selected = selectedTabIndex == index,
                 modifier = Modifier.tabItemFocus(focusRequesters[index], entryFocus.takeIf { index == selectedTabIndex })
-                    .cinemaTabKeys(selection, index, Key.DirectionDown.takeIf { onEnterContent != null }),
+                    .cinemaRowEdge(index, labels.lastIndex)
+                    .cinemaTabKeys(selection, index, Key.DirectionDown, onEnterContent),
                 onFocus = { selection.onFocus(index, it) },
                 onClick = { selection.commit(index) },
             ) {

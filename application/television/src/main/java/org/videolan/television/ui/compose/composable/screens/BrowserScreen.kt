@@ -24,6 +24,7 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.components.cinemaRowEdge
 import org.videolan.television.ui.compose.composable.components.CinemaDisplayFocusHost
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -191,6 +192,7 @@ private fun BrowserScreenContent(
                     label = stringResource(R.string.close),
                     vectorImage = Icons.Default.Close,
                     modifier = Modifier.then(if (segments.isEmpty()) Modifier.focusRequester(breadcrumbFocus) else Modifier)
+                        .cinemaRowEdge(0, segments.size, blockUp = true)
                         .onShelfDpad(Key.DirectionDown, entry::requestFocus),
                 ) {
                     onClose()
@@ -221,6 +223,7 @@ private fun BrowserScreenContent(
                                 },
                                 modifier = Modifier.padding(vertical = 6.dp).align(Alignment.CenterVertically)
                                     .widthIn(max = 204.dp)
+                                    .cinemaRowEdge(index + 1, segments.size, blockUp = true)
                                     .then(if (index == segments.lastIndex) Modifier.focusRequester(breadcrumbFocus) else Modifier)
                                     .onShelfDpad(Key.DirectionDown, entry::requestFocus),
                                 focusStroke = 2.5.dp,

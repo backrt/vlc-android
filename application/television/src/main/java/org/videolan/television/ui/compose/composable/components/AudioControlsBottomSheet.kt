@@ -73,7 +73,8 @@ fun AudioControlsBottomSheet(
     CinemaDialog(onDismissRequest) {
         AudioControlsBottomSheetContent(provider)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            CinemaDialogAction(stringResource(R.string.close), onDismissRequest, Modifier.focusRequester(close))
+            CinemaDialogAction(stringResource(R.string.close), onDismissRequest,
+                Modifier.focusRequester(close).cinemaRowEdge(0, 0, blockDown = true))
         }
         LaunchedEffect(Unit) { close.requestFocus() }
     }

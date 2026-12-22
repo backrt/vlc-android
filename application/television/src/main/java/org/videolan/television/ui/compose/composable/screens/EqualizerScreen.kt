@@ -24,6 +24,8 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.components.cinemaEdgeBoundary
+import org.videolan.television.ui.compose.composable.components.cinemaRowEdge
 import org.videolan.television.ui.compose.composable.lists.CinemaNativeRow
 import org.videolan.television.ui.compose.composable.lists.CinemaRowAction
 import org.videolan.television.ui.compose.composable.lists.LeanbackNativeRows
@@ -71,6 +73,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -82,10 +85,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -94,6 +102,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.videolan.television.ui.compose.composable.components.CinemaSwitchGeometry
 import org.videolan.television.ui.compose.composable.components.CinemaSwitchIndicator
 import org.videolan.television.ui.compose.theme.VlcTVSettingsTheme
 import org.videolan.television.ui.preferences.InputDialog
@@ -289,32 +298,36 @@ private fun EqualizerListContent(
                 top = dimensionResource(id = org.videolan.resources.R.dimen.tv_overscan_vertical)
             )
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = stringResource(id = R.string.equalizer),
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            EqualizerSwitchButton(
-                text = stringResource(id = R.string.enable_equalizer),
-                checked = enabled,
-                onCheckedChange = onEnabledChange,
-                modifier = Modifier.focusRequester(enable).onShelfDpad(Key.DirectionDown, selection::enter),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            EqualizerIconButton(
-                icon = R.drawable.ic_options_equalizer,
-                contentDescription = stringResource(id = R.string.show_equalizer),
-                onClick = onEdit
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            EqualizerIconButton(
-                icon = R.drawable.ic_more,
-                contentDescription = stringResource(id = R.string.more),
-                onClick = { showMenu = true }
-            )
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically) {
+                EqualizerSwitchButton(
+                    text = stringResource(id = R.string.enable_equalizer),
+                    checked = enabled,
+                    onCheckedChange = onEnabledChange,
+                    modifier = Modifier.weight(1f, fill = false).focusRequester(enable)
+                        .onShelfDpad(Key.DirectionDown, selection::enter),
+                )
+                EqualizerIconButton(
+                    icon = R.drawable.ic_options_equalizer,
+                    contentDescription = stringResource(id = R.string.show_equalizer),
+                    onClick = onEdit,
+                )
+                EqualizerIconButton(
+                    icon = R.drawable.ic_more,
+                    contentDescription = stringResource(id = R.string.more),
+                    onClick = { showMenu = true },
+                )
+            }
         }
         Spacer(modifier = Modifier.height(16.dp))
         val edit = CinemaRowAction("edit", stringResource(R.string.edit_eq_preset), R.drawable.ic_edit)
@@ -422,6 +435,7 @@ private fun EqualizerMenuDialog(actions: List<EqualizerMenuAction>, onDismiss: (
                         interactionSource = interactionSource,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .cinemaRowEdge(0, 0, blockUp = index == 0, blockDown = index == actions.lastIndex)
                             .then(if (index == 0) Modifier.focusRequester(firstFocusRequester) else Modifier)
                     ) {
                         Text(
@@ -452,7 +466,7 @@ private fun EqualizerIconButton(
         color = if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
         border = if (isFocused) BorderStroke(CinemaControlFocusStroke, CinemaFocusRim) else null,
         interactionSource = interactionSource,
-        modifier = modifier.size(48.dp)
+        modifier = modifier.cinemaEdgeBoundary().size(48.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -480,19 +494,25 @@ private fun EqualizerSwitchButton(
         color = if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
         border = if (isFocused) BorderStroke(CinemaControlFocusStroke, CinemaFocusRim) else null,
         interactionSource = interactionSource,
-        modifier = modifier.height(48.dp)
+        modifier = modifier.cinemaEdgeBoundary().height(48.dp).semantics {
+            role = Role.Switch
+            toggleableState = ToggleableState(checked)
+        },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CinemaSwitchGeometry.LabelGapDp.dp),
         ) {
             Text(
                 text = text.uppercase(),
+                modifier = Modifier.weight(1f, fill = false),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = if (isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                color = if (isFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.width(12.dp))
             CinemaSwitchIndicator(checked)
         }
     }
@@ -536,11 +556,13 @@ private fun EqualizerConfirmDialog(
                     VlcDialogButton(
                         text = stringResource(id = R.string.cancel),
                         onClick = onDismiss,
+                        modifier = Modifier.cinemaRowEdge(0, 1, blockUp = true, blockDown = true),
                         focusRequester = cancelFocusRequester
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     VlcDialogButton(
                         text = confirmText,
+                        modifier = Modifier.cinemaRowEdge(1, 1, blockUp = true, blockDown = true),
                         onClick = {
                             onConfirm()
                             onDismiss()

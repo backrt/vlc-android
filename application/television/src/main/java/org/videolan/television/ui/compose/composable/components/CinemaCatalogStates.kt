@@ -39,7 +39,9 @@ internal fun CinemaCatalogLoading(wide: Boolean, onBrowse: () -> Unit) {
                 CinemaCatalogSkeleton(wide, Modifier.width(if (wide) 168.dp else 94.dp))
             }
         }
-        CinemaAction(R.string.tv_cinema_browse_nas, Icons.Default.FolderOpen, prominent = true, onClick = onBrowse)
+        CinemaAction(R.string.tv_cinema_browse_nas, Icons.Default.FolderOpen,
+            modifier = Modifier.cinemaHorizontalEdges(start = true, end = false, blockDown = true),
+            prominent = true, onClick = onBrowse)
     }
 }
 
@@ -72,11 +74,15 @@ internal fun CinemaCatalogEmpty(
         if (body != null) Text(stringResource(body), style = MaterialTheme.typography.bodyLarge, color = CinemaTextMuted)
         Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (onPermission != null) {
-                CinemaAction(R.string.permission_ask_again, Icons.Default.Lock, prominent = true, onClick = onPermission)
+                CinemaAction(R.string.permission_ask_again, Icons.Default.Lock,
+                    modifier = Modifier.cinemaRowEdge(0, 1, blockDown = true), prominent = true, onClick = onPermission)
             }
-            CinemaAction(R.string.tv_cinema_browse_nas, Icons.Default.FolderOpen, prominent = onPermission == null, onClick = onBrowse)
+            CinemaAction(R.string.tv_cinema_browse_nas, Icons.Default.FolderOpen,
+                modifier = Modifier.cinemaHorizontalEdges(start = onPermission == null, end = onScan == null, blockDown = true),
+                prominent = onPermission == null, onClick = onBrowse)
             if (onScan != null) {
-                CinemaAction(R.string.button_medialibrary_preferences, Icons.Default.Refresh, onClick = onScan)
+                CinemaAction(R.string.button_medialibrary_preferences, Icons.Default.Refresh,
+                    modifier = Modifier.cinemaRowEdge(1, 1, blockDown = true), onClick = onScan)
             }
         }
     }

@@ -5,8 +5,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -25,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -35,10 +37,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -51,7 +51,9 @@ import org.videolan.television.ui.compose.theme.CinemaCopperStart
 import org.videolan.television.ui.compose.theme.CinemaFocusGlass
 import org.videolan.television.ui.compose.theme.CinemaFocusInk
 import org.videolan.television.ui.compose.theme.CinemaFocusRim
+import org.videolan.vlc.gui.view.TvEdgeKeys
 import kotlinx.coroutines.CoroutineScope
+import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -59,7 +61,6 @@ import kotlinx.coroutines.launch
 internal const val CinemaTabSelectedGlassAlpha = 0.06f
 internal const val CinemaTabSelectionDelayMillis = 90L
 internal val CinemaTabHeight = 40.dp
-internal val CinemaTabLabelPadding = PaddingValues(top = 4.dp, bottom = 8.dp)
 internal val CinemaTabSpring = spring<Float>(dampingRatio = 0.84f, stiffness = 420f)
 
 private val TabIdleInk = CinemaTextPrimary.copy(alpha = 0.60f)
@@ -67,7 +68,7 @@ private val TabMarkerBrush = Brush.horizontalGradient(listOf(CinemaCopperStart, 
 
 internal fun Modifier.preferTabOnEnter(selected: FocusRequester?) = focusProperties {
     onEnter = {
-        if (selected != null && !selected.requestFocus()) cancelFocusChange()
+        selected?.tryCinemaFocus()
     }
 }
 
@@ -104,10 +105,7 @@ internal fun CinemaTab(
                 }
                 .cinemaTabCapsule(focused, selected, selectedGlassAlpha, pressed, radius),
         ) {
-            Box(Modifier.align(Alignment.Center).padding(CinemaTabLabelPadding)) {
-                CinemaTabContent(selected, focused, textStyle, content)
-            }
-            CinemaTabSelectionMarker(selected, markerWidth)
+            CinemaTabContent(selected, focused, textStyle, markerWidth, content)
         }
     }
 }
@@ -132,35 +130,38 @@ internal fun Modifier.cinemaTabCapsule(
 )
 
 @Composable
-internal fun BoxScope.CinemaTabSelectionMarker(selected: Boolean, width: Dp = 22.dp) {
-    if (selected) {
-        Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
-            Box(
-                Modifier.padding(bottom = 4.dp).width(width).height(2.5.dp)
-                    .drawWithCache {
-                        val radius = CornerRadius(size.height / 2)
-                        onDrawBehind { drawRoundRect(TabMarkerBrush, cornerRadius = radius) }
-                    },
-            )
-        }
+private fun BoxScope.CinemaTabSelectionMarker(width: Dp) {
+    Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
+        Box(
+            Modifier.padding(bottom = 4.dp).width(width).height(2.5.dp)
+                .drawWithCache {
+                    val radius = CornerRadius(size.height / 2)
+                    onDrawBehind { drawRoundRect(TabMarkerBrush, cornerRadius = radius) }
+                },
+        )
     }
 }
 
 @Composable
-internal fun CinemaTabContent(
+internal fun BoxScope.CinemaTabContent(
     selected: Boolean,
     focused: Boolean,
     textStyle: TextStyle = MaterialTheme.typography.labelLarge,
+    markerWidth: Dp = 22.dp,
     content: @Composable () -> Unit,
 ) {
+    val showMarker = selected && !focused
     val color by animateColorAsState(
         if (focused && selected) CinemaFocusInk else if (focused || selected) Color.White else TabIdleInk,
         tween(150),
         label = "Tab label color",
     )
-    CompositionLocalProvider(LocalContentColor provides color) {
-        ProvideTextStyle(textStyle.copy(fontWeight = FontWeight.SemiBold), content)
+    Box(Modifier.align(Alignment.Center).offset(y = if (showMarker) (-2).dp else 0.dp)) {
+        CompositionLocalProvider(LocalContentColor provides color) {
+            ProvideTextStyle(textStyle.copy(fontWeight = FontWeight.SemiBold), content)
+        }
     }
+    if (showMarker) CinemaTabSelectionMarker(markerWidth)
 }
 
 
@@ -168,7 +169,7 @@ internal fun CinemaTabContent(
 internal fun <T : Any> rememberCinemaTabSelection(
     selected: T?,
     onSelect: (T) -> Unit,
-    onEnterContent: (() -> Unit)? = null,
+    onEnterContent: (() -> Boolean)? = null,
 ): CinemaTabSelection<T> {
     val scope = rememberCoroutineScope()
     val currentSelected by rememberUpdatedState(selected)
@@ -176,11 +177,21 @@ internal fun <T : Any> rememberCinemaTabSelection(
     val currentEnter by rememberUpdatedState(onEnterContent)
     val selection = remember(scope) { CinemaTabSelection(scope, { currentSelected }, { currentSelect(it) }) }
     val entry = selection.pendingEntry
-    LaunchedEffect(entry, selected) {
-        if (entry != null && entry == selected) {
-            // The newly selected pane must be mounted before handing it focus.
-            withFrameNanos { }
-            if (selection.takeEntry(entry)) currentEnter?.invoke()
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(entry, selected, windowFocused) {
+        if (!windowFocused) {
+            selection.cancelRequests()
+        } else if (entry != null && entry == selected) {
+            // Give a newly selected AndroidView a chance to mount and lay out.
+            repeat(2) {
+                withFrameNanos { }
+                if (selection.pendingEntry != entry) return@LaunchedEffect
+                if (currentEnter?.invoke() == true) {
+                    selection.takeEntry(entry)
+                    return@LaunchedEffect
+                }
+            }
+            selection.takeEntry(entry)
         }
     }
     return selection
@@ -198,7 +209,7 @@ internal class CinemaTabSelection<T : Any>(
 
     fun onFocus(tab: T, hasFocus: Boolean, autoSelect: Boolean = true) {
         if (!hasFocus && focused != tab) return
-        cancel()
+        cancelRequests()
         focused = tab.takeIf { hasFocus }
         if (hasFocus && autoSelect && selected() != tab) {
             job = scope.launch {
@@ -209,9 +220,18 @@ internal class CinemaTabSelection<T : Any>(
     }
 
     fun commit(tab: T, enterContent: Boolean = false) {
-        cancel()
+        cancelRequests()
         if (enterContent) pendingEntry = tab
         if (selected() != tab) onSelect(tab)
+    }
+
+    fun enter(tab: T, focusContent: () -> Boolean): Boolean {
+        if (selected() == tab) {
+            cancelRequests()
+            return focusContent()
+        }
+        if (pendingEntry != tab) commit(tab, enterContent = true)
+        return true
     }
 
     fun takeEntry(tab: T): Boolean {
@@ -220,7 +240,7 @@ internal class CinemaTabSelection<T : Any>(
         return true
     }
 
-    private fun cancel() {
+    fun cancelRequests() {
         job?.cancel()
         job = null
         pendingEntry = null
@@ -231,10 +251,13 @@ internal fun <T : Any> Modifier.cinemaTabKeys(
     selection: CinemaTabSelection<T>,
     tab: T,
     enterKey: Key? = null,
-): Modifier = onPreviewKeyEvent { event ->
-    if (event.key != enterKey) return@onPreviewKeyEvent false
-    if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
-        selection.commit(tab, enterContent = true)
+    enterContent: (() -> Boolean)? = null,
+): Modifier {
+    if (enterKey == null || enterContent == null) return this
+    return composed {
+        val keys = remember { TvEdgeKeys() }
+        Modifier.onPreviewKeyEvent { event ->
+            event.key == enterKey && keys.intercept(event.nativeKeyEvent) { selection.enter(tab, enterContent) }
+        }
     }
-    true
 }

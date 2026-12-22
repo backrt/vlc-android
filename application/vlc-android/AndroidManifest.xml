@@ -93,7 +93,7 @@
         <activity
             android:name=".StartActivity"
                 android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboard|keyboardHidden|navigation"
-                android:theme="@style/Theme.VLC.Transparent.NoUI"
+                android:theme="@style/Theme.VLC.Splash"
                 android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -962,7 +962,7 @@
         </activity>
         <activity
             android:name=".gui.MainActivity"
-            android:icon="@drawable/icon"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
             android:launchMode="singleTask"
             android:theme="@style/Theme.VLC"

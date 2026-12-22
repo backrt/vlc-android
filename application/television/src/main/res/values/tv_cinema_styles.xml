@@ -31,4 +31,9 @@
         <item name="android:colorBackground">@color/tv_cinema_window</item>
         <item name="android:windowBackground">@color/tv_cinema_window</item>
     </style>
+    <style name="Theme.VLC.TV.Copper.Update" parent="Theme.VLC.TV.Copper.Black">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

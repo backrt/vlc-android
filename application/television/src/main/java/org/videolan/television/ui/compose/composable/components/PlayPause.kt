@@ -45,7 +45,7 @@ fun PlayPause(modifier: Modifier = Modifier, click: (() -> Unit)? = null, atEnd:
     Image(
         painter = rememberAnimatedVectorPainter(image, atEnd),
         contentDescription = null,
-        modifier = modifier.then(if (click != null) Modifier.clickable(onClick = click) else Modifier),
+        modifier = modifier.then(if (click != null) Modifier.cinemaEdgeBoundary().clickable(onClick = click) else Modifier),
         contentScale = ContentScale.Crop,
         colorFilter = ColorFilter.tint(tint),
     )

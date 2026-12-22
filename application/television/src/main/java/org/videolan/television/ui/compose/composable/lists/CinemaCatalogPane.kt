@@ -187,7 +187,8 @@ internal fun CinemaCatalogPane(
                     listMode = !inCard, minimumCardWidth = if (wide) 235.dp else 148.dp,
                     aspectRatio = if (wide) 16f / 9f else 1f, inset = inset,
                     up = { ((error || appendError) && errorFocus.requestFocus()) || leaveUp() },
-                    right = { sideAvailable && sideFocus.requestFocus() || dock?.requestFocus() == true },
+                    left = { sideAvailable && sideFocus.tryCinemaFocus() },
+                    right = { sideAvailable && sideFocus.tryCinemaFocus() || dock?.tryCinemaFocus() == true },
                     fallback = { focusEmpty() || leaveUp() },
                     onGridFocus = { focused ->
                         if (focused && !nativeHasFocus) onFocusEnter()

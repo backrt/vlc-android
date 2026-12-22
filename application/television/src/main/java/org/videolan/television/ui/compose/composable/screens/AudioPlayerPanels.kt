@@ -1,6 +1,7 @@
 package org.videolan.television.ui.compose.composable.screens
 
 import androidx.compose.runtime.key
+import org.videolan.television.ui.compose.composable.components.cinemaEdgeBoundary
 import org.videolan.television.ui.compose.composable.components.CinemaButton
 import org.videolan.television.ui.compose.composable.lists.CinemaNativeRow
 import org.videolan.television.ui.compose.composable.lists.LeanbackNativeRows
@@ -17,10 +18,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,12 +44,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import org.videolan.television.R
 import org.videolan.television.ui.EqualizerActivity
-import org.videolan.television.ui.compose.composable.components.CinemaAction
+import org.videolan.television.ui.compose.composable.components.CinemaSwitchGeometry
+import org.videolan.television.ui.compose.composable.components.CinemaSwitchIndicator
 import org.videolan.television.ui.compose.theme.CinemaTextMuted
 import org.videolan.television.ui.compose.theme.CinemaTextPrimary
 import org.videolan.tools.KEY_EQUALIZER_ENABLED
@@ -61,7 +68,8 @@ internal fun AudioPanelEmpty(
 ) {
     CinemaButton(
         onClick = { tabs.tryCinemaFocus() },
-        modifier = Modifier.fillMaxSize().padding(16.dp).focusRequester(pane).focusProperties {
+        modifier = Modifier.fillMaxSize().padding(16.dp).focusRequester(pane)
+            .cinemaEdgeBoundary(blockRight = true, blockDown = true).focusProperties {
             up = tabs
             left = play
         },
@@ -199,12 +207,29 @@ internal fun AudioEqualizerPanel(
         val selection = rememberCinemaVerticalSelection()
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
-            CinemaAction(if (enabled) R.string.tv_audio_eq_enabled else R.string.tv_audio_eq_disabled,
-                Icons.Default.Tune, Modifier.focusRequester(toggle)
+            CinemaButton(
+                onClick = onToggle,
+                modifier = Modifier.weight(1f, fill = false).heightIn(min = 42.dp).focusRequester(toggle)
                     .onShelfDpad(Key.DirectionDown, selection::enter).focusProperties {
-                    up = tabs
-                    left = play
-                }, accented = enabled, onClick = onToggle)
+                        up = tabs
+                        left = play
+                    },
+                selected = enabled, role = Role.Switch, radius = 22.dp,
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CinemaSwitchGeometry.LabelGapDp.dp),
+                ) {
+                    Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Tune, null, Modifier.size(17.dp))
+                        Text(stringResource(if (enabled) R.string.tv_audio_eq_enabled else R.string.tv_audio_eq_disabled),
+                            modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    CinemaSwitchIndicator(enabled)
+                }
+            }
             if (onManage != null) {
                 org.videolan.television.ui.compose.composable.components.GlassIconButton(
                     Icons.AutoMirrored.Filled.OpenInNew, R.string.tv_audio_eq_manage,

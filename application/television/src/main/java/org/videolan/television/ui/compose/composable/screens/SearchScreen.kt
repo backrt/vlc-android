@@ -24,6 +24,7 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.components.cinemaRowEdge
 import org.videolan.television.ui.compose.composable.lists.CinemaNativeShelf
 import org.videolan.television.ui.compose.composable.lists.LeanbackVerticalShelves
 import org.videolan.television.ui.compose.composable.lists.rememberCinemaShelvesMemory
@@ -191,7 +192,7 @@ private fun SearchScreen(
                 )
                 GlassIconButton(
                     Icons.Default.Mic, R.string.tv_search_voice, down = suggestionFocus,
-                    modifier = Modifier.focusRequester(voice).focusProperties { left = field }
+                    modifier = Modifier.focusRequester(voice).cinemaRowEdge(2, 2, blockUp = true).focusProperties { left = field }
                         .onShelfDpad(Key.DirectionDown, enterResults),
                     onClick = onVoiceSearchClick,
                 )
@@ -276,9 +277,11 @@ private fun SearchWelcome(
                 Modifier.focusRequester(suggestions).focusRestorer().focusGroup(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                for (term in ShowcaseSearchTerms) {
+                ShowcaseSearchTerms.forEachIndexed { index, term ->
                     val label = stringResource(term)
-                    CinemaAction(label, icon = null, modifier = Modifier.focusProperties { up = field }) { onSelect(label) }
+                    CinemaAction(label, icon = null,
+                        modifier = Modifier.cinemaRowEdge(index, ShowcaseSearchTerms.lastIndex, blockDown = true)
+                            .focusProperties { up = field }) { onSelect(label) }
                 }
             }
         }

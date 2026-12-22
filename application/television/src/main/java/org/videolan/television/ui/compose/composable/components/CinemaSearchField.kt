@@ -124,6 +124,7 @@ internal fun CinemaSearchField(
                 onValueChange = onValueChange,
                 modifier = Modifier.fillMaxSize().clip(SearchFieldShape)
                     .focusRequester(editor)
+                    .cinemaEdgeBoundary()
                     .onFocusChanged {
                         if (it.isFocused) editorFocused = true
                         else if (editorFocused) finishEditing(restoreFocus = false)
@@ -169,6 +170,7 @@ internal fun CinemaSearchField(
         } else {
             Row(
                 Modifier.fillMaxSize()
+                    .cinemaEdgeBoundary(blockLeft = left == null, blockRight = right == null, blockUp = up == null)
                     .focusProperties {
                         up?.let { this.up = it }
                         down?.let { this.down = it }

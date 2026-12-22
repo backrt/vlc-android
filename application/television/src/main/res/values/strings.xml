@@ -10,7 +10,7 @@
     <string name="tv_cinema_more_tools">More tools</string>
     <string name="tv_cinema_empty_title">Your own cinema</string>
     <string name="tv_cinema_empty_body">Films on a USB drive, your NAS or a network stream. Start with a source.</string>
-    <string name="tv_cinema_welcome">CineVault</string>
+    <string name="tv_cinema_welcome">VLC Community</string>
     <string name="tv_cinema_all_devices">All devices</string>
     <string name="tv_cinema_local_storage">Local &amp; USB</string>
     <string name="tv_cinema_add_source">Add source</string>
@@ -26,7 +26,7 @@
     <string name="tv_cinema_stream_empty">Streams you play will appear here.</string>
     <string name="tv_cinema_library_loading">Reading your media library…</string>
     <string name="tv_cinema_library_empty">No media in this library yet</string>
-    <string name="tv_cinema_library_empty_hint">Browse a USB drive or a NAS, or choose which folders CineVault scans.</string>
+    <string name="tv_cinema_library_empty_hint">Browse a USB drive or a NAS, or choose which folders VLC Community scans.</string>
     <plurals name="tv_cinema_remaining_minutes">
         <item quantity="one">%d minute remaining</item>
         <item quantity="other">%d minutes remaining</item>
@@ -35,7 +35,7 @@
     <string name="tv_detail_tracks">Audio &amp; subtitles</string>
     <string name="tv_detail_chapter_preview">Chapter previews</string>
     <string name="tv_detail_same_folder">More in this folder</string>
-    <string name="tv_detail_no_chapters">No chapters available. Chapter markers appear here when CineVault has loaded them in playback.</string>
+    <string name="tv_detail_no_chapters">No chapters available. Chapter markers appear here when VLC Community has loaded them in playback.</string>
     <string name="tv_detail_no_related">No other indexed videos in this folder.</string>
     <string name="tv_detail_video_library">Video library</string>
     <string name="tv_detail_back">Back</string>
@@ -87,6 +87,6 @@
     <string name="tv_brand_source">Upstream source code</string>
     <string name="tv_brand_project">Upstream project</string>
     <string name="tv_brand_material_unavailable">This media is no longer available.</string>
-    <string name="tv_brand_about_title">About CineVault</string>
-    <string name="tv_brand_whats_new">What’s new in CineVault</string>
+    <string name="tv_brand_about_title">About VLC Community Edition</string>
+    <string name="tv_brand_whats_new">What’s new in VLC Community</string>
 </resources>

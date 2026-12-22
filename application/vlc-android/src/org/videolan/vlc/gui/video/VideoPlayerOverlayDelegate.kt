@@ -31,6 +31,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
+import android.view.KeyEvent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -93,6 +94,7 @@ import org.videolan.vlc.gui.audio.PlaylistAdapter
 import org.videolan.vlc.gui.browser.FilePickerActivity
 import org.videolan.vlc.gui.browser.KEY_MEDIA
 import org.videolan.vlc.gui.dialogs.VideoTracksDialog
+import org.videolan.vlc.gui.tvUiContext
 import org.videolan.vlc.gui.helpers.BookmarkListDelegate
 import org.videolan.vlc.gui.helpers.OnRepeatListenerKey
 import org.videolan.vlc.gui.helpers.SwipeDragItemTouchHelperCallback
@@ -136,6 +138,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
 
     private var overlayTimeout = 0
     private var tvHud: TvPlayerHudDelegate? = null
+    internal fun interceptTvHudDpad(event: KeyEvent) = tvHud?.interceptDpad(event) == true
     internal val isTvHudVisible get() = tvHud?.isVisible == true
     private val isTvPanelVisible get() = tvHud?.isPanelVisible == true
     private var wasPlaying = true
@@ -300,9 +303,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
     internal fun canUseTvHud(): Boolean = player.isLocalTvHudPlayback &&
         !player.isLocked && !player.isLegacyPlayerControlOpen && !isBookmarkShown() &&
         player.tipsDelegate.currentTip == null && player.service?.currentMediaWrapper != null &&
-        player.service?.playlistManager?.let {
-            it.videoStatsOn.value != true && it.abRepeatOn.value != true
-        } == true
+        player.service?.playlistManager?.abRepeatOn?.value == false
 
     internal fun openTvTracks(trackType: VideoTracksDialog.TrackType, trigger: View? = null) {
         if (!canUseTvHud()) return
@@ -363,10 +364,36 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
     }
 
     internal fun prepareLegacyTvHud() {
-        if (player.isLocalTvHudPlayback && !::hudBinding.isInitialized) {
+        if (player.isTv && !::hudBinding.isInitialized) {
             initOverlay()
-            if (::hudBinding.isInitialized) hudBinding.progress = null
+            if (player.isLocalTvHudPlayback && ::hudBinding.isInitialized) hudBinding.progress = null
         }
+    }
+
+    internal fun restoreTvOptionsHud() {
+        tvHud?.returnToOptions()
+        showOverlay()
+        if (!isTvHudVisible && ::hudBinding.isInitialized) {
+            hudBinding.playerOverlayAdvFunction.apply {
+                if (isInTouchMode) requestFocusFromTouch() else requestFocus()
+            }
+        }
+    }
+
+    private fun attachTvStatsPanel() {
+        val panel = hudBinding.statsContainer
+        if (panel.parent !== hudBinding.progressOverlay) return
+        val density = player.tvUiContext().resources.displayMetrics.density
+        fun px(dp: Int) = kotlin.math.round(dp * density).toInt()
+        val container = playerUiContainer
+        hudBinding.progressOverlay.removeView(panel)
+        val index = container.indexOfChild(hudBinding.progressOverlay).coerceAtLeast(0)
+        val params = FrameLayout.LayoutParams(px(490), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START).apply {
+            marginStart = px(28)
+            topMargin = px(70)
+            bottomMargin = px(76)
+        }
+        container.addView(panel, index, params)
     }
 
     fun showInfo(@StringRes textId: Int , duration: Int ,@StringRes subtextId: Int = -1) {
@@ -500,6 +527,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
     fun showOverlayTimeout(timeout: Int) = showOverlayTimeout(timeout, useLegacy = false)
 
     private fun showOverlayTimeout(timeout: Int, useLegacy: Boolean) {
+        if (player.isTv && player.isOptionsListShowing) return
         player.service?.let { service ->
             if (player.tipsDelegate.currentTip != null) return
             if (player.isInPictureInPictureMode) return
@@ -690,7 +718,11 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
                     player.delayDelegate.delayChanged(it, service)
                 }
                 service.playlistManager.videoStatsOn.observe(player) {
-                    if (it) showOverlay(true) else hideOverlay(false)
+                    if (player.isLocalTvHudPlayback) {
+                        if (it) attachTvStatsPanel()
+                    } else if (!(player.isTv && player.isOptionsListShowing)) {
+                        if (it) showOverlay(true) else hideOverlay(false)
+                    }
                     player.statsDelegate.container = hudBinding.statsContainer
                     player.statsDelegate.initPlotView(hudBinding)
                     if (it) player.statsDelegate.start() else player.statsDelegate.stop()

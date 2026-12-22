@@ -1,11 +1,11 @@
 package org.videolan.television.ui.compose.composable.lists
 
-import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.videolan.vlc.gui.view.TvEdgeDirection
 
 class CinemaVerticalFocusTest {
     @Test
@@ -32,16 +32,16 @@ class CinemaVerticalFocusTest {
 
     @Test
     fun exitsToHeaderFromAnyFirstRowColumnAndNeverWrapsTheLastRow() {
-        assertEquals(CinemaGridEdge.Top, edge(2, 8, 3, KeyEvent.KEYCODE_DPAD_UP))
-        assertNull(edge(3, 8, 3, KeyEvent.KEYCODE_DPAD_UP))
-        assertNull(edge(5, 8, 3, KeyEvent.KEYCODE_DPAD_DOWN))
-        assertEquals(CinemaGridEdge.Bottom, edge(6, 8, 3, KeyEvent.KEYCODE_DPAD_DOWN))
-        assertEquals(CinemaGridEdge.Bottom, edge(7, 8, 3, KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(CinemaGridEdge.Top, edge(2, 8, 3, TvEdgeDirection.Up))
+        assertNull(edge(3, 8, 3, TvEdgeDirection.Up))
+        assertNull(edge(5, 8, 3, TvEdgeDirection.Down))
+        assertEquals(CinemaGridEdge.Bottom, edge(6, 8, 3, TvEdgeDirection.Down))
+        assertEquals(CinemaGridEdge.Bottom, edge(7, 8, 3, TvEdgeDirection.Down))
     }
 
     @Test
     fun delegatesRightOnlyAtAnActualTrailingColumnIncludingAPartialRow() {
-        val right = KeyEvent.KEYCODE_DPAD_RIGHT
+        val right = TvEdgeDirection.Right
         assertNull(edge(1, 8, 3, right))
         assertEquals(CinemaGridEdge.End, edge(2, 8, 3, right))
         assertEquals(CinemaGridEdge.End, edge(7, 8, 3, right))
@@ -51,19 +51,21 @@ class CinemaVerticalFocusTest {
 
     @Test
     fun respectsLayoutDirectionForSideHandoffs() {
-        assertEquals(CinemaGridEdge.Start, edge(0, 6, 3, KeyEvent.KEYCODE_DPAD_RIGHT, rtl = true))
-        assertEquals(CinemaGridEdge.End, edge(2, 6, 3, KeyEvent.KEYCODE_DPAD_LEFT, rtl = true))
+        assertEquals(CinemaGridEdge.Start, edge(0, 6, 3, TvEdgeDirection.Right, rtl = true))
+        assertEquals(CinemaGridEdge.End, edge(2, 6, 3, TvEdgeDirection.Left, rtl = true))
     }
 
     @Test
-    fun delayedEntryCanFallBackWhileItsOriginalControlStillOwnsFocus() {
+    fun delayedEntryRequiresTheSameOwnerAndAFocusedWindow() {
         val tab = Any()
         assertTrue(stillOwnsCinemaRequest(tab, tab, insideGrid = false))
-        assertTrue(stillOwnsCinemaRequest(tab, null, insideGrid = false))
+        assertFalse(stillOwnsCinemaRequest(tab, null, insideGrid = false))
+        assertTrue(stillOwnsCinemaRequest(null, null, insideGrid = false))
         assertTrue(stillOwnsCinemaRequest(tab, Any(), insideGrid = true))
         assertFalse(stillOwnsCinemaRequest(tab, Any(), insideGrid = false))
+        assertFalse(stillOwnsCinemaRequest(tab, tab, insideGrid = true, windowFocused = false))
     }
 
-    private fun edge(position: Int, size: Int, columns: Int, key: Int, rtl: Boolean = false) =
-        cinemaGridEdge(position, size, columns, key, rtl)
+    private fun edge(position: Int, size: Int, columns: Int, direction: TvEdgeDirection, rtl: Boolean = false) =
+        cinemaGridEdge(position, size, columns, direction, rtl)
 }

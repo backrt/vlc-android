@@ -26,11 +26,13 @@ package org.videolan.television.ui.preferences
 
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import org.videolan.television.ui.compose.composable.components.cinemaEdgeBoundary
 import org.videolan.television.ui.compose.composable.lists.CinemaCatalogEntry
 import org.videolan.television.ui.compose.composable.lists.CinemaCatalogEntryEffect
 import org.videolan.television.ui.compose.composable.lists.CinemaVerticalSelection
 import org.videolan.television.ui.compose.composable.lists.LocalCinemaCatalogEntry
 import org.videolan.television.ui.compose.composable.lists.LeanbackNativeRows
+import org.videolan.television.ui.compose.composable.lists.onShelfDpad
 import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusGroup
@@ -44,6 +46,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.platform.LocalInspectionMode
+import kotlinx.coroutines.CancellationException
+import org.videolan.television.update.AppUpdater
+import org.videolan.television.R as TvR
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -113,7 +119,8 @@ private fun SettingsScreenContent(onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().cinemaAtmosphere().padding(top = VlcTVTheme.dimens.overscanVertical)) {
             CinemaSubpageBar(
                 onBack = onBack,
-                backModifier = Modifier.focusRequester(backFocusRequester),
+                backModifier = Modifier.focusRequester(backFocusRequester)
+                    .onShelfDpad(Key.DirectionRight, detail::requestFocus),
                 backDown = selectedCategoryFocusRequester.takeIf { current != null },
             ) {
                 val title = stringResource(org.videolan.television.R.string.preferences)
@@ -139,7 +146,7 @@ private fun SettingsScreenContent(onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(28.dp),
             ) {
                 SettingsSidebar(
-                    onCategoryAction = { detail.requestFocus() },
+                    onCategoryAction = detail::requestFocus,
                     selectedCategoryFocusRequester = selectedCategoryFocusRequester,
                     topFocusRequester = backFocusRequester,
                     modifier = Modifier.width(220.dp).fillMaxHeight().padding(bottom = 20.dp),
@@ -164,7 +171,7 @@ private fun SettingsScreenContent(onBack: () -> Unit) {
 
 @Composable
 private fun SettingsSidebar(
-    onCategoryAction: () -> Unit,
+    onCategoryAction: () -> Boolean,
     modifier: Modifier,
     selectedCategoryFocusRequester: FocusRequester,
     topFocusRequester: FocusRequester,
@@ -270,9 +277,11 @@ private fun SettingsSidebar(
                 },
                 onAction = { selection.commit(category.title, enterContent = true) },
                 focusRequester = itemFocusRequester,
-                modifier = Modifier.focusProperties {
+                modifier = Modifier.cinemaEdgeBoundary(
+                    blockLeft = true, blockDown = category.title == categories.lastOrNull()?.title,
+                ).focusProperties {
                     if (category.title == categories.firstOrNull()?.title) up = topFocusRequester
-                }.cinemaTabKeys(selection, category.title, Key.DirectionRight),
+                }.cinemaTabKeys(selection, category.title, Key.DirectionRight, onCategoryAction),
             )
         }
     }
@@ -337,7 +346,31 @@ private fun SettingsDetail(
                     left = sidebarRecallFocusRequester, up = topFocusRequester, onFieldFocus = onSearchFocusChanged,
                 )
             } else {
-                val rows = current.items.map { nativeSettingRow(it, provider) }
+                val inspection = LocalInspectionMode.current
+                val hasUpdateRow = current.items.any { it.key == KEY_ACTION_APP_UPDATE }
+                val updater = remember(context, inspection, hasUpdateRow) {
+                    if (!inspection && hasUpdateRow) AppUpdater.session(context) else null
+                }
+                val update = updater?.status?.collectAsStateWithLifecycle()?.value
+                LaunchedEffect(updater) {
+                    try {
+                        updater?.initialize()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Keep the installed-version label if persisted update state is unavailable.
+                    }
+                }
+                val rows = current.items.map { item ->
+                    val row = nativeSettingRow(item, provider)
+                    if (item.key != KEY_ACTION_APP_UPDATE) row else {
+                        val offered = update?.offer
+                        row.copy(subtitle = if (offered != null)
+                            stringResource(TvR.string.tv_update_found_version, offered.versionName)
+                        else stringResource(TvR.string.tv_update_current,
+                            update?.installedVersion?.ifBlank { null } ?: org.videolan.vlc.BuildConfig.VLC_VERSION_NAME))
+                    }
+                }
                 val items = current.items.associateBy { it.key }
                 var openDialog by remember { mutableStateOf<String?>(null) }
                 var nativeDetailFocused by remember { mutableStateOf(false) }

@@ -27,6 +27,7 @@ package org.videolan.television.ui.compose.composable.lists
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.res.stringResource
+import org.videolan.television.ui.compose.composable.components.cinemaRowEdge
 import org.videolan.television.ui.compose.composable.components.ItemOptions
 import android.content.Intent
 import androidx.activity.compose.LocalActivity
@@ -230,7 +231,7 @@ fun MoreScreenContent(
                 .focusProperties { onEnter = { firstItemFocusRequester.requestFocus() } }
                 .focusGroup(),
         ) {
-            VLCButton(R.drawable.ic_settings, R.string.preferences, modifier = Modifier.focusRequester(firstItemFocusRequester)) {
+            VLCButton(R.drawable.ic_settings, R.string.preferences, modifier = Modifier.focusRequester(firstItemFocusRequester).cinemaRowEdge(0, 1)) {
                 onSettingsClick()
             }
             if (canReadStorage) {
@@ -238,7 +239,7 @@ fun MoreScreenContent(
                     if (isPreview || !Medialibrary.getInstance().isWorking) onRefreshClick()
                 }
             }
-            VLCButton(R.drawable.ic_more_about, R.string.about, onClick = onAboutClick)
+            VLCButton(R.drawable.ic_more_about, R.string.about, modifier = Modifier.cinemaRowEdge(1, 1), onClick = onAboutClick)
         }
         if (historyLoading || streamsLoading || (history.isNullOrEmpty() && isWorking)) {
             androidx.compose.material3.Text(

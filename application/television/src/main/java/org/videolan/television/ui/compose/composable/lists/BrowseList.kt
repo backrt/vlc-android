@@ -27,6 +27,7 @@ package org.videolan.television.ui.compose.composable.lists
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
+import org.videolan.television.ui.compose.composable.components.cinemaRowEdge
 import org.videolan.television.ui.compose.composable.components.ItemOptions
 import org.videolan.television.ui.compose.composable.components.openCinemaDetails
 import android.app.Application
@@ -59,6 +60,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
@@ -294,12 +296,15 @@ fun BrowseList(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        CinemaTextTabs(labels, selected, modifier = exitToNav, entryFocus = filters, up = navFocus,
-                            onEnterContent = { if (!memory.enter(firstCard = true)) addFocus.tryCinemaFocus() },
+                        CinemaTextTabs(labels, selected, modifier = exitToNav.onFocusChanged { if (!it.hasFocus) memory.cancelPendingEntry() },
+                            entryFocus = filters, up = navFocus, exitEnd = true,
+                            onEnterContent = { memory.enter(firstCard = true) || addFocus.tryCinemaFocus() },
                             onSelect = { selected = it },
                         )
                     }
                     CinemaAction(R.string.tv_cinema_add_source, Icons.Default.Add, exitToNav.focusRequester(addFocus)
+                        .onFocusChanged { if (!it.isFocused) memory.cancelPendingEntry() }
+                        .cinemaRowEdge(labels.size, labels.size, blockDown = shelves.isEmpty() && endFocus == null)
                         .onShelfDpad(Key.DirectionDown) { memory.enter(firstCard = true) || endFocus?.tryCinemaFocus() == true }) {
                         addServer.launch(TvUtil.addServerIntent(context))
                     }

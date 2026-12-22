@@ -369,11 +369,16 @@
         <item name="android:windowIsTranslucent">true</item>
     </style>
 
-    <style name="Theme.VLC.Transparent.NoUI" parent="Theme.VLC.Transparent">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
+    <color name="vlc_splash_background">#090709</color>
+    <!-- On API 23, use the rounded PNG because window drawables use the platform vector renderer. -->
+    <item type="drawable" name="vlc_splash_mark">@mipmap/ic_launcher</item>
+
+    <style name="Theme.VLC.Splash" parent="Theme.VLC.Transparent">
+        <item name="android:windowIsTranslucent">false</item>
+        <item name="android:windowBackground">@drawable/vlc_splash_window</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="s">@color/vlc_splash_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="s">@drawable/vlc_splash_icon</item>
         <item name="android:windowContentOverlay">@null</item>
-        <item name="android:windowNoTitle">true</item>
         <item name="android:windowTranslucentStatus">true</item>
         <item name="android:backgroundDimEnabled">false</item>
     </style>

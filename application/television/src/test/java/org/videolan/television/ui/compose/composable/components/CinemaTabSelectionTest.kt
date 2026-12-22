@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,17 +47,42 @@ class CinemaTabSelectionTest {
     }
 
     @Test
-    fun downEntersSelectedContentWithoutReselecting() = runTest {
+    fun downEntersSelectedContentSynchronouslyWithoutReselecting() = runTest {
         val selected = 3
         val commits = mutableListOf<Int>()
         val tabs = CinemaTabSelection(this, { selected }, { commits.add(it) })
 
         tabs.onFocus(selected, true)
-        tabs.commit(selected, enterContent = true)
-
-        assertTrue(tabs.takeEntry(selected))
-        assertFalse(tabs.takeEntry(selected))
+        var attempts = 0
+        assertTrue(tabs.enter(selected) { ++attempts; true })
+        assertEquals(1, attempts)
+        assertNull(tabs.pendingEntry)
         assertTrue(commits.isEmpty())
+    }
+
+    @Test
+    fun failedHandoffFromSelectedTabLeavesTheKeyAvailable() = runTest {
+        val tabs = CinemaTabSelection(this, { 1 }, { error("Already selected") })
+        tabs.onFocus(1, true)
+
+        assertFalse(tabs.enter(1) { false })
+        assertNull(tabs.pendingEntry)
+        assertTrue(tabs.enter(1) { true })
+    }
+
+    @Test
+    fun losingTabFocusOrWindowCancelsADeferredEntry() = runTest {
+        var selected = 1
+        val tabs = CinemaTabSelection(this, { selected }, { selected = it })
+        tabs.onFocus(2, true)
+        assertTrue(tabs.enter(2) { error("Pane is not mounted yet") })
+        tabs.onFocus(2, false)
+        assertFalse(tabs.takeEntry(2))
+
+        tabs.onFocus(3, true)
+        assertTrue(tabs.enter(3) { error("Pane is not mounted yet") })
+        tabs.cancelRequests()
+        assertFalse(tabs.takeEntry(3))
     }
 
     @Test
@@ -67,7 +93,7 @@ class CinemaTabSelectionTest {
 
         tabs.onFocus("WebDAV", true)
         advanceTimeBy(30)
-        tabs.commit("WebDAV", enterContent = true)
+        assertTrue(tabs.enter("WebDAV") { error("Wait for the new pane") })
 
         assertEquals(listOf("WebDAV"), commits)
         assertFalse(tabs.takeEntry("All devices"))

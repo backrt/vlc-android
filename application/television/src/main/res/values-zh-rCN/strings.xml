@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">曜影</string>
+    <string name="app_name">VLC 社区版</string>
     <string name="tv_cinema_home">首页</string>
     <string name="tv_cinema_video">影视</string>
     <string name="tv_cinema_music">音乐</string>
@@ -11,7 +11,7 @@
     <string name="tv_cinema_more_tools">更多工具</string>
     <string name="tv_cinema_empty_title">你的私人影院</string>
     <string name="tv_cinema_empty_body">打开本地硬盘、NAS 或网络串流，开启你的私人放映。</string>
-    <string name="tv_cinema_welcome">曜影</string>
+    <string name="tv_cinema_welcome">VLC 社区版</string>
     <string name="tv_cinema_all_devices">全部设备</string>
     <string name="tv_cinema_local_storage">本地与 USB</string>
     <string name="tv_cinema_add_source">添加片源</string>
@@ -87,6 +87,6 @@
     <string name="tv_brand_source">上游源代码</string>
     <string name="tv_brand_project">上游项目</string>
     <string name="tv_brand_material_unavailable">此媒体已不可用。</string>
-    <string name="tv_brand_about_title">关于曜影</string>
-    <string name="tv_brand_whats_new">曜影更新说明</string>
+    <string name="tv_brand_about_title">关于 VLC 社区版</string>
+    <string name="tv_brand_whats_new">VLC 社区版更新说明</string>
 </resources>

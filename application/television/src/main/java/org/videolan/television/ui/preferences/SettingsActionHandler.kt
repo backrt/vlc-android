@@ -29,6 +29,8 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import org.videolan.television.update.AppUpdateActivity
+import org.videolan.television.update.AppUpdater
 import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Log
@@ -99,6 +101,7 @@ class SettingsActionHandler @Inject constructor(
         onRefresh: () -> Unit
     ) {
         when (item.key) {
+            KEY_ACTION_APP_UPDATE -> context.startActivity(Intent(context, AppUpdateActivity::class.java))
             KEY_ACTION_EXPORT_SETTINGS -> exportSettings(context, scope)
             KEY_ACTION_RESTORE_SETTINGS -> {
                 val filePickerIntent = Intent(context, FilePickerActivity::class.java).apply {
@@ -107,6 +110,7 @@ class SettingsActionHandler @Inject constructor(
                 (context as? Activity)?.startActivityForResult(filePickerIntent, REQUEST_CODE_SETTINGS_RESTORE)
             }
             KEY_ACTION_NIGHTLY_INSTALL -> {
+                if (!AppUpdater.isDebugBuild(context)) return
                 android.app.AlertDialog.Builder(context)
                     .setTitle(context.getString(R.string.install_nightly))
                     .setMessage(context.getString(R.string.install_nightly_alert))

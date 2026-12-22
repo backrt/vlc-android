@@ -75,13 +75,13 @@
                 android:layout_height="match_parent"
                 android:layout="@layout/player_tips" />
 
-        <ImageView
+        <androidx.appcompat.widget.AppCompatImageView
                 android:id="@+id/player_overlay_loading"
                 android:layout_width="80dp"
                 android:layout_height="80dp"
                 android:layout_gravity="center"
                 android:visibility="invisible"
-                app:srcCompat="@drawable/ic_cone_o" />
+                app:srcCompat="@drawable/cinevault_mark" />
 
         <androidx.appcompat.widget.ViewStubCompat
                 android:id="@+id/player_info_stub"

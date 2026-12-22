@@ -1,5 +1,13 @@
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.withTimeoutOrNull
+import org.videolan.television.ui.compose.composable.lists.CinemaFocusAttempt
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.runtime.DisposableEffect
 import androidx.activity.compose.LocalActivity
 import android.os.SystemClock
 import androidx.annotation.StringRes
@@ -56,6 +64,7 @@ import org.videolan.television.ui.compose.composable.lists.asCinemaSources
 import org.videolan.television.ui.compose.composable.lists.rememberHomeShelf
 import org.videolan.television.ui.compose.composable.lists.CinemaNativeShelf
 import org.videolan.television.ui.compose.composable.lists.LeanbackVerticalShelves
+import org.videolan.television.ui.compose.composable.lists.LocalCinemaShelfFocusEnabled
 import org.videolan.television.ui.compose.composable.lists.rememberCinemaShelvesMemory
 import org.videolan.television.ui.compose.composable.lists.showcaseFallbackDevices
 import org.videolan.television.ui.compose.composable.lists.observeBrowseSources
@@ -70,7 +79,7 @@ internal fun HomeScreen(
     viewModel: HomeViewModel?,
     shelvesActive: Boolean,
     onShelvesActive: (Boolean) -> Unit,
-    navFocus: FocusRequester,
+    selectedTabFocus: FocusRequester,
     horizontalInset: Dp,
     topInset: Dp,
     bottomInset: Dp,
@@ -184,26 +193,77 @@ internal fun HomeScreen(
             )
     } }
     val shelves = if (hasVideo) mediaShelves + sourcesShelf else listOf(sourcesShelf) + mediaShelves
-    var recoverHero by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val owner = LocalView.current
+    val focusEnabled = LocalCinemaShelfFocusEnabled.current
+    fun focusTopNavigation(): Boolean =
+        focusHomeNavigation(selectedTabFocus::tryCinemaFocus) { focusManager.moveFocus(FocusDirection.Up) }
+
+    var handoff by remember { mutableStateOf(HomeHeroHandoff.Idle) }
+    var heroHasFocus by remember { mutableStateOf(false) }
+    fun enterShelves(): Boolean {
+        if (shelves.none { it.cards.isNotEmpty() }) return false
+        handoff = HomeHeroHandoff.EnteringShelves
+        val result = shelfMemory.enterFirstCard(HomeHandoffTimeoutMillis)
+        if (handoff == HomeHeroHandoff.EnteringShelves) {
+            handoff = handoff.afterShelfRequest(result)
+            if (result == CinemaFocusAttempt.Focused && shelfMemory.firstCardHasFocus()) {
+                handoff = handoff.confirmShelfFocus()
+                onShelvesActive(true)
+            }
+        }
+        return result != CinemaFocusAttempt.Unavailable
+    }
     fun returnToHero(): Boolean {
-        if (!shelvesActive && heroFocus.requestFocus()) return true
-        recoverHero = true
+        if (heroHasFocus) return true
+        if (!focusEnabled || !owner.hasWindowFocus()) return false
+        handoff = HomeHeroHandoff.ReturningToHero
         onShelvesActive(false)
         return true
     }
-    LaunchedEffect(shelvesActive, recoverHero) {
-        if (!shelvesActive && recoverHero) {
-            withFrameNanos { }
-            if (!heroFocus.requestFocus()) navFocus.requestFocus()
-            recoverHero = false
+    LaunchedEffect(handoff, focusEnabled, shelvesActive) {
+        if (!focusEnabled) {
+            shelfMemory.cancelPendingEntry()
+            handoff = HomeHeroHandoff.Idle
+        } else if (handoff == HomeHeroHandoff.EnteringShelves) {
+            delay(HomeHandoffTimeoutMillis)
+            shelfMemory.cancelPendingEntry()
+            handoff = handoff.expire()
+            if (owner.hasWindowFocus() && shelfMemory.vertical.hasFocus) onShelvesActive(true)
+        } else if (handoff == HomeHeroHandoff.ReturningToHero && !shelvesActive) {
+            withTimeoutOrNull(HomeHandoffTimeoutMillis) {
+                while (handoff == HomeHeroHandoff.ReturningToHero && owner.hasWindowFocus()) {
+                    withFrameNanos { }
+                    if (handoff == HomeHeroHandoff.ReturningToHero && owner.hasWindowFocus()) heroFocus.tryCinemaFocus()
+                }
+            }
+            if (handoff == HomeHeroHandoff.ReturningToHero) {
+                handoff = handoff.expire()
+                if (owner.hasWindowFocus() && shelfMemory.vertical.hasFocus) onShelvesActive(true)
+            }
         }
     }
     Column(Modifier.fillMaxSize().padding(top = topInset + if (shelvesActive) HomeShelvesTopClearance else 0.dp)) {
         if (!shelvesActive) {
+            DisposableEffect(shelfMemory) { onDispose(shelfMemory::cancelPendingEntry) }
             Box(
                 Modifier
-                    .onShelfDpad(Key.DirectionUp) { navFocus.requestFocus() }
-                    .onShelfDpad(Key.DirectionDown) { shelfMemory.enter() || navFocus.requestFocus() }
+                    .onFocusChanged {
+                        heroHasFocus = it.hasFocus
+                        if (it.hasFocus) handoff = handoff.confirmHeroFocus()
+                        else if (handoff == HomeHeroHandoff.EnteringShelves) {
+                            // Native focus can arrive during the same dispatch that clears Compose focus.
+                            scope.launch {
+                                withFrameNanos { }
+                                if (!heroHasFocus && handoff == HomeHeroHandoff.EnteringShelves && !shelfMemory.firstCardHasFocus()) {
+                                    shelfMemory.cancelPendingEntry()
+                                    handoff = handoff.expire()
+                                    if (shelfMemory.vertical.hasFocus) onShelvesActive(true)
+                                }
+                            }
+                        }
+                    }
+                    .onShelfDpad(Key.DirectionUp, ::focusTopNavigation)
                     .focusGroup(),
             ) {
                 val mock = showcaseHero.collectAsStateWithLifecycle().value
@@ -218,8 +278,8 @@ internal fun HomeScreen(
                         showcase = mock,
                         width = heroWidth,
                         height = heroHeight,
-                        navFocus = navFocus,
                         primaryFocus = heroFocus,
+                        onEnterShelves = ::enterShelves,
                         onPlayOrBrowse = {
                             when {
                                 mock != null -> scope.launch { catalog.playDemoOrShowSelection(context, mock.title) }
@@ -244,9 +304,17 @@ internal fun HomeScreen(
         LeanbackVerticalShelves(
             shelves, shelfMemory, horizontalInset, bottomInset,
             modifier = Modifier.weight(1f),
-            onFocus = { focused -> if (focused) onShelvesActive(true) },
+            onFocus = { focused ->
+                if (focused && handoff != HomeHeroHandoff.ReturningToHero &&
+                    (handoff != HomeHeroHandoff.EnteringShelves || shelfMemory.firstCardHasFocus())
+                ) {
+                    handoff = handoff.confirmShelfFocus()
+                    onShelvesActive(true)
+                }
+            },
             onUp = ::returnToHero,
             fallback = ::returnToHero,
+            requireFirstCard = true,
         )
     }
 }

@@ -24,6 +24,7 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.components.cinemaRowEdge
 import org.videolan.television.ui.compose.composable.components.CinemaMenu
 import android.graphics.Bitmap
 import androidx.compose.material.icons.Icons
@@ -52,6 +53,7 @@ import org.videolan.television.ui.compose.composable.lists.accessCinemaItem
 import org.videolan.television.ui.compose.composable.lists.catalogArtwork
 import org.videolan.television.ui.compose.composable.lists.catalogCard
 import org.videolan.television.ui.compose.composable.lists.onShelfDpad
+import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
 import org.videolan.television.ui.compose.composable.lists.rememberCinemaVerticalSelection
 import org.videolan.television.ui.compose.composable.lists.rememberPagingGridItems
 import org.videolan.television.ui.compose.theme.CinemaTextMuted
@@ -92,6 +94,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
@@ -332,8 +335,8 @@ private fun AudioCategoryScreenContent(
     val dockBottom = if (showAudioPlayer && !audioDrawer) AudioDockBottomInset else 0.dp
     val backDown = playFocusRequester
 
-    fun focusHeader() = playFocusRequester.requestFocus()
-    fun focusPane() = if (cells.isEmpty()) empty.requestFocus() || focusHeader() else selection.enter() || focusHeader()
+    fun focusHeader() = playFocusRequester.tryCinemaFocus()
+    fun focusPane() = if (cells.isEmpty()) empty.tryCinemaFocus() else selection.enter()
 
     BackHandler(enabled = gridFocused) { focusHeader() }
     LaunchedEffect(showAlbums, cells.isEmpty()) {
@@ -366,11 +369,12 @@ private fun AudioCategoryScreenContent(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Column(Modifier.padding(horizontal = VlcTVTheme.dimens.overscanHorizontal)) {
+                Column(Modifier.padding(horizontal = VlcTVTheme.dimens.overscanHorizontal)
+                    .onFocusChanged { if (!it.hasFocus) selection.cancelPendingEntry() }.focusGroup()) {
                     AudioCategoryHeader(
                         item, coverBitmap, playFocusRequester, onPlay, onShuffle, onDelete,
                         onInsertNext, onAppend, onAddToPlaylist,
-                    ) { if (showTabs) tabs.requestFocus() else focusPane() }
+                    ) { if (showTabs) tabs.tryCinemaFocus() || focusPane() else focusPane() }
                     if (showTabs) {
                         val destinations = listOf(CategoryDestination.Albums, CategoryDestination.Songs)
                         CinemaFilterTabs(
@@ -496,13 +500,15 @@ private fun AudioCategoryHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            CinemaAction(R.string.play, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus),
+            CinemaAction(R.string.play, Icons.Default.PlayArrow, Modifier.focusRequester(playFocus).cinemaRowEdge(0, 1),
                 prominent = true, onClick = onPlay)
             GlassIconButton(Icons.Default.Shuffle, R.string.shuffle_title, onClick = onShuffle)
             GlassIconButton(Icons.Default.SkipNext, R.string.insert_next, onClick = onNext)
             GlassIconButton(Icons.Default.QueueMusic, R.string.append, onClick = onAppend)
-            GlassIconButton(Icons.Default.PlaylistAdd, R.string.add_to_playlist, onClick = onAdd)
-            if (item is Playlist) GlassIconButton(Icons.Default.Delete, R.string.delete, onClick = onDelete)
+            GlassIconButton(Icons.Default.PlaylistAdd, R.string.add_to_playlist,
+                modifier = if (item is Playlist) Modifier else Modifier.cinemaRowEdge(1, 1), onClick = onAdd)
+            if (item is Playlist) GlassIconButton(Icons.Default.Delete, R.string.delete,
+                modifier = Modifier.cinemaRowEdge(1, 1), onClick = onDelete)
         }
     }
 }

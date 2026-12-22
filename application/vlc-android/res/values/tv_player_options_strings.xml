@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_options_title">Playback settings</string>
+    <string name="tv_options_back">Back to close</string>
+    <string name="tv_options_speed">Playback speed</string>
+    <string name="tv_options_repeat">Repeat mode</string>
+    <string name="tv_options_sleep">Sleep timer</string>
+    <string name="tv_options_lock">Lock screen</string>
+    <string name="tv_options_unlocked">Prevent accidental input</string>
+    <string name="tv_options_locked">Locked</string>
+    <string name="tv_options_progress_group">Progress and chapters</string>
+    <string name="tv_options_audio_group">Audio and playback</string>
+    <string name="tv_options_system_group">Video and system</string>
+    <string name="tv_options_off">Off</string>
+    <string name="tv_options_on">On</string>
+    <string name="tv_options_speed_on">%1$s · On</string>
+    <string name="tv_options_no_repeat">No repeat</string>
+    <string name="tv_options_repeat_one">Repeat one</string>
+    <string name="tv_options_repeat_all">Repeat all</string>
+    <string name="tv_options_chapter">Chapter %1$d / %2$d</string>
+    <string name="tv_options_chapters">%1$d chapters</string>
+    <string name="tv_options_stats_on">Statistics overlay on</string>
+    <string name="tv_options_passthrough">Digital audio passthrough</string>
+    <string name="tv_options_playing">Playing</string>
+    <string name="tv_options_paused">Paused</string>
+    <string name="tv_options_fps">%1$s fps</string>
+</resources>

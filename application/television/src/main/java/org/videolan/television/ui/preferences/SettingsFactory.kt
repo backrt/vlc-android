@@ -27,6 +27,7 @@ package org.videolan.television.ui.preferences
 import android.content.Context
 import android.os.Build
 import android.graphics.Color
+import org.videolan.television.update.AppUpdater
 import org.videolan.tools.*
 import org.videolan.vlc.R
 import org.videolan.vlc.isVLC4
@@ -82,6 +83,10 @@ object SettingsFactory {
         title = R.string.general,
         icon = R.drawable.ic_settings,
         items = listOf(
+            SettingItem.Action(
+                key = KEY_ACTION_APP_UPDATE,
+                title = org.videolan.television.R.string.tv_update_title,
+            ),
             SettingItem.Header(R.string.medialibrary),
             SettingItem.Action(
                 key = KEY_ACTION_DIRECTORIES,
@@ -685,7 +690,7 @@ object SettingsFactory {
     private fun createAdvancedCategory(context: Context) = SettingCategory(
         title = R.string.advanced_prefs_category,
         icon = R.drawable.ic_pref_advanced_settings,
-        items = createOptionalFeatureItems() + listOf(
+        items = createOptionalFeatureItems() + listOfNotNull(
             SettingItem.Input(
                 key = "network_caching",
                 title = R.string.network_caching,
@@ -812,10 +817,10 @@ object SettingsFactory {
                 key = KEY_ACTION_DEBUG_LOGS,
                 title = R.string.debug_logs
             ),
-            SettingItem.Action(
+            if (AppUpdater.isDebugBuild(context)) SettingItem.Action(
                 key = KEY_ACTION_NIGHTLY_INSTALL,
                 title = R.string.install_nightly
-            ),
+            ) else null,
             SettingItem.Toggle(
                 key = KEY_SHOW_UPDATE,
                 title = R.string.update_nightly,

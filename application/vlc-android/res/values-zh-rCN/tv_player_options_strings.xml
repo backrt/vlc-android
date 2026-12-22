@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_options_title">播放设置</string>
+    <string name="tv_options_back">返回 关闭</string>
+    <string name="tv_options_speed">播放速度</string>
+    <string name="tv_options_repeat">循环模式</string>
+    <string name="tv_options_sleep">睡眠定时</string>
+    <string name="tv_options_lock">锁定画面</string>
+    <string name="tv_options_unlocked">防误触</string>
+    <string name="tv_options_locked">已锁定</string>
+    <string name="tv_options_progress_group">进度与章节</string>
+    <string name="tv_options_audio_group">音频与播放</string>
+    <string name="tv_options_system_group">画面与系统</string>
+    <string name="tv_options_off">关闭</string>
+    <string name="tv_options_on">已开启</string>
+    <string name="tv_options_speed_on">%1$s 已开启</string>
+    <string name="tv_options_no_repeat">不循环</string>
+    <string name="tv_options_repeat_one">单曲循环</string>
+    <string name="tv_options_repeat_all">全部循环</string>
+    <string name="tv_options_chapter">第 %1$d / %2$d 章</string>
+    <string name="tv_options_chapters">%1$d 章</string>
+    <string name="tv_options_stats_on">统计浮层已开启</string>
+    <string name="tv_options_passthrough">数字音频直通</string>
+    <string name="tv_options_playing">正在播放</string>
+    <string name="tv_options_paused">已暂停</string>
+    <string name="tv_options_fps">%1$s fps</string>
+</resources>

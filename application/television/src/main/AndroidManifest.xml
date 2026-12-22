@@ -2,7 +2,28 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
         xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.INSTALL_PACKAGE" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+    </queries>
+
     <application>
+        <activity
+                android:name="org.videolan.television.update.AppUpdateActivity"
+                android:exported="false"
+                android:theme="@style/Theme.VLC.TV.Copper.Update" />
+        <provider
+                android:name="org.videolan.television.update.AppUpdateProvider"
+                android:authorities="${applicationId}.updates"
+                android:exported="false"
+                android:grantUriPermissions="true" />
         <provider android:name="me.jessyan.autosize.InitProvider" tools:node="remove" />
         <activity
                 android:name=".ui.MainActivity"

@@ -1,5 +1,6 @@
 package org.videolan.television.ui.compose.composable.lists
 
+import org.videolan.television.ui.compose.composable.components.cinemaEdgeBoundary
 import org.videolan.television.ui.compose.theme.CinemaCardFocusStroke
 import org.videolan.television.ui.compose.theme.CinemaGlass
 import org.videolan.television.ui.compose.theme.CinemaCopperStart
@@ -133,7 +134,7 @@ internal fun CinemaMediaCard(
     val lift = VlcTVTheme.dimens.cinemaFocusScale - 1f
     val raised by remember { derivedStateOf { focused || focusLevel.value > 0f } }
     Column(
-        modifier.zIndex(if (raised) 1f else 0f).onFocusChanged {
+        modifier.cinemaEdgeBoundary().zIndex(if (raised) 1f else 0f).onFocusChanged {
             if (focused != it.isFocused) {
                 focused = it.isFocused
                 onFocus(focused)

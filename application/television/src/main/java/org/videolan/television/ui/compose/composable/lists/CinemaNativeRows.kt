@@ -11,6 +11,7 @@ import android.graphics.drawable.InsetDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
+import org.videolan.vlc.gui.view.TvEdgeDirection
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -32,6 +33,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.recyclerview.widget.RecyclerView
 import kotlin.math.roundToInt
 import org.videolan.television.metadata.MediaArtwork
+import org.videolan.television.ui.compose.composable.components.CinemaSwitchGeometry
+import org.videolan.television.ui.compose.composable.components.CinemaSwitchView
 import org.videolan.television.ui.compose.theme.CinemaCopper
 import org.videolan.television.ui.compose.theme.CinemaCopperLight
 import org.videolan.television.ui.compose.theme.CinemaGlass
@@ -80,11 +83,13 @@ private class CinemaNativeRowView(context: Context) : FrameLayout(context) {
     private val icon = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_INSIDE }
     private val bands = CinemaBandsView(context)
     private val badges = LinearLayout(context)
+    private var boundKey: String? = null
     private var checked: Boolean? = null
     private val title = label(16f)
     private val subtitle = label(13f, maxLines = 2)
     private val value = label(14f)
-    private val indicator = View(context)
+    private val switch = CinemaSwitchView(context)
+    private val colorChip = View(context)
     private val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 100
         progressTintList = ColorStateList.valueOf(CinemaCopper.toArgb())
@@ -107,7 +112,10 @@ private class CinemaNativeRowView(context: Context) : FrameLayout(context) {
         body.addView(rowLabel, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         body.addView(progress, LinearLayout.LayoutParams(px(72f), px(10f)).apply { marginStart = px(8f) })
         body.addView(value, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = px(8f) })
-        body.addView(indicator, LinearLayout.LayoutParams(px(30f), px(20f)).apply { marginStart = px(10f) })
+        body.addView(switch, LinearLayout.LayoutParams(
+            px(CinemaSwitchGeometry.TrackWidthDp.toFloat()), px(CinemaSwitchGeometry.TrackHeightDp.toFloat()),
+        ).apply { marginStart = px(CinemaSwitchGeometry.LabelGapDp.toFloat()) })
+        body.addView(colorChip, LinearLayout.LayoutParams(px(30f), px(20f)).apply { marginStart = px(10f) })
         body.addView(badges, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         body.addView(actionStrip, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -125,7 +133,11 @@ private class CinemaNativeRowView(context: Context) : FrameLayout(context) {
             else -> height
         }
         minimumHeight = if (row.centered) height else 0
+        val sameRow = boundKey == row.key && checked != null
+        boundKey = row.key
         checked = row.checked
+        switch.visibility = if (row.checked != null) VISIBLE else GONE
+        switch.bind(row.checked == true, animate = sameRow && row.checked != null)
         if (layoutParams.width != width || layoutParams.height != rowHeight) {
             layoutParams.width = width
             layoutParams.height = rowHeight
@@ -185,19 +197,21 @@ private class CinemaNativeRowView(context: Context) : FrameLayout(context) {
                 setImageResource(iconId)
             }, LinearLayout.LayoutParams(px(16f), px(16f)).apply { marginStart = px(6f) })
         }
-        indicator.visibility = if (row.checked != null || row.colorChip != null) VISIBLE else GONE
-        indicator.background = GradientDrawable().apply {
-            cornerRadius = px(10f).toFloat()
-            setColor(row.colorChip ?: if (row.checked == true) CinemaCopper.toArgb() else Color.DKGRAY)
-        }
-        indicator.foreground = row.checked?.let { checked ->
-            InsetDrawable(GradientDrawable().apply {
-                cornerRadius = px(8f).toFloat()
-                setColor(CinemaTextPrimary.toArgb())
-            }, px(if (checked) 16f else 4f), px(4f), px(if (checked) 4f else 16f), px(4f))
+        colorChip.visibility = if (row.colorChip != null) VISIBLE else GONE
+        colorChip.background = row.colorChip?.let { color ->
+            GradientDrawable().apply {
+                cornerRadius = px(10f).toFloat()
+                setColor(color)
+            }
         }
         if (android.os.Build.VERSION.SDK_INT >= 30) stateDescription = row.value
         bindActions(row.actions, onAction)
+    }
+
+    fun recycleSwitch() {
+        boundKey = null
+        checked = null
+        switch.bind(false, animate = false)
     }
 
     fun setArtwork(@DrawableRes fallback: Int, artwork: Bitmap?) {
@@ -225,10 +239,7 @@ private class CinemaNativeRowView(context: Context) : FrameLayout(context) {
         val index = actionStrip.indexOfChild(focused)
         if (index < 0) return false
         return if (towardsStart && index == 0) requestFocus()
-        else {
-            actionStrip.getChildAt(index + if (towardsStart) -1 else 1)?.requestFocus()
-            true
-        }
+        else actionStrip.getChildAt(index + if (towardsStart) -1 else 1)?.requestFocus() == true
     }
 
     override fun requestChildFocus(child: View?, focused: View?) {
@@ -306,25 +317,24 @@ private class CinemaNativeRowsView(context: Context) : CinemaVerticalView<Cinema
     override fun canFocus(item: CinemaNativeRow) = item.enabled && !item.heading
     override fun viewType(item: CinemaNativeRow) = if (item.swatch == null) 0 else 1
 
-    override fun handleDirection(index: Int, key: Int): Boolean {
-        if (focusableBounds && index in entries.indices) when (key) {
-            KeyEvent.KEYCODE_DPAD_UP -> {
+    override fun handleDirection(index: Int, direction: TvEdgeDirection): Boolean {
+        if (focusableBounds && index in entries.indices) when (direction) {
+            TvEdgeDirection.Up -> {
                 val previous = (index - 1 downTo 0).firstOrNull { canFocus(entries[it]) }
-                return previous?.let(::moveTo) ?: onTop()
+                return previous?.let(::moveTo) ?: focusAbove()
             }
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
+            TvEdgeDirection.Down -> {
                 val next = (index + 1 until entries.size).firstOrNull { canFocus(entries[it]) }
-                return next?.let(::moveTo) ?: onBottom()
+                return next?.let(::moveTo) ?: handleCinemaEdge(CinemaGridEdge.Bottom, direction, onBottom)
             }
+            TvEdgeDirection.Left, TvEdgeDirection.Right -> Unit
         }
-        if (entries.getOrNull(index)?.actions?.isNotEmpty() == true &&
-            (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT)
-        ) {
+        if (direction.horizontal && entries.getOrNull(index)?.actions?.isNotEmpty() == true) {
             val row = findViewHolderForAdapterPosition(index)?.itemView as? CinemaNativeRowView
-            val towardsStart = (key == KeyEvent.KEYCODE_DPAD_LEFT) != (layoutDirection == LAYOUT_DIRECTION_RTL)
+            val towardsStart = (direction == TvEdgeDirection.Left) != (layoutDirection == LAYOUT_DIRECTION_RTL)
             if (row?.focusAction(towardsStart) == true) return true
         }
-        return super.handleDirection(index, key)
+        return super.handleDirection(index, direction)
     }
 
     override fun createHolder(parent: ViewGroup, type: Int): RecyclerView.ViewHolder =
@@ -352,6 +362,7 @@ private class CinemaNativeRowsView(context: Context) : CinemaVerticalView<Cinema
         val native = holder as NativeHolder
         native.artwork.clear()
         native.artCard = null
+        native.row.recycleSwitch()
         native.row.setArtwork(0, null)
     }
 
@@ -396,13 +407,13 @@ internal fun LeanbackNativeRows(
     horizontalGap: Dp = 0.dp,
     verticalGap: Dp = 6.dp,
     inset: Dp = 8.dp,
-    top: Dp = 6.dp,
+    top: Dp = 8.dp,
     bottom: Dp = 12.dp,
-    up: () -> Boolean = { false },
-    down: () -> Boolean = { true },
+    up: (() -> Boolean)? = null,
+    down: () -> Boolean = { false },
     left: () -> Boolean = { false },
     right: () -> Boolean = { false },
-    fallback: () -> Boolean = up,
+    fallback: (() -> Boolean)? = up,
     onFocus: (Boolean) -> Unit = {},
     onOptions: ((String) -> Boolean)? = null,
     onAction: (String, String) -> Unit = { _, _ -> },

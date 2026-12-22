@@ -77,7 +77,7 @@ fun WhatsNewDialog(announcement: WhatsNewAnnouncement, onDismiss: (neverAgain: B
         val body = remember { FocusRequester() }
         Column(
             Modifier.heightIn(max = 240.dp).focusRequester(body)
-                .verticalScroll(rememberScrollState()).focusable().padding(4.dp),
+                .verticalScroll(rememberScrollState()).cinemaEdgeBoundary().focusable().padding(4.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(stringResource(announcement.title, *listOfNotNull(announcement.titleArg).toTypedArray()),
@@ -86,9 +86,9 @@ fun WhatsNewDialog(announcement: WhatsNewAnnouncement, onDismiss: (neverAgain: B
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             CinemaDialogAction(stringResource(R.string.whats_new_dont_show_again), { onDismiss(true) },
-                Modifier.focusProperties { up = body })
+                Modifier.cinemaRowEdge(0, 1, blockDown = true).focusProperties { up = body })
             CinemaDialogAction(stringResource(R.string.ok), { onDismiss(false) },
-                Modifier.focusRequester(okFocusRequester).focusProperties { up = body }, primary = true)
+                Modifier.focusRequester(okFocusRequester).cinemaRowEdge(1, 1, blockDown = true).focusProperties { up = body }, primary = true)
         }
         LaunchedEffect(Unit) {
             withFrameNanos { }

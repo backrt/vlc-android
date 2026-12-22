@@ -34,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -158,8 +157,8 @@ internal fun HomeHero(
     showcase: ShowcaseMedia? = null,
     width: Dp,
     height: Dp,
-    navFocus: FocusRequester,
     primaryFocus: FocusRequester,
+    onEnterShelves: () -> Boolean,
     onPlayOrBrowse: () -> Unit,
     onAddStream: () -> Unit,
     onInfo: () -> Unit,
@@ -228,19 +227,21 @@ internal fun HomeHero(
             }
             CinemaAction(
                 label, if (empty) Icons.Default.FolderOpen else Icons.Default.PlayArrow,
-                modifier = Modifier.focusRequester(primaryFocus).focusProperties { up = navFocus },
+                modifier = Modifier.focusRequester(primaryFocus).cinemaEdgeBoundary(handoffDown = onEnterShelves).cinemaRowEdge(0, 1),
                 prominent = true,
                 onClick = onPlayOrBrowse,
             )
             if (empty) {
                 CinemaAction(R.string.tv_cinema_add_stream, Icons.Default.Link,
-                    modifier = Modifier.focusProperties { up = navFocus }, onClick = onAddStream)
+                    modifier = Modifier.cinemaEdgeBoundary(handoffDown = onEnterShelves).cinemaRowEdge(1, 1), onClick = onAddStream)
             }
             if (!empty) {
                 if (showcase != null || (hero?.media?.id ?: 0) > 0) {
-                    GlassIconButton(Icons.Default.Info, R.string.info, modifier = Modifier.focusProperties { up = navFocus }, onClick = onInfo)
+                    GlassIconButton(Icons.Default.Info, R.string.info,
+                        modifier = Modifier.cinemaEdgeBoundary(handoffDown = onEnterShelves), onClick = onInfo)
                 }
-                GlassIconButton(Icons.Default.Add, R.string.add_to_playlist, modifier = Modifier.focusProperties { up = navFocus }, onClick = onAddToPlaylist)
+                GlassIconButton(Icons.Default.Add, R.string.add_to_playlist,
+                    modifier = Modifier.cinemaEdgeBoundary(handoffDown = onEnterShelves).cinemaRowEdge(1, 1), onClick = onAddToPlaylist)
             }
         }
     }

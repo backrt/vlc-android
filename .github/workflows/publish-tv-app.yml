@@ -1,0 +1,36 @@
+name: Publish VLC Community TV app
+
+on:
+  push:
+    branches:
+      - 'codex/tv-app-upload/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tv-app-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'backrt/vlc-android'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify staged APKs and production signer
+        env:
+          VLC_TV_SIGNER_SHA256: ${{ vars.VLC_TV_SIGNER_SHA256 }}
+        run: |
+          tag="${GITHUB_REF_NAME##*/}"
+          python3 tools/package_app_update.py --verify-stage tv-app-upload --tag "$tag" \
+            --signer-sha256 "$VLC_TV_SIGNER_SHA256"
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME##*/}"
+          gh release create "$tag" tv-app-upload/*.apk --verify-tag \
+            --title "VLC Community TV $tag" --notes 'Signed Android TV application.'

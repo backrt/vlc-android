@@ -7,6 +7,12 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+fun updateBuildConfigLiteral(property: String): String {
+    val value = providers.gradleProperty(property).orElse("").get()
+    require(value.length <= 2048 && value.none { it.isISOControl() }) { "Invalid $property" }
+    return "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+}
+
 android {
     namespace = "org.videolan.television"
 
@@ -17,12 +23,15 @@ android {
     }
 
     buildFeatures {
+        buildConfig = true
         viewBinding = true
         dataBinding = true
         compose = true
     }
 
     defaultConfig {
+        buildConfigField("String", "APP_UPDATE_MIRROR_BASE", updateBuildConfigLiteral("appUpdateMirrorBase"))
+        buildConfigField("String", "APP_UPDATE_TEST_BASE", "\"\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
         vectorDrawables {
@@ -31,6 +40,9 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            buildConfigField("String", "APP_UPDATE_TEST_BASE", updateBuildConfigLiteral("appUpdateTestBase"))
+        }
         getByName("release") {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

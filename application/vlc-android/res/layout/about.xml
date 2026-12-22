@@ -20,7 +20,7 @@
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
-                app:srcCompat="@drawable/ic_about_logo" />
+                app:srcCompat="@drawable/cinevault_mark" />
 
         <TextView
                 android:id="@+id/textView7"

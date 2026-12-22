@@ -24,6 +24,7 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.components.cinemaRowEdge
 import org.videolan.television.ui.compose.composable.components.CineVaultMark
 import android.Manifest
 import android.content.Intent
@@ -229,9 +230,8 @@ private fun PermissionSelectionView(
     OnboardingPage(
         buttonText = vlcR.string.next,
         onButtonClick = { onRequestPermission(selectedLevel) },
-        buttonModifier = Modifier.focusRequester(nextFocus).focusProperties {
+        buttonModifier = Modifier.focusRequester(nextFocus).cinemaRowEdge(0, 0, blockDown = true).focusProperties {
             up = optionFocus.getValue(selectedLevel)
-            down = FocusRequester.Cancel
         },
     ) {
         Column(
@@ -263,12 +263,12 @@ private fun PermissionSelectionView(
                         isSelected = selectedLevel == level,
                         onFocused = { onLevelFocused(level) },
                         onClick = { onRequestPermission(level) },
-                        modifier = Modifier.focusRequester(optionFocus.getValue(level)).focusProperties {
-                            start = options.getOrNull(index - 1)?.let(optionFocus::getValue) ?: FocusRequester.Cancel
-                            end = options.getOrNull(index + 1)?.let(optionFocus::getValue) ?: FocusRequester.Cancel
-                            up = FocusRequester.Cancel
-                            down = nextFocus
-                        },
+                        modifier = Modifier.focusRequester(optionFocus.getValue(level))
+                            .cinemaRowEdge(index, options.lastIndex, blockUp = true).focusProperties {
+                                options.getOrNull(index - 1)?.let { start = optionFocus.getValue(it) }
+                                options.getOrNull(index + 1)?.let { end = optionFocus.getValue(it) }
+                                down = nextFocus
+                            },
                     )
                 }
             }
@@ -320,9 +320,8 @@ private fun NoPermissionView(isVisible: Boolean, onBackToSelection: () -> Unit, 
     OnboardingPage(
         buttonText = vlcR.string.next,
         onButtonClick = onNext,
-        buttonModifier = Modifier.focusRequester(nextFocusRequester).focusProperties {
+        buttonModifier = Modifier.focusRequester(nextFocusRequester).cinemaRowEdge(0, 0, blockDown = true).focusProperties {
             up = askAgainFocusRequester
-            down = FocusRequester.Cancel
         },
     ) {
         Column(

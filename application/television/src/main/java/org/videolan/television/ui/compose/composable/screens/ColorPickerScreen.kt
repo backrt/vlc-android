@@ -24,8 +24,8 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
-import androidx.compose.runtime.remember
 import androidx.compose.ui.input.key.Key
+import org.videolan.television.ui.compose.composable.components.cinemaRowEdge
 import org.videolan.television.ui.compose.composable.components.CinemaButton
 import org.videolan.television.ui.compose.composable.components.ColorPreview
 import org.videolan.television.ui.compose.composable.components.colorPickerItem
@@ -155,13 +155,13 @@ fun ColorPickerContent(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            CinemaButton(onCancel, Modifier.focusRequester(cancel).onShelfDpad(Key.DirectionUp, selection::enter)) {
+            CinemaButton(onCancel, Modifier.focusRequester(cancel).cinemaRowEdge(0, 1, blockDown = true).onShelfDpad(Key.DirectionUp, selection::enter)) {
                 Text(stringResource(R.string.cancel), Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
             }
             Spacer(modifier = Modifier.width(8.dp))
             CinemaButton(
                 { onOk(currentColor) },
-                Modifier.focusRequester(confirm).onShelfDpad(Key.DirectionUp, selection::enter),
+                Modifier.focusRequester(confirm).cinemaRowEdge(1, 1, blockDown = true).onShelfDpad(Key.DirectionUp, selection::enter),
                 primary = true,
             ) {
                 Text(stringResource(R.string.ok), Modifier.padding(horizontal = 20.dp, vertical = 10.dp))

@@ -37,6 +37,9 @@ import org.videolan.vlc.gui.dialogs.PlaybackSpeedDialog
 import org.videolan.vlc.gui.dialogs.VideoTracksDialog.TrackType
 import org.videolan.vlc.gui.helpers.UiTools
 import org.videolan.vlc.gui.preferences.EXTRA_PREF_END_POINT
+import org.videolan.vlc.gui.view.TvEdgeBump
+import org.videolan.vlc.gui.view.TvEdgeDirection
+import org.videolan.vlc.gui.view.TvEdgeKeys
 import org.videolan.vlc.gui.view.TvFocusFrameLayout
 import org.videolan.vlc.media.Progress
 import java.text.SimpleDateFormat
@@ -82,8 +85,11 @@ internal class TvPlayerHudDelegate(
         tabPending = null
         if (isPanelVisible && target != null && tabButton(target).hasFocus()) changeTab(target)
     }
+    private val edgeKeys = TvEdgeKeys()
     private val auxiliary = listOf(R.id.tv_hud_aspect, R.id.tv_hud_queue, R.id.tv_hud_options)
         .map { root.findViewById<View>(it) }
+    private val controls = listOf(rewind, play, forward, audio, subtitles, speed) + auxiliary
+    private val subtitleStyle = panel.findViewById<View>(R.id.tv_hud_subtitle_style)
     private val endFormatter = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val progressObserver = Observer<Progress> { refresh() }
     private val refreshTracks = Runnable { refresh(includeTracks = true) }
@@ -151,12 +157,16 @@ internal class TvPlayerHudDelegate(
         panel.findViewById<View>(R.id.tv_hud_sync_minus).setOnClickListener { adjustSubtitleDelay(-100_000L) }
         panel.findViewById<View>(R.id.tv_hud_sync_reset).setOnClickListener { adjustSubtitleDelay(null) }
         panel.findViewById<View>(R.id.tv_hud_sync_plus).setOnClickListener { adjustSubtitleDelay(100_000L) }
-        panel.findViewById<View>(R.id.tv_hud_subtitle_style).setOnClickListener { showSubtitleStyle() }
+        subtitleStyle.setOnClickListener { showSubtitleStyle() }
 
         for (id in intArrayOf(R.id.tv_hud_seek, R.id.tv_hud_play, R.id.tv_hud_rewind, R.id.tv_hud_forward,
             R.id.tv_hud_audio, R.id.tv_hud_subtitles, R.id.tv_hud_speed, R.id.tv_hud_aspect,
             R.id.tv_hud_queue, R.id.tv_hud_options))
             root.findViewById<View>(id).onFocusChangeListener = restartTimeout
+    }
+
+    fun returnToOptions() {
+        returnFocusId = R.id.tv_hud_options
     }
 
     fun show(service: PlaybackService) {
@@ -175,12 +185,15 @@ internal class TvPlayerHudDelegate(
         refresh()
         if (!wasVisible) {
             val preferred = root.findViewById<View>(returnFocusId)
-            if (preferred?.requestFocus() != true) focusControls()
+            val focused = preferred?.let { if (it.isInTouchMode) it.requestFocusFromTouch() else it.requestFocus() }
+            if (focused != true) focusControls()
             returnFocusId = View.NO_ID
         }
     }
 
     fun hide() {
+        edgeKeys.reset()
+        root.findFocus()?.let { TvEdgeBump.clear(controlVisual(it)) }
         stopObserving()
         root.removeCallbacks(refreshTracks)
         cancelTabSwitch()
@@ -231,6 +244,91 @@ internal class TvPlayerHudDelegate(
 
     fun focusControls() {
         if (!isPanelVisible && !play.requestFocus()) audio.requestFocus()
+    }
+
+    fun interceptDpad(event: KeyEvent): Boolean = edgeKeys.intercept(event) { direction ->
+        val focused = root.findFocus()?.takeIf { isVisible } ?: return@intercept false
+        when {
+            isPanelVisible && panel.hasFocus() -> handlePanelDpad(focused, direction, event.repeatCount == 0)
+            focused in controls -> {
+                val next = when (direction) {
+                    TvEdgeDirection.Left, TvEdgeDirection.Right -> {
+                        val rtl = bottom.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                        val forward = (direction == TvEdgeDirection.Right) != rtl
+                        val index = controls.indexOf(focused)
+                        val candidates = if (forward) index + 1..controls.lastIndex else index - 1 downTo 0
+                        candidates.firstOrNull { canFocusControl(controls[it]) }?.let(controls::get)
+                    }
+                    TvEdgeDirection.Up -> seekBar.takeIf(::canFocusControl)
+                    TvEdgeDirection.Down -> null
+                }
+                if (next?.requestFocus() != true) TvEdgeBump.play(controlVisual(focused), direction)
+                true
+            }
+            focused === seekBar && !direction.horizontal -> {
+                val next = if (direction == TvEdgeDirection.Down) {
+                    play.takeIf(::canFocusControl) ?: controls.firstOrNull(::canFocusControl)
+                } else null
+                if (next?.requestFocus() != true) TvEdgeBump.play(seekBar, direction)
+                true
+            }
+            else -> false
+        }
+    }
+
+    private fun canFocusControl(view: View) = view.isShown && view.isEnabled && view.isFocusable
+
+    private fun controlVisual(view: View): View =
+        if (view === rewind || view === forward) view.parent as View else view
+
+    private fun enterSubtitleActions(): Boolean =
+        canFocusControl(sync) && sync.requestFocus() || canFocusControl(subtitleStyle) && subtitleStyle.requestFocus()
+
+    private fun handlePanelDpad(focused: View, direction: TvEdgeDirection, firstPress: Boolean): Boolean {
+        if (focused === audioTab || focused === subtitleTab) {
+            if (direction == TvEdgeDirection.Down) {
+                val type = if (focused === audioTab) TrackType.AUDIO else TrackType.SPU
+                if (firstPress) {
+                    cancelTabSwitch()
+                    enterTracks = true
+                    changeTab(type)
+                } else if (tab == type && tracks.isVisible && adapter.itemCount == 0 &&
+                    !opening && !enterSubtitleActions()
+                ) TvEdgeBump.play(focused, direction)
+                return true
+            }
+            val edge = direction == TvEdgeDirection.Up ||
+                (direction == TvEdgeDirection.Left && focused === audioTab) ||
+                (direction == TvEdgeDirection.Right && focused === subtitleTab)
+            if (edge) TvEdgeBump.play(focused, direction)
+            return edge
+        }
+
+        val position = tracks.findContainingViewHolder(focused)?.bindingAdapterPosition
+        if (position != null && position != RecyclerView.NO_POSITION) {
+            when {
+                direction == TvEdgeDirection.Up && position == 0 -> {
+                    if (!tabButton(tab).requestFocus()) TvEdgeBump.play(focused, direction)
+                }
+                direction == TvEdgeDirection.Down && position == adapter.itemCount - 1 -> {
+                    if (!enterSubtitleActions()) TvEdgeBump.play(focused, direction)
+                }
+                direction.horizontal -> TvEdgeBump.play(focused, direction)
+                else -> return false
+            }
+            return true
+        }
+
+        val androidDirection = when (direction) {
+            TvEdgeDirection.Left -> View.FOCUS_LEFT
+            TvEdgeDirection.Right -> View.FOCUS_RIGHT
+            TvEdgeDirection.Up -> View.FOCUS_UP
+            TvEdgeDirection.Down -> View.FOCUS_DOWN
+        }
+        val next = FocusFinder.getInstance().findNextFocus(panel, focused, androidDirection)
+        if (next != null && next !== focused) return false
+        TvEdgeBump.play(focused, direction)
+        return true
     }
 
     private fun setPanelVisible(show: Boolean) {
@@ -411,6 +509,7 @@ internal class TvPlayerHudDelegate(
 
     private fun installTrackTab(button: TextView, type: TrackType) {
         button.setOnFocusChangeListener { _, focused ->
+            alignTrackTabLabel(button)
             if (focused) {
                 cancelTabSwitch()
                 if (type != tab) {
@@ -423,16 +522,17 @@ internal class TvPlayerHudDelegate(
             cancelTabSwitch()
             changeTab(type)
         }
-        button.setOnKeyListener { _, key, event ->
-            if (key != KeyEvent.KEYCODE_DPAD_DOWN) false
-            else {
-                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                    cancelTabSwitch()
-                    enterTracks = true
-                    changeTab(type)
-                }
-                true
-            }
+    }
+
+    private fun alignTrackTabLabel(button: TextView) {
+        val padding = button.resources.getDimensionPixelSize(R.dimen.tv_player_tab_label_padding)
+        val lift = if (button.isSelected && !button.isFocused) {
+            button.resources.getDimensionPixelSize(R.dimen.tv_player_tab_label_lift)
+        } else 0
+        val top = padding - lift
+        val bottom = padding + lift
+        if (button.paddingTop != top || button.paddingBottom != bottom) {
+            button.setPaddingRelative(button.paddingStart, top, button.paddingEnd, bottom)
         }
     }
 
@@ -458,6 +558,8 @@ internal class TvPlayerHudDelegate(
         }
         audioTab.isSelected = tab == TrackType.AUDIO
         subtitleTab.isSelected = tab == TrackType.SPU
+        alignTrackTabLabel(audioTab)
+        alignTrackTabLabel(subtitleTab)
         audio.isActivated = audioTab.isSelected
         subtitles.isActivated = subtitleTab.isSelected
         actions.isVisible = subtitleTab.isSelected
@@ -478,6 +580,11 @@ internal class TvPlayerHudDelegate(
                 }
             }
         }
+        emptyTracks.isVisible = !opening && entries.isEmpty() && tab == TrackType.AUDIO
+        sync.isEnabled = !opening && service.spuTrack != "-1"
+        if (!sync.isEnabled) syncControls.isVisible = false
+        sync.text = player.getString(R.string.tv_hud_sync, if (opening) 0.0 else service.spuDelay / 1_000_000.0)
+
         val requestedTab = tab
         val requestedGeneration = generation
         adapter.submitList(entries) {
@@ -495,7 +602,10 @@ internal class TvPlayerHudDelegate(
                 enterTracks = false
                 val savedRow = saved?.let { memory -> entries.indexOfFirst { it.id == memory.focused } } ?: -1
                 val target = if (savedRow >= 0) savedRow else selected.coerceAtLeast(0)
-                if (target in entries.indices) {
+                if (entries.isEmpty()) {
+                    val button = tabButton(tab)
+                    if (button.isFocused && !enterSubtitleActions()) TvEdgeBump.play(button, TvEdgeDirection.Down)
+                } else if (target in entries.indices) {
                     val owner = root.findFocus()
                     val child = trackLayout.findViewByPosition(target)
                     if (child?.isLaidOut == true && !tracks.isLayoutRequested && child.requestFocus()) return@submitList
@@ -508,10 +618,6 @@ internal class TvPlayerHudDelegate(
                 }
             }
         }
-        emptyTracks.isVisible = !opening && entries.isEmpty() && tab == TrackType.AUDIO
-        sync.isEnabled = !opening && service.spuTrack != "-1"
-        if (!sync.isEnabled) syncControls.isVisible = false
-        sync.text = player.getString(R.string.tv_hud_sync, if (opening) 0.0 else service.spuDelay / 1_000_000.0)
     }
 
     private fun selectTrack(row: TrackRow) {
@@ -597,6 +703,10 @@ internal class TvPlayerHudDelegate(
             holder.row.text = item.label
             holder.row.isChecked = item.checked
             holder.row.isActivated = item.checked
+        }
+
+        override fun onViewRecycled(holder: Holder) {
+            TvEdgeBump.clear(holder.row)
         }
 
         class Holder(val row: CheckedTextView) : RecyclerView.ViewHolder(row)

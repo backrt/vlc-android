@@ -82,7 +82,7 @@ internal class CinemaPress {
     }
 
     fun input(modifier: Modifier, enabled: Boolean = true, onFocus: (Boolean) -> Unit = {}) =
-        modifier.onFocusChanged {
+        modifier.cinemaEdgeBoundary().onFocusChanged {
             if (focused != it.isFocused) {
                 focused = it.isFocused
                 if (!focused) keyHeld = false
@@ -151,13 +151,14 @@ internal fun CinemaButton(
     radius: Dp = 50.dp,
     contentAlignment: Alignment = Alignment.Center,
     focusStroke: Dp = CinemaControlFocusStroke,
+    solidFocus: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val press = remember { CinemaPress() }
     val focused = enabled && press.focused
     val pressed = enabled && press.isPressed()
     val active = selected == true
-    val solid = focused && (primary || coreIcon || active)
+    val solid = focused && (primary || coreIcon || active || solidFocus)
     val scale = cinemaControlScale(focused, pressed)
     val activate = press.activation(onClick)
     val interaction = when {

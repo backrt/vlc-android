@@ -27,6 +27,7 @@ package org.videolan.television.ui.compose.composable.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
+import org.videolan.television.ui.compose.composable.components.cinemaRowEdge
 import org.videolan.television.ui.compose.composable.components.CinemaDialog
 import org.videolan.television.ui.compose.composable.components.CinemaDialogAction
 import org.videolan.television.ui.compose.composable.components.visibleMlProgress
@@ -84,7 +85,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -132,6 +132,7 @@ import org.videolan.television.ui.compose.composable.lists.MoreScreen
 import org.videolan.television.ui.compose.composable.lists.PlaylistsList
 import org.videolan.television.ui.compose.composable.lists.VideoListScreen
 import org.videolan.television.ui.compose.composable.lists.focusedCinemaNativeGrid
+import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
 import org.videolan.television.ui.compose.route
 import org.videolan.television.ui.compose.theme.CinemaBlack
 import org.videolan.television.ui.compose.theme.VlcTVTheme
@@ -151,6 +152,7 @@ fun MainScreen(
     onSearch: () -> Unit,
     onSettings: () -> Unit,
     viewModel: MainActivityViewModel? = if (LocalInspectionMode.current) null else hiltViewModel(),
+    updateAvailable: Boolean = false,
 ) {
     val snackbarContent by viewModel?.snackBarFlow?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
     val newStorageDetected by viewModel?.newStorageDetected?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
@@ -173,8 +175,10 @@ fun MainScreen(
             Text(stringResource(org.videolan.vlc.R.string.ml_external_storage_title), style = MaterialTheme.typography.titleLarge)
             Text(message)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                CinemaDialogAction(stringResource(R.string.no), { viewModel?.declineStorage() }, Modifier.focusRequester(decline))
-                CinemaDialogAction(stringResource(R.string.yes), { viewModel?.acceptStorage(newStorageDetected!!) }, primary = true)
+                CinemaDialogAction(stringResource(R.string.no), { viewModel?.declineStorage() },
+                    Modifier.focusRequester(decline).cinemaRowEdge(0, 1, blockUp = true, blockDown = true))
+                CinemaDialogAction(stringResource(R.string.yes), { viewModel?.acceptStorage(newStorageDetected!!) },
+                    Modifier.cinemaRowEdge(1, 1, blockUp = true, blockDown = true), primary = true)
             }
             LaunchedEffect(decline) {
                 withFrameNanos { }
@@ -191,7 +195,7 @@ fun MainScreen(
                 Box(Modifier.fillMaxSize().padding(contentPadding)) {
                     CompositionLocalProvider(LocalTvShowcaseCatalog provides rememberTvShowcaseCatalog()) {
                         MainContent(Modifier.fillMaxSize().padding(bottom = if (scanProgress != null) MlProgressInset else 0.dp),
-                            viewModel, onSearch, onSettings)
+                            viewModel, onSearch, onSettings, updateAvailable)
                     }
                     if (viewModel != null) {
                         MlProgressContent(Modifier.align(Alignment.BottomEnd).padding(16.dp), scanProgress, scanProgress != null)
@@ -209,6 +213,7 @@ private fun MainContent(
     viewModel: MainActivityViewModel?,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
+    updateAvailable: Boolean = false,
 ) {
     val context = LocalContext.current
     val ownerView = LocalView.current
@@ -225,6 +230,7 @@ private fun MainContent(
     val subTabFocus = remember { listOf(TvRoute.Video, TvRoute.Audio, TvRoute.Browse).associateWith { FocusRequester() } }
     val contentFocus = pageFocus.getValue(destination.route)
     val navFocus = remember { FocusRequester() }
+    val selectedTabFocus = remember { FocusRequester() }
     val heroFocus = remember { FocusRequester() }
     var homeShelvesActive by remember { mutableStateOf(false) }
     val contentHasFocus = remember { mutableStateOf(false) }
@@ -242,7 +248,7 @@ private fun MainContent(
     fun leaveFocusedShelf() {
         val grid = ownerView.focusedCinemaNativeGrid() ?: return
         // The top navigation is a stable Compose target while the destination is still mounted.
-        navFocus.requestFocus()
+        navFocus.tryCinemaFocus()
         grid.disarmFocus(restoreFocus = false)
     }
 
@@ -294,10 +300,10 @@ private fun MainContent(
                 tabHasFocus -> true
                 currentDestination() == MainDestination.Home -> {
                     homeShelvesActive = false
-                    heroFocus.requestFocus() || navFocus.requestFocus()
+                    heroFocus.tryCinemaFocus() || navFocus.tryCinemaFocus()
                 }
                 contentHasFocus.value -> true
-                else -> navFocus.requestFocus()
+                else -> navFocus.tryCinemaFocus()
             }
         }
     }
@@ -313,7 +319,7 @@ private fun MainContent(
                 selectTab(TvRoute.Home)
                 focusRequest = TabContentFocus(TvRoute.Home)
             }
-            else -> navFocus.requestFocus()
+            else -> navFocus.tryCinemaFocus()
         }
     }
 
@@ -360,7 +366,7 @@ private fun MainContent(
                         }
                     }
                     .focusProperties {
-                        onExit = { if (requestedFocusDirection == FocusDirection.Up) navFocus.requestFocus() }
+                        onExit = { if (requestedFocusDirection == FocusDirection.Up) navFocus.tryCinemaFocus() }
                     }
                     .focusGroup(),
                 transitionSpec = {
@@ -390,10 +396,10 @@ private fun MainContent(
                     withFrameNanos { }
                     if (focusRequest === request && currentDestination().route == route) {
                         focusRequest = null
-                        val focused = (request.focusHero && heroFocus.requestFocus()) ||
-                            (request.preferTabs && subTabFocus[route]?.requestFocus() == true) ||
-                            nativeEntry.requestFocus() || pageFocus.getValue(route).requestFocus()
-                        if (!focused && !tabHasFocus) navFocus.requestFocus()
+                        val focused = (request.focusHero && heroFocus.tryCinemaFocus()) ||
+                            (request.preferTabs && subTabFocus[route]?.tryCinemaFocus() == true) ||
+                            nativeEntry.requestFocus() || pageFocus.getValue(route).tryCinemaFocus()
+                        if (!focused && !tabHasFocus) navFocus.tryCinemaFocus()
                     }
                 }
                 CompositionLocalProvider(
@@ -404,9 +410,8 @@ private fun MainContent(
                         Box(
                             Modifier.fillMaxSize()
                                 .focusRequester(pageFocus.getValue(route))
-                                .onPreviewKeyEvent { route != currentDestination().route }
                                 .focusProperties {
-                                    if (!active) onEnter = { cancelFocusChange() }
+                                    onEnter = { if (route != currentDestination().route) cancelFocusChange() }
                                 }
                                 .focusRestorer()
                                 .focusGroup(),
@@ -414,7 +419,7 @@ private fun MainContent(
                             if (page == MainDestination.Home) {
                                 savedTabs.SaveableStateProvider(TvRoute.Home.preferenceKey) {
                                     HomeScreen(
-                                        homeModel, homeShelvesActive, { homeShelvesActive = it }, navFocus, horizontal, navBottom, vertical,
+                                        homeModel, homeShelvesActive, { homeShelvesActive = it }, selectedTabFocus, horizontal, navBottom, vertical,
                                         heroWidth, heroBottom - navBottom, artworkPixels, heroFocus, showcaseHero,
                                         onNavigate = ::open,
                                     )
@@ -426,11 +431,11 @@ private fun MainContent(
                                     val listFocus = Modifier.weight(1f).fillMaxWidth().focusRequester(tabContent)
                                         .focusProperties {
                                             onExit = {
-                                                if (requestedFocusDirection == FocusDirection.Up) subTabs?.requestFocus()
+                                                if (requestedFocusDirection == FocusDirection.Up) subTabs?.tryCinemaFocus()
                                             }
                                         }.focusGroup()
                                     key(route) {
-                                        SubTabs(page, subTabs, navFocus, onEnterContent = { if (!nativeEntry.requestFocus()) tabContent.requestFocus() }) { next ->
+                                        SubTabs(page, subTabs, navFocus, onEnterContent = { nativeEntry.requestFocus() || tabContent.tryCinemaFocus() }) { next ->
                                             if (route == currentDestination().route && next != currentDestination()) {
                                                 leaveFocusedShelf()
                                                 stack[stack.lastIndex] = next
@@ -488,6 +493,7 @@ private fun MainContent(
         TopGlassNavigation(
             selected = destination.route,
             navFocus = navFocus,
+            selectedTabFocus = selectedTabFocus,
             contentFocus = subTabFocus[destination.route] ?: contentFocus,
             horizontalInset = horizontal,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = vertical),
@@ -512,6 +518,7 @@ private fun MainContent(
             },
             onSearch = onSearch,
             onSettings = onSettings,
+            updateAvailable = updateAvailable,
         )
     }
 }
@@ -528,7 +535,7 @@ private fun SubTabs(
     destination: MainDestination,
     entryFocus: FocusRequester?,
     navFocus: FocusRequester,
-    onEnterContent: () -> Unit,
+    onEnterContent: () -> Boolean,
     onSelect: (MainDestination) -> Unit,
 ) {
     val labels: List<Int>

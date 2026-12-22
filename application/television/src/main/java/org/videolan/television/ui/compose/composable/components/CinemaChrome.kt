@@ -1,10 +1,7 @@
 package org.videolan.television.ui.compose.composable.components
 
 import org.videolan.television.ui.compose.theme.CinemaWarmLight
-import org.videolan.television.ui.compose.theme.CinemaCopperStart
-import org.videolan.television.ui.compose.theme.CinemaCopperEnd
 import org.videolan.television.ui.compose.theme.CinemaTextMuted
-import org.videolan.television.ui.compose.theme.CinemaFocusTop
 import org.videolan.television.ui.compose.theme.CinemaDepth
 import org.videolan.television.ui.compose.theme.CinemaCopperGlow
 import androidx.annotation.StringRes
@@ -21,8 +18,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,9 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -65,7 +58,7 @@ internal fun CinemaSubpageBar(
     ) {
         GlassIconButton(
             Icons.AutoMirrored.Filled.ArrowBack, R.string.tv_detail_back,
-            down = backDown, modifier = backModifier, onClick = onBack,
+            down = backDown, modifier = backModifier.cinemaRowEdge(0, 1, blockUp = true), onClick = onBack,
         )
         content()
         TvClock()
@@ -98,9 +91,11 @@ internal fun CinemaFilterTabs(
     modifier: Modifier = Modifier,
     entryFocus: FocusRequester? = null,
     up: FocusRequester? = null,
-    onEnterContent: (() -> Unit)? = null,
+    onEnterContent: (() -> Boolean)? = null,
+    canEnterContent: (Int) -> Boolean = { true },
     onSelect: (Int) -> Unit,
-) = CinemaTextTabs(labels.map { stringResource(it) }, selected, modifier, entryFocus, up, onEnterContent, onSelect)
+) = CinemaTextTabs(labels.map { stringResource(it) }, selected, modifier, entryFocus, up, onEnterContent,
+    canEnterContent = canEnterContent, onSelect = onSelect)
 
 @Composable
 internal fun CinemaTextTabs(
@@ -109,7 +104,9 @@ internal fun CinemaTextTabs(
     modifier: Modifier = Modifier,
     entryFocus: FocusRequester? = null,
     up: FocusRequester? = null,
-    onEnterContent: (() -> Unit)? = null,
+    onEnterContent: (() -> Boolean)? = null,
+    exitEnd: Boolean = false,
+    canEnterContent: (Int) -> Boolean = { true },
     onSelect: (Int) -> Unit,
 ) {
     val selection = rememberCinemaTabSelection(selected, onSelect, onEnterContent)
@@ -121,11 +118,13 @@ internal fun CinemaTextTabs(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         labels.forEachIndexed { index, label ->
+            val canEnter = canEnterContent(index)
             CinemaFilterTab(
                 label, index == selected,
                 modifier = Modifier.tabItemFocus(requesters[index], entryFocus.takeIf { index == selected })
+                    .cinemaRowEdge(index, labels.lastIndex, exitEnd = exitEnd, blockDown = !canEnter)
                     .focusProperties { if (up != null) this.up = up }
-                    .cinemaTabKeys(selection, index, Key.DirectionDown.takeIf { onEnterContent != null }),
+                    .cinemaTabKeys(selection, index, Key.DirectionDown.takeIf { canEnter }, onEnterContent),
                 onFocus = { selection.onFocus(index, it) },
                 onClick = { selection.commit(index) },
             )
@@ -179,28 +178,4 @@ internal fun CinemaAction(
             Text(label)
         }
     }
-}
-
-
-@Composable
-internal fun CinemaSwitchIndicator(checked: Boolean, enabled: Boolean = true) {
-    Switch(
-        checked = checked,
-        onCheckedChange = null,
-        enabled = enabled,
-        modifier = if (checked && enabled) Modifier.drawWithCache {
-            val radius = 16.dp.toPx()
-            val track = Size(52.dp.toPx(), radius * 2)
-            val start = Offset((size.width - track.width) / 2, (size.height - track.height) / 2)
-            val brush = Brush.horizontalGradient(listOf(CinemaCopperStart, CinemaCopperEnd), start.x, start.x + track.width)
-            onDrawBehind { drawRoundRect(brush, start, track, CornerRadius(radius)) }
-        } else Modifier,
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = CinemaFocusTop,
-            checkedTrackColor = Color.Transparent,
-            uncheckedThumbColor = CinemaTextMuted,
-            uncheckedTrackColor = CinemaBlack,
-            uncheckedBorderColor = CinemaTextMuted.copy(alpha = .55f),
-        ),
-    )
 }

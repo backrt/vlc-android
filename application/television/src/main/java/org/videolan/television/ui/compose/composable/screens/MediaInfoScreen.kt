@@ -24,6 +24,7 @@
 
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.components.cinemaRowEdge
 import org.videolan.television.ui.compose.theme.CinemaBlack
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
@@ -140,7 +141,6 @@ internal fun MediaInfoScreen(
     val relatedScroll = rememberCinemaShelfSelection()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val cards = if (tab == 0) chapters else related
-    laneFocus.trackOrder(if (cards.isEmpty()) emptyList() else listOf(laneKey))
     LaunchedEffect(Unit) { playFocus.requestFocus() }
 
     val overscan = VlcTVTheme.dimens.cinemaOverscanFraction
@@ -159,7 +159,7 @@ internal fun MediaInfoScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, R.string.tv_detail_back,
-                        down = playFocus, modifier = Modifier.focusRequester(backFocus),
+                        down = playFocus, modifier = Modifier.focusRequester(backFocus).cinemaRowEdge(0, 0, blockUp = true),
                         size = 34.dp, onClick = onBack)
                     Text(header.breadcrumb, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                         color = CinemaTextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -176,7 +176,8 @@ internal fun MediaInfoScreen(
                         Modifier.padding(horizontal = inset)
                             .onShelfDpad(Key.DirectionUp) { laneFocus.focusControl(playFocus) },
                         entryFocus = tabsFocus,
-                        onEnterContent = { if (cards.isNotEmpty()) laneFocus.focusLane(laneKey) },
+                        canEnterContent = { index -> if (index == 0) chapters.isNotEmpty() else related.isNotEmpty() },
+                        onEnterContent = { cards.isNotEmpty() && laneFocus.focusLane(laneKey) },
                         onSelect = { tab = it },
                     )
                     if (cards.isEmpty()) {
@@ -202,7 +203,6 @@ internal fun MediaInfoScreen(
                             selection = laneFocus.rememberSelection(laneKey, if (tab == 0) chapterScroll else relatedScroll),
                             artworkHeight = cardWidth / (16f / 9f), verticalInset = 8.dp,
                             onMoveUp = { laneFocus.focusControl(tabsFocus) },
-                            onMoveDown = { true },
                             loadArtwork = { card ->
                                 tiles[card.key]?.media?.let { loadArtwork?.invoke(it) }
                                     ?.let { MediaArtwork(it, ArtworkPalette.fallback) }
@@ -268,7 +268,7 @@ private fun DetailStage(
         ) {
             CinemaAction(
                 if (header.resume) R.string.tv_cinema_continue_playing else R.string.tv_detail_play_now,
-                Icons.Default.PlayArrow, Modifier.focusRequester(playFocus).then(directions),
+                Icons.Default.PlayArrow, Modifier.focusRequester(playFocus).cinemaRowEdge(0, 1).then(directions),
                 prominent = true, onClick = onPlay,
             )
             if (onPlayFromStart != null) CinemaAction(R.string.play_from_start, null, directions, onClick = onPlayFromStart)
@@ -282,7 +282,8 @@ private fun DetailStage(
                 modifier = directions, selected = header.favorite, onClick = onFavorite,
             )
             GlassIconButton(Icons.Default.Info, R.string.info,
-                modifier = if (infoFocus != null) directions.focusRequester(infoFocus) else directions, onClick = onInfo)
+                modifier = directions.cinemaRowEdge(1, 1)
+                    .then(if (infoFocus != null) Modifier.focusRequester(infoFocus) else Modifier), onClick = onInfo)
         }
     }
 }

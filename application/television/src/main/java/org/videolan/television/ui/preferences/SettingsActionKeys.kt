@@ -25,6 +25,7 @@
 package org.videolan.television.ui.preferences
 
 // Keys of the settings that run an action instead of storing a value
+const val KEY_ACTION_APP_UPDATE = "tv_app_update"
 const val KEY_ACTION_DIRECTORIES = "directories"
 const val KEY_ACTION_PERMISSIONS = "permissions"
 const val KEY_ACTION_AUDIO_DUCKING = "audio_ducking"

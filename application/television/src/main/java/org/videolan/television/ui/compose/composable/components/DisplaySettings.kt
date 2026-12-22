@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -211,9 +212,7 @@ fun DisplaySettingsContent(
             DisplaySettingsLine(
                 painterResource(R.drawable.ic_sort_artist),
                 stringResource(R.string.artists_show_all_title),
-                endView = {
-                    CinemaSwitchIndicator(showAllArtists)
-                }
+                checked = showAllArtists,
             ) { onShowAllClicked() }
         }
 
@@ -224,9 +223,8 @@ fun DisplaySettingsContent(
                 onlyFavs = !onlyFavs
                 onOnlyFavsChange(onlyFavs)
             }
-            DisplaySettingsLine(painterResource(R.drawable.ic_fav_remove), stringResource(R.string.show_only_favs), endView = {
-                CinemaSwitchIndicator(onlyFavs)
-            }, onClick = { onFavClicked() })
+            DisplaySettingsLine(painterResource(R.drawable.ic_fav_remove), stringResource(R.string.show_only_favs),
+                checked = onlyFavs, onClick = onFavClicked)
         }
 
         //Only multimedia
@@ -236,9 +234,8 @@ fun DisplaySettingsContent(
                 onlyMultimedia = !onlyMultimedia
                 onOnlyMultimediaChange(onlyMultimedia)
             }
-            DisplaySettingsLine(painterResource(R.drawable.ic_multimedia), stringResource(R.string.browser_show_all_title), endView = {
-                CinemaSwitchIndicator(onlyMultimedia)
-            }, onClick = { onMultimediaClicked() })
+            DisplaySettingsLine(painterResource(R.drawable.ic_multimedia), stringResource(R.string.browser_show_all_title),
+                checked = onlyMultimedia, onClick = onMultimediaClicked)
         }
         //Show hidden
         if (current == MediaListEntry.BROWSER) {
@@ -247,9 +244,8 @@ fun DisplaySettingsContent(
                 showHiddenFiles = !showHiddenFiles
                 onShowHiddenFilesChange(showHiddenFiles)
             }
-            DisplaySettingsLine(painterResource(R.drawable.ic_hidden), stringResource(R.string.browser_show_hidden_files_title), endView = {
-                CinemaSwitchIndicator(showHiddenFiles)
-            }, onClick = { onShowHiddenFilesClicked() })
+            DisplaySettingsLine(painterResource(R.drawable.ic_hidden), stringResource(R.string.browser_show_hidden_files_title),
+                checked = showHiddenFiles, onClick = onShowHiddenFilesClicked)
         }
         VideoGroupingItem(current, inGrouping) { newEntry, videoGroupingType ->
             onGroupingChange(newEntry, videoGroupingType)
@@ -427,11 +423,12 @@ private fun VideoGroupingItem(
 @Composable
 fun DisplaySettingsLine(
     painter: Painter, text: String, subtitle: String? = null, modifier: Modifier = Modifier,
-    endView: @Composable (() -> Unit)? = null, onClick: () -> Unit,
+    endView: @Composable (() -> Unit)? = null, checked: Boolean? = null, onClick: () -> Unit,
 ) {
     CinemaButton(
         onClick, modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 48.dp),
         contentAlignment = Alignment.CenterStart, focusStroke = 2.5.dp,
+        selected = checked, role = if (checked == null) Role.Button else Role.Switch,
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painter, null, Modifier.padding(end = 12.dp).size(24.dp))
@@ -439,7 +436,11 @@ fun DisplaySettingsLine(
                 Text(text)
                 if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall)
             }
-            endView?.invoke()
+            if (checked != null) {
+                Box(Modifier.padding(start = CinemaSwitchGeometry.LabelGapDp.dp)) {
+                    CinemaSwitchIndicator(checked)
+                }
+            } else endView?.invoke()
         }
     }
 }

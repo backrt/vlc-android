@@ -29,17 +29,13 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.graphics.res.animatedVectorResource
-import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
-import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -48,10 +44,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import org.videolan.television.ui.compose.theme.CinemaBlack
 import org.videolan.vlc.R
 
 @Composable
@@ -83,23 +81,17 @@ fun SplashScreen(content: @Composable () -> Unit) {
     ) { visible ->
 
         if (visible) {
-            val image = AnimatedImageVector.animatedVectorResource(R.drawable.launch_screen_anim)
-            var atEnd by remember { mutableStateOf(false) }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
+                    .background(CinemaBlack)
             ) {
                 Image(
-                    painter = rememberAnimatedVectorPainter(image, atEnd),
+                    painter = painterResource(R.drawable.cinevault_mark),
                     contentDescription = stringResource(R.string.app_name),
-                    contentScale = ContentScale.Crop
+                    modifier = Modifier.size(100.dp)
                 )
-            }
-            DisposableEffect(Unit) {
-                atEnd = !atEnd
-                onDispose { }
             }
         } else
             content()

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_update_title">App update</string>
+    <string name="tv_update_found">New version available</string>
+    <string name="tv_update_found_version">New version v%1$s</string>
+    <string name="tv_update_current">Current version %1$s</string>
+    <string name="tv_update_target">New version %1$s</string>
+    <string name="tv_update_checked">Last checked %1$s</string>
+    <string name="tv_update_mirror">Mirror acceleration</string>
+    <string name="tv_update_check">Check for updates</string>
+    <string name="tv_update_checking">Checking for updates…</string>
+    <string name="tv_update_refresh">Check again</string>
+    <string name="tv_update_latest">You have the latest version.</string>
+    <string name="tv_update_recommended">Updating is recommended for this version.</string>
+    <string name="tv_update_back">Back</string>
+    <string name="tv_update_download">Download now</string>
+    <string name="tv_update_retry">Retry download</string>
+    <string name="tv_update_downloading">Downloading update…</string>
+    <string name="tv_update_percent">%1$d%%</string>
+    <string name="tv_update_resume">Interrupted downloads can resume.</string>
+    <string name="tv_update_cancel">Cancel download</string>
+    <string name="tv_update_cancelling">Cancelling download…</string>
+    <string name="tv_update_cancelled">Download cancelled.</string>
+    <string name="tv_update_verifying">Verifying update…</string>
+    <string name="tv_update_ready">Update verified and ready to install.</string>
+    <string name="tv_update_install">Install now</string>
+    <string name="tv_update_authorize">Open permission settings</string>
+    <string name="tv_update_permission">Allow VLC Community to install apps from this source.</string>
+    <string name="tv_update_install_failed">Could not open the system installer or permission settings.</string>
+    <string name="tv_update_check_failed">Could not check for updates. Try again.</string>
+    <string name="tv_update_download_failed">Download interrupted. Retry to continue.</string>
+    <string name="tv_update_incompatible">The update does not match this VLC Community installation.</string>
+    <string name="tv_update_integrity">The APK failed verification. Download it again.</string>
+    <string name="tv_update_storage">Could not write the update. Check available storage.</string>
+</resources>

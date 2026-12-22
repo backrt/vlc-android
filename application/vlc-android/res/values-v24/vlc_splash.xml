@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="drawable" name="vlc_splash_mark">@drawable/cinevault_mark</item>
+</resources>

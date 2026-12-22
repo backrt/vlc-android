@@ -1,5 +1,7 @@
 package org.videolan.television.ui.compose.composable.screens
 
+import org.videolan.television.ui.compose.composable.components.cinemaEdgeBoundary
+import org.videolan.television.ui.compose.composable.components.cinemaHorizontalEdges
 import org.videolan.television.ui.compose.composable.components.CinemaDialog
 import org.videolan.television.ui.compose.composable.components.CinemaDialogAction
 import androidx.compose.foundation.border
@@ -108,9 +110,12 @@ internal fun MediaInfoPanel(
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                        if (tracksOnly && onDownload != null) CinemaAction(R.string.download_subtitles, null, onClick = onDownload)
-                        if (tracksOnly && onOpenPlayer != null) CinemaAction(R.string.tv_detail_select_in_player, null, onClick = onOpenPlayer)
-                        CinemaDialogAction(stringResource(R.string.close), onDismiss, Modifier.focusRequester(close))
+                        if (tracksOnly && onDownload != null) CinemaAction(R.string.download_subtitles, null,
+                            modifier = Modifier.cinemaHorizontalEdges(start = true, end = false, blockDown = true), onClick = onDownload)
+                        if (tracksOnly && onOpenPlayer != null) CinemaAction(R.string.tv_detail_select_in_player, null,
+                            modifier = Modifier.cinemaHorizontalEdges(start = onDownload == null, end = false, blockDown = true), onClick = onOpenPlayer)
+                        CinemaDialogAction(stringResource(R.string.close), onDismiss, Modifier.focusRequester(close)
+                            .cinemaHorizontalEdges(start = !tracksOnly || (onDownload == null && onOpenPlayer == null), end = true, blockDown = true))
                     }
                 }
         LaunchedEffect(Unit) { close.requestFocus() }
@@ -152,7 +157,7 @@ private fun PanelEntry(title: String, values: List<String>) {
             .onFocusChanged { focused = it.isFocused }
             .background(if (focused) PanelFocus else Color.Transparent)
             .border(if (focused) 2.5.dp else 0.dp, if (focused) CinemaFocusRim else Color.Transparent, PanelEntryShape)
-            .focusable().padding(12.dp),
+            .cinemaEdgeBoundary().focusable().padding(12.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)

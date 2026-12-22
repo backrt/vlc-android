@@ -246,10 +246,7 @@ fun MediaListSidePanel(modifier: Modifier = Modifier, content: MediaListSidePane
                     stringResource(R.string.scroll_to_top),
                     modifier = Modifier
                         .focusRequester(focusRequester = focusRequester)
-                        .focusProperties {
-                            up = FocusRequester.Cancel
-                            if (itemCount == 1) down = FocusRequester.Cancel
-                        },
+                        .cinemaEdgeBoundary(blockUp = true, blockDown = itemCount == 1),
                     vectorImage = Icons.Outlined.ArrowUpward,
                     horizontalTooltip = true
                 ) {
@@ -267,7 +264,7 @@ fun MediaListSidePanel(modifier: Modifier = Modifier, content: MediaListSidePane
                     val isLast = currentIndex == itemCount - 1
                     LabeledIconButton(
                         stringResource(R.string.resume_playback_short_title), 
-                        modifier = Modifier.focusProperties { if (isLast) down = FocusRequester.Cancel },
+                        modifier = Modifier.cinemaEdgeBoundary(blockDown = isLast),
                         painterResource = painterResource(R.drawable.ic_resume_playback),
                         horizontalTooltip = true
                     ) {
@@ -281,7 +278,7 @@ fun MediaListSidePanel(modifier: Modifier = Modifier, content: MediaListSidePane
                     val isLast = currentIndex == itemCount - 1
                     LabeledIconButton(
                         stringResource(if (isFavorite) R.string.favorites_remove else R.string.favorites_add),
-                        modifier = Modifier.focusProperties { if (isLast) down = FocusRequester.Cancel },
+                        modifier = Modifier.cinemaEdgeBoundary(blockDown = isLast),
                         painterResource = painterResource(if (isFavorite) R.drawable.ic_fav_remove else R.drawable.ic_fav_add),
                         selected = isFavorite,
                         horizontalTooltip = true
@@ -295,7 +292,7 @@ fun MediaListSidePanel(modifier: Modifier = Modifier, content: MediaListSidePane
                     val isLast = currentIndex == itemCount - 1
                     LabeledIconButton(
                         stringResource(R.string.display_settings), 
-                        modifier = Modifier.focusRequester(displaySettings).focusProperties { if (isLast) down = FocusRequester.Cancel },
+                        modifier = Modifier.focusRequester(displaySettings).cinemaEdgeBoundary(blockDown = isLast),
                         painterResource = painterResource(R.drawable.ic_display_settings),
                         horizontalTooltip = true
                     ) {

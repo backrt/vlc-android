@@ -1,7 +1,10 @@
 package org.videolan.television.ui
 
+import org.videolan.television.ui.compose.composable.components.cinemaEdgeBoundary
+import org.videolan.television.ui.compose.composable.components.cinemaRowEdge
 import org.videolan.television.ui.compose.composable.components.CineVaultMark
 import android.content.Intent
+import org.videolan.television.update.AppUpdateActivity
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.border
@@ -24,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Icon
@@ -39,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -54,7 +59,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -121,7 +125,12 @@ class AboutActivity : TvAutoSizeActivity() {
                             }
                         }
                     }
-                    AboutAction(TvR.string.tv_about_version, Icons.Default.Info, Modifier.focusRequester(version)) { dialog = AboutDocument.Version }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AboutAction(TvR.string.tv_about_version, Icons.Default.Info,
+                            Modifier.weight(1f).focusRequester(version), lastIndex = 1) { dialog = AboutDocument.Version }
+                        AboutAction(TvR.string.tv_update_check, Icons.Default.SystemUpdate, Modifier.weight(1f),
+                            index = 1, lastIndex = 1) { startActivity(Intent(this@AboutActivity, AppUpdateActivity::class.java)) }
+                    }
                     AboutAction(R.string.about_license, Icons.Default.Shield, Modifier.focusRequester(license)) { dialog = AboutDocument.License }
                     AboutAction(R.string.authors, Icons.Default.People) { startActivity(Intent(this@AboutActivity, AuthorsActivity::class.java)) }
                     AboutAction(R.string.libraries, Icons.Default.Code) { startActivity(Intent(this@AboutActivity, LibrariesActivity::class.java)) }
@@ -199,7 +208,7 @@ class AboutActivity : TvAutoSizeActivity() {
                             Modifier.fillMaxWidth().heightIn(max = readingHeight)
                                 .focusRequester(page)
                                 .onFocusChanged { reading = it.isFocused }
-                                .focusProperties { down = close }
+                                .cinemaEdgeBoundary().focusProperties { down = close }
                                 .onPreviewKeyEvent { event ->
                                     val delta = when (event.key) {
                                         Key.DirectionUp -> -1
@@ -219,9 +228,10 @@ class AboutActivity : TvAutoSizeActivity() {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                             CinemaAction(
                                 if (release) R.string.more else R.string.official_website, null,
-                                Modifier.focusProperties { up = page }, onClick = onMore,
+                                Modifier.cinemaRowEdge(0, 1, blockDown = true).focusProperties { up = page }, onClick = onMore,
                             )
-                            CinemaAction(R.string.close, null, Modifier.focusRequester(close).focusProperties { up = page }, onClick = onDismiss)
+                            CinemaAction(R.string.close, null, Modifier.focusRequester(close).cinemaRowEdge(1, 1, blockDown = true)
+                                .focusProperties { up = page }, onClick = onDismiss)
                         }
                     }
                 }
@@ -234,8 +244,11 @@ class AboutActivity : TvAutoSizeActivity() {
 }
 
 @Composable
-private fun AboutAction(label: Int, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    CinemaButton(onClick, modifier.fillMaxWidth().heightIn(min = 42.dp), radius = 14.dp, contentAlignment = Alignment.CenterStart) {
+private fun AboutAction(
+    label: Int, icon: ImageVector, modifier: Modifier = Modifier, index: Int = 0, lastIndex: Int = 0, onClick: () -> Unit,
+) {
+    CinemaButton(onClick, modifier.cinemaRowEdge(index, lastIndex).fillMaxWidth().heightIn(min = 42.dp),
+        radius = 14.dp, contentAlignment = Alignment.CenterStart) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
