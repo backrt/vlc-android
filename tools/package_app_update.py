@@ -43,6 +43,19 @@ def sdk_tools(sdk, version=None):
     raise ValueError("Android SDK build-tools with aapt and apksigner are required")
 
 
+def verified_signer_sha256(output, debug=False):
+    signer_label = r"(?:Signer #\d+ |V[1-4](?:\.\d+)? Signer: )"
+    certificates = {
+        digest.lower()
+        for digest in re.findall(r"^" + signer_label + r"certificate SHA-256 digest: ([a-fA-F0-9]{64})$", output, re.M)
+    }
+    if len(certificates) != 1 or not re.search(r"^Number of signers: 1$", output, re.M):
+        raise ValueError("Exactly one verified APK signer is required")
+    if not debug and re.search(r"^" + signer_label + r"certificate DN:.*\bCN=Android Debug\b", output, re.M):
+        raise ValueError("Android debug signing certificate cannot be published")
+    return next(iter(certificates))
+
+
 def inspect(apk, tools, debug=False):
     if not apk.is_file() or not 0 < apk.stat().st_size <= MAX_APK:
         raise ValueError(f"Invalid APK size or path: {apk}")
@@ -64,16 +77,11 @@ def inspect(apk, tools, debug=False):
     if debuggable != debug:
         raise ValueError("APK debuggable flag does not match the requested release mode")
     verified = run(apksigner, "verify", "--verbose", "--print-certs", apk)
-    signer_label = r"(?:Signer #\d+ |V\d+\.\d+ Signer: )"
-    certificates = set(re.findall(signer_label + r"certificate SHA-256 digest: ([a-fA-F0-9]{64})$", verified, re.M))
-    if len(certificates) != 1 or not re.search(r"^Number of signers: 1$", verified, re.M):
-        raise ValueError("Exactly one verified APK signer is required")
-    if not debug and re.search(signer_label + r"certificate DN:.*\bCN=Android Debug\b", verified, re.M):
-        raise ValueError("Android debug signing certificate cannot be published")
+    signer = verified_signer_sha256(verified, debug)
     native = re.search(r"^native-code: (.+)$", badging, re.M)
     return {
         "packageName": package[1], "versionCode": int(package[2]), "versionName": package[3],
-        "minSdk": int(sdk[1]), "signingCertificateSha256": next(iter(certificates)).lower(),
+        "minSdk": int(sdk[1]), "signingCertificateSha256": signer,
         "sizeBytes": apk.stat().st_size, "sha256": sha256(apk),
         "nativeAbis": set(re.findall(r"'([^']+)'", native[1])) if native else set(),
     }

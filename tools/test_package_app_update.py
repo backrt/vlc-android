@@ -10,7 +10,55 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from package_app_update import MANIFEST_PATH, PREFIX, assemble, inspect, sdk_tools, verify_stage, write_package
+from package_app_update import (
+    MANIFEST_PATH, PREFIX, assemble, inspect, sdk_tools, verified_signer_sha256, verify_stage, write_package,
+)
+
+
+class ApksignerOutputTest(unittest.TestCase):
+    def test_legacy_signer_certificate_digest(self):
+        digest = "ab" * 32
+        output = f"Number of signers: 1\nSigner #1 certificate SHA-256 digest: {digest}\n"
+        self.assertEqual(digest, verified_signer_sha256(output))
+
+    def test_v2_certificate_digest_ignores_public_key_digest(self):
+        digest = "ab" * 32
+        output = (
+            f"Number of signers: 1\nV2 Signer: certificate SHA-256 digest: {digest}\n"
+            f"V2 Signer: public key SHA-256 digest: {'cd' * 32}\n"
+        )
+        self.assertEqual(digest, verified_signer_sha256(output))
+        with self.assertRaisesRegex(ValueError, "Exactly one verified APK signer"):
+            verified_signer_sha256(output.replace("certificate SHA-256", "public key SHA-256"))
+
+    def test_duplicate_certificate_across_schemes_is_counted_once(self):
+        digest = "ab" * 32
+        output = f"Number of signers: 1\nV1 Signer: certificate SHA-256 digest: {digest.upper()}\n"
+        for scheme in ("V2", "V3", "V3.0", "V3.1", "V4"):
+            output += f"{scheme} Signer: certificate SHA-256 digest: {digest}\n"
+        self.assertEqual(digest, verified_signer_sha256(output))
+
+    def test_rejects_distinct_certs_and_multiple_reported_signers(self):
+        certs = (
+            f"V1 Signer: certificate SHA-256 digest: {'ab' * 32}\n"
+            f"V2 Signer: certificate SHA-256 digest: {'cd' * 32}\n"
+        )
+        for output in (
+            "Number of signers: 1\n" + certs,
+            "Number of signers: 2\n" + certs.replace("cd" * 32, "ab" * 32),
+        ):
+            with self.subTest(output=output), self.assertRaisesRegex(ValueError, "Exactly one verified APK signer"):
+                verified_signer_sha256(output)
+
+    def test_v2_debug_certificate_still_rejected_for_release(self):
+        digest = "ab" * 32
+        output = (
+            "Number of signers: 1\nV2 Signer: certificate DN: CN=Android Debug, O=Android, C=US\n"
+            f"V2 Signer: certificate SHA-256 digest: {digest}\n"
+        )
+        with self.assertRaisesRegex(ValueError, "Android debug signing certificate"):
+            verified_signer_sha256(output)
+        self.assertEqual(digest, verified_signer_sha256(output, debug=True))
 
 
 class PackageAppUpdateTest(unittest.TestCase):
