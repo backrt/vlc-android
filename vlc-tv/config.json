@@ -1,19 +1,26 @@
 {
   "packageName": "org.videolan.vlc",
-  "versionName": "3.80.0 Alpha 8",
-  "versionCode": 13800085,
+  "versionName": "3.80.0 Alpha 9",
+  "versionCode": 13800096,
   "minSdk": 23,
   "signingCertificateSha256": "3bc62d224421f87328e3bbd645c246f8111267ab840514dcd729a9fcb177f469",
   "forceUpdate": false,
   "minSupportedVersionCode": 0,
   "abis": {
+    "arm64-v8a": {
+      "url": "https://github.com/backrt/vlc-android/releases/download/vlc-tv-v3.80.0-Alpha-9-vc13800096/vlc-tv-3.80.0-Alpha-9-arm64-v8a.apk",
+      "sha256": "ec4aea7885eddf06db1e309954905686aab1178c9f7bc6cda53d430e92c30894",
+      "sizeBytes": 90516379,
+      "versionCode": 13800096,
+      "minSdk": 23
+    },
     "armeabi-v7a": {
-      "url": "https://github.com/backrt/vlc-android/releases/download/vlc-tv-v3.80.0-Alpha-8-vc13800085/vlc-tv-3.80.0-Alpha-8-armeabi-v7a.apk",
-      "sha256": "3dcee445d2cdd8a72110c796297a7f6a6f6583c3200793e95aa8816a41a6f5f6",
-      "sizeBytes": 83830508,
-      "versionCode": 13800085,
+      "url": "https://github.com/backrt/vlc-android/releases/download/vlc-tv-v3.80.0-Alpha-9-vc13800096/vlc-tv-3.80.0-Alpha-9-armeabi-v7a.apk",
+      "sha256": "39da56394234209ff828c0541805388fb2a82116f3032ba308efb3df023ace65",
+      "sizeBytes": 83830506,
+      "versionCode": 13800095,
       "minSdk": 23
     }
   },
-  "releaseNotes": "1. 全新扁平矢量 VLC 社区版图标、TV 横幅与冷启动闪屏\n2. 播放设置丝绒抽屉、全局焦点边界回弹与焦点体验优化\n3. 正式打通 GitHub 多源对冲与断点续传自更新闭环"
+  "releaseNotes": "1. 全新扁平矢量 VLC 社区版图标、TV 横幅与冷启动闪屏\n2. 播放设置丝绒抽屉、全局焦点边界回弹与 Hero 上下键优化\n3. 正式支持 armeabi-v7a + arm64-v8a 双架构智能选包与 Android 9+ 签名校验自更新"
 }
