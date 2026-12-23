@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - name: Verify staged APKs and production signer
         env:
-          VLC_TV_SIGNER_SHA256: ${{ vars.VLC_TV_SIGNER_SHA256 }}
+          VLC_TV_SIGNER_SHA256: ${{ vars.VLC_TV_SIGNER_SHA256 || '3bc62d224421f87328e3bbd645c246f8111267ab840514dcd729a9fcb177f469' }}
         run: |
           tag="${GITHUB_REF_NAME##*/}"
           python3 tools/package_app_update.py --verify-stage tv-app-upload --tag "$tag" \
