@@ -8,6 +8,7 @@ import android.content.pm.SigningInfo
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
@@ -23,6 +24,24 @@ import java.util.zip.ZipOutputStream
 @Suppress("DEPRECATION")
 class AppUpdateManifestTest {
     @get:Rule val temp = TemporaryFolder()
+
+    @Test fun dynamicMirrorPrefixesNormalizeAndFilterWithoutChangingApkIdentity() {
+        val values = listOf(
+            "https://GH-PROXY.ORG", "https://gh-proxy.org/", "https://mirror.example.org/update",
+            "http://mirror.example.org/", "https://127.0.0.1/", "https://10.0.0.1/", "https://[::1]/",
+            "https://test.localhost/", "https://proxy.internal/", "https://mirror.example.org:443/",
+            "https://user@mirror.example.org/", "https://mirror.example.org/?token=1", "https://mirror.example.org/#top",
+            "https://mirror.example.org/../", "https://mirror.example.org/%2e/", "https://mirror.example.org//path/",
+            "https://mirror.example.org/https://github.com/", " https://mirror.example.org/",
+        )
+        val mirrors = JsonArray(values.map(::JsonPrimitive) + JsonPrimitive(123))
+        val release = AppUpdateManifest.parse(updateJson("mirrorPrefixes" to mirrors), installed)
+        assertEquals(listOf("https://gh-proxy.org/", "https://mirror.example.org/update/"), release.mirrorPrefixes)
+        val old = AppUpdateManifest.parse(updateJson("mirrorPrefixes" to JsonPrimitive("invalid shape")), installed)
+        assertTrue(old.mirrorPrefixes.isEmpty())
+        assertTrue(release.sameApk(old))
+        validateManifestContinuity(release, old)
+    }
 
     @Test fun acceptsVlcVersionNamesAndOptionalNotes() {
         for (name in listOf("3.80.0", "3.80.0-Alpha-7", "3.80.0 Alpha 7")) {

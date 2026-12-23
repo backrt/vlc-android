@@ -1,6 +1,7 @@
 package org.videolan.television.update
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -11,7 +12,9 @@ import java.util.Locale
 
 internal const val RELEASE_PREFIX = "https://github.com/backrt/vlc-android/releases/download/"
 internal const val MANIFEST_PATH = "vlc-tv/config.json"
+internal const val RAW_MANIFEST_URL = "https://raw.githubusercontent.com/backrt/vlc-android/update-manifest/$MANIFEST_PATH"
 internal const val MAX_MANIFEST_BYTES = 64 * 1024
+internal val defaultProxyPrefixes = listOf("https://gh-proxy.org/", "https://gh-proxy.com/")
 private const val MAX_APK_BYTES = 256L * 1024 * 1024
 private val hashPattern = Regex("[a-fA-F0-9]{64}")
 private val versionPattern = Regex("[0-9A-Za-z][0-9A-Za-z._+ -]{0,79}")
@@ -19,6 +22,9 @@ private val tagPattern = Regex("[0-9A-Za-z][0-9A-Za-z._+-]{0,127}")
 private val filenamePattern = Regex("[0-9A-Za-z][0-9A-Za-z._+-]{0,155}\\.apk")
 private val abiPattern = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
 private val testPattern = Regex("http://127\\.0\\.0\\.1:[1-9][0-9]{0,4}/")
+private val proxyPattern = Regex("https://([A-Za-z0-9.-]+)(/[A-Za-z0-9._~+/-]*)?")
+private val dnsLabel = Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+private val privateDnsSuffixes = setOf("localhost", "local", "localdomain", "internal", "lan", "home", "arpa", "onion")
 
 internal data class InstalledApp(
     val packageName: String,
@@ -46,6 +52,7 @@ internal data class AppUpdateManifest(
     val notes: String?,
     val required: Boolean,
     val json: String,
+    val mirrorPrefixes: List<String> = emptyList(),
 ) {
     val key: String get() = "${artifact.versionCode}-${artifact.sha256}"
     fun sameApk(other: AppUpdateManifest): Boolean =
@@ -94,15 +101,16 @@ internal data class AppUpdateManifest(
             } ?: universal
             require(selected != null && selected.minSdk <= own.sdk)
             require(minimum <= selected.versionCode)
+            val mirrors = (root["mirrorPrefixes"] as? JsonArray).orEmpty().mapNotNull { entry ->
+                (entry as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content?.let(::proxyPrefix)
+            }.distinct()
             return AppUpdateManifest(name, packageName, signer, selected, notes,
-                selected.versionCode > own.versionCode && (force || own.versionCode < minimum), body)
+                selected.versionCode > own.versionCode && (force || own.versionCode < minimum), body, mirrors)
         }
 
         private fun JsonObject.artifact(version: Long, sdk: Int, abi: String?): UpdateArtifact {
             val url = text("url")
-            require(url.startsWith(RELEASE_PREFIX))
-            val parts = url.removePrefix(RELEASE_PREFIX).split('/')
-            require(parts.size == 2 && tagPattern.matches(parts[0]) && filenamePattern.matches(parts[1]))
+            require(canonicalReleaseUrl(url))
             return UpdateArtifact(
                 url, hash("sha256"), number("sizeBytes", 1..MAX_APK_BYTES),
                 optionalNumber("versionCode", 1..Int.MAX_VALUE.toLong()) ?: version,
@@ -124,6 +132,25 @@ internal data class AppUpdateManifest(
         private fun JsonObject.optionalNumber(key: String, range: LongRange): Long? =
             if (containsKey(key)) number(key, range) else null
     }
+}
+
+internal fun canonicalReleaseUrl(url: String): Boolean {
+    if (!url.startsWith(RELEASE_PREFIX)) return false
+    val parts = url.removePrefix(RELEASE_PREFIX).split('/')
+    return parts.size == 2 && tagPattern.matches(parts[0]) && filenamePattern.matches(parts[1])
+}
+
+internal fun proxyPrefix(value: String): String? {
+    if (value.length > 2048) return null
+    val match = proxyPattern.matchEntire(value) ?: return null
+    val host = match.groupValues[1].lowercase(Locale.ROOT)
+    val labels = host.split('.')
+    // Only qualified DNS names are accepted. The HTTP client also checks their resolved addresses.
+    if (host.length > 253 || labels.size < 2 || labels.any { !dnsLabel.matches(it) } ||
+        labels.last()[0] !in 'a'..'z' || labels.last() in privateDnsSuffixes) return null
+    val path = match.groupValues[2]
+    if ("//" in path || path.split('/').any { it == "." || it == ".." }) return null
+    return "https://$host${path.removeSuffix("/")}/"
 }
 
 internal fun loopbackBase(value: String?): String =

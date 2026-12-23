@@ -11,7 +11,8 @@ import zipfile
 from pathlib import Path
 
 from package_app_update import (
-    MANIFEST_PATH, PREFIX, assemble, inspect, sdk_tools, verified_signer_sha256, verify_stage, write_package,
+    MANIFEST_PATH, PREFIX, assemble, inspect, normalize_mirror_prefix, sdk_tools,
+    verified_signer_sha256, verify_stage, write_package,
 )
 
 
@@ -59,6 +60,23 @@ class ApksignerOutputTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Android debug signing certificate"):
             verified_signer_sha256(output)
         self.assertEqual(digest, verified_signer_sha256(output, debug=True))
+
+
+class MirrorPrefixTest(unittest.TestCase):
+    def test_normalizes_host_and_trailing_slash(self):
+        self.assertEqual("https://gh-proxy.org/", normalize_mirror_prefix("https://GH-PROXY.ORG"))
+        self.assertEqual("https://mirror.example.org/update/", normalize_mirror_prefix("https://mirror.example.org/update"))
+
+    def test_rejects_private_literals_and_invalid_directories(self):
+        for prefix in (
+            123, "https://127.0.0.1/", "https://192.168.1.1/", "https://[::1]/", "https://tv.local/",
+            "https://test.localhost/", "http://gh-proxy.org/", "https://gh-proxy.org:443/", "https://u@gh-proxy.org/",
+            "https://gh-proxy.org/?key=1", "https://gh-proxy.org/#part", " https://gh-proxy.org/",
+            "https://gh-proxy.org/../", "https://gh-proxy.org/%2e/", "https://gh-proxy.org//base/",
+            "https://gh-proxy.org/https://github.com/",
+        ):
+            with self.subTest(prefix=prefix), self.assertRaises(ValueError):
+                normalize_mirror_prefix(prefix)
 
 
 class PackageAppUpdateTest(unittest.TestCase):
@@ -115,6 +133,7 @@ class PackageAppUpdateTest(unittest.TestCase):
             notes="播放更新\n新增功能", signer=self.signer, minimum=10000800)
         self.assertEqual("vlc-tv-v3.80.0-Alpha-7-vc10000806", tag)
         self.assertNotIn("url", manifest)
+        self.assertNotIn("mirrorPrefixes", manifest)
         self.assertEqual("3.80.0 Alpha 7", manifest["versionName"])
         self.assertEqual(10000806, manifest["abis"]["arm64-v8a"]["versionCode"])
         self.assertEqual(10000805, manifest["abis"]["armeabi-v7a"]["versionCode"])
@@ -129,7 +148,8 @@ class PackageAppUpdateTest(unittest.TestCase):
             stage.mkdir()
             script = Path(__file__).with_name("package_app_update.py")
             self.run_tool(sys.executable, script, "--apk", self.universal, "--abi", f"arm64-v8a={self.arm64}",
-                "--notes", "播放更新", "--out", out)
+                "--notes", "播放更新", "--mirror-prefix", "https://GH-PROXY.ORG",
+                "--mirror-prefix", "https://gh-proxy.com/", "--mirror-prefix", "https://gh-proxy.org/", "--out", out)
             config = out / "update-manifest" / MANIFEST_PATH
             manifest = json.loads(config.read_text(encoding="utf-8"))
             tag = manifest["url"].removeprefix(PREFIX).split("/")[0]
@@ -137,6 +157,7 @@ class PackageAppUpdateTest(unittest.TestCase):
             self.assertEqual(23, manifest["minSdk"])
             self.assertEqual(self.signer, manifest["signingCertificateSha256"])
             self.assertEqual(10000806, manifest["abis"]["arm64-v8a"]["versionCode"])
+            self.assertEqual(["https://gh-proxy.org/", "https://gh-proxy.com/"], manifest["mirrorPrefixes"])
             shutil.copyfile(config, stage / "config.json")
             for asset in (out / "release-assets" / tag).iterdir():
                 shutil.copyfile(asset, stage / asset.name)
@@ -146,6 +167,10 @@ class PackageAppUpdateTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_stage(stage, "another-tag", self.tools, self.signer)
             staged_config = stage / "config.json"
+            for invalid in ("https://gh-proxy.org/", ["https://127.0.0.1/"], ["https://gh-proxy.org:443/"]):
+                staged_config.write_text(json.dumps(dict(manifest, mirrorPrefixes=invalid)), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "mirrorPrefixes|Mirror prefix"):
+                    verify_stage(stage, tag, self.tools, self.signer)
             manifest["minSdk"] += 1
             staged_config.write_text(json.dumps(manifest), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "does not match"):

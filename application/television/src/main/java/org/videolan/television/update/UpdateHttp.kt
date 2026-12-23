@@ -1,14 +1,19 @@
 package org.videolan.television.update
 
+import okhttp3.Dns
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.ProtocolException
 import java.net.Proxy
 import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.UnknownHostException
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -33,16 +38,16 @@ internal fun Throwable.updateError(): UpdateError = when (this) {
 internal class UpdateCancel {
     private val lock = Object()
     @Volatile private var cancelled = false
-    private var connection: HttpURLConnection? = null
+    private var abort: (() -> Unit)? = null
 
-    fun attach(value: HttpURLConnection) = synchronized(lock) {
+    fun attach(value: () -> Unit) = synchronized(lock) {
         check()
-        connection = value
+        abort = value
     }
 
-    fun detach(value: HttpURLConnection) = synchronized(lock) {
-        if (connection !== value) false else {
-            connection = null
+    fun detach(value: () -> Unit) = synchronized(lock) {
+        if (abort !== value) false else {
+            abort = null
             true
         }
     }
@@ -51,10 +56,10 @@ internal class UpdateCancel {
         val active = synchronized(lock) {
             cancelled = true
             lock.notifyAll()
-            connection.also { connection = null }
+            abort.also { abort = null }
         }
         // Some Android connections block in disconnect while a read is unwinding.
-        if (active != null) Thread({ active.disconnect() }, "VlcUpdate-Cancel").apply {
+        if (active != null) Thread({ active() }, "VlcUpdate-Cancel").apply {
             isDaemon = true
             start()
         }
@@ -84,6 +89,7 @@ internal data class UpdateRequest(
     val githubAsset: Boolean = false,
     val loopback: Boolean = false,
     val rangeOrigin: String? = null,
+    val proxyPrefix: String? = null,
 )
 
 internal interface UpdateResponse : AutoCloseable {
@@ -138,6 +144,18 @@ internal fun InputStream.readUpdateBody(buffer: ByteArray): Int = try {
 internal object UpdateHttp : UpdateTransport {
     private val githubHosts = setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
 
+    private val proxyClient by lazy {
+        OkHttpClient.Builder()
+            .proxy(Proxy.NO_PROXY)
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> = publicMirrorAddresses(Dns.SYSTEM.lookup(hostname))
+            })
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
+
     fun origin(uri: URI): String =
         "${uri.scheme}://${uri.host.lowercase(Locale.ROOT)}" + if (uri.port == -1) "" else ":${uri.port}"
 
@@ -154,11 +172,31 @@ internal object UpdateHttp : UpdateTransport {
 
     fun redirectAllowed(request: UpdateRequest, from: URI, to: URI?): Boolean {
         if (to == null || !allowed(to, request.loopback)) return false
+        if (request.proxyPrefix != null) {
+            if (!from.rawAuthority.equals(from.host, ignoreCase = true) || !to.rawAuthority.equals(to.host, ignoreCase = true))
+                return false
+            val proxyOrigin = origin(request.uri)
+            if (origin(from) == proxyOrigin && origin(to) == proxyOrigin)
+                return ':' !in to.path || to.rawPath == request.uri.rawPath
+            if (!request.githubAsset) return to.toASCIIString() == RAW_MANIFEST_URL
+            return to.host in githubHosts && (origin(from) == proxyOrigin || from.host in githubHosts)
+        }
         if (request.githubAsset) return to.port == -1 && from.host in githubHosts && to.host in githubHosts
         return origin(from) == origin(to)
     }
 
+    fun validProxyRequest(request: UpdateRequest): Boolean {
+        val prefix = request.proxyPrefix ?: return false
+        if (request.loopback || proxyPrefix(prefix) != prefix) return false
+        val url = request.uri.toASCIIString()
+        if (!url.startsWith(prefix)) return false
+        val target = url.removePrefix(prefix)
+        return if (request.githubAsset) canonicalReleaseUrl(target) else target == RAW_MANIFEST_URL
+    }
+
     override fun open(request: UpdateRequest, cancel: UpdateCancel): UpdateResponse {
+        if (request.proxyPrefix != null && !validProxyRequest(request))
+            throw UpdateFailure(UpdateError.INCOMPATIBLE, "Invalid update proxy endpoint")
         var uri = request.uri
         repeat(5) {
             cancel.check()
@@ -166,42 +204,88 @@ internal object UpdateHttp : UpdateTransport {
                 throw UpdateFailure(UpdateError.INCOMPATIBLE, "Invalid update endpoint")
             val left = remainingMillis(request.deadline)
             if (left == 0L) throw SocketTimeoutException("Update time budget expired")
-            val url = uri.toURL()
-            val connection = (if (request.loopback) url.openConnection(Proxy.NO_PROXY) else url.openConnection()) as HttpURLConnection
-            var retained = false
-            var attached = false
-            try {
-                cancel.attach(connection)
-                attached = true
-                connection.instanceFollowRedirects = false
-                connection.useCaches = false
-                connection.connectTimeout = minOf(4_000, left).toInt()
-                connection.readTimeout = minOf(request.readMillis.toLong(), left).toInt()
-                connection.setRequestProperty("User-Agent", "VLC-Community-TV-Update/1")
-                headersFor(request, uri).forEach(connection::setRequestProperty)
-                val status = connection.responseCode
+            val response = if (request.proxyPrefix != null) openProxy(request, uri, cancel, left)
+            else openDirect(request, uri, cancel, left)
+            val next = try {
                 cancel.check()
-                if (status !in setOf(301, 302, 303, 307, 308)) {
-                    retained = true
-                    val resolved = uri
-                    return object : UpdateResponse {
-                        override val uri = resolved
-                        override val status = status
-                        override fun header(name: String): String? = connection.getHeaderField(name)
-                        override fun body(): InputStream = connection.inputStream
-                        override fun close() {
-                            if (cancel.detach(connection)) connection.disconnect()
-                        }
-                    }
-                }
-                val next = runCatching { connection.getHeaderField("Location")?.let(uri::resolve) }.getOrNull()
-                if (!redirectAllowed(request, uri, next))
-                    throw UpdateFailure(UpdateError.INCOMPATIBLE, "Unexpected update redirect")
-                uri = checkNotNull(next)
-            } finally {
-                if (!retained && (!attached || cancel.detach(connection))) connection.disconnect()
+                if (response.status !in setOf(301, 302, 303, 307, 308)) return response
+                runCatching { response.header("Location")?.let(uri::resolve) }.getOrNull()
+            } catch (error: Exception) {
+                response.close()
+                throw error
             }
+            response.close()
+            if (!redirectAllowed(request, uri, next))
+                throw UpdateFailure(UpdateError.INCOMPATIBLE, "Unexpected update redirect")
+            uri = checkNotNull(next)
         }
         throw UpdateFailure(UpdateError.INCOMPATIBLE, "Too many update redirects")
     }
+
+    private fun openDirect(request: UpdateRequest, uri: URI, cancel: UpdateCancel, left: Long): UpdateResponse {
+        val url = uri.toURL()
+        val connection = (if (request.loopback) url.openConnection(Proxy.NO_PROXY) else url.openConnection()) as HttpURLConnection
+        val abort = connection::disconnect
+        cancel.attach(abort)
+        try {
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+            connection.connectTimeout = minOf(4_000, left).toInt()
+            connection.readTimeout = minOf(request.readMillis.toLong(), left).toInt()
+            connection.setRequestProperty("User-Agent", "VLC-Community-TV-Update/1")
+            headersFor(request, uri).forEach(connection::setRequestProperty)
+            val code = connection.responseCode
+            return object : UpdateResponse {
+                override val uri = uri
+                override val status = code
+                override fun header(name: String): String? = connection.getHeaderField(name)
+                override fun body(): InputStream = connection.inputStream
+                override fun close() {
+                    if (cancel.detach(abort)) abort()
+                }
+            }
+        } catch (error: Exception) {
+            if (cancel.detach(abort)) abort()
+            throw error
+        }
+    }
+
+    private fun openProxy(request: UpdateRequest, uri: URI, cancel: UpdateCancel, left: Long): UpdateResponse {
+        val client = proxyClient.newBuilder()
+            .connectTimeout(minOf(4_000, left), TimeUnit.MILLISECONDS)
+            .readTimeout(minOf(request.readMillis.toLong(), left), TimeUnit.MILLISECONDS)
+            .build()
+        val http = Request.Builder().url(uri.toASCIIString()).header("User-Agent", "VLC-Community-TV-Update/1")
+        headersFor(request, uri).forEach(http::header)
+        val call = client.newCall(http.build())
+        val abort = call::cancel
+        cancel.attach(abort)
+        try {
+            val response = call.execute()
+            return object : UpdateResponse {
+                override val uri = uri
+                override val status = response.code
+                override fun header(name: String): String? = response.header(name)
+                override fun body(): InputStream = response.body?.byteStream() ?: throw IOException("Missing proxy response body")
+                override fun close() {
+                    cancel.detach(abort)
+                    response.close()
+                }
+            }
+        } catch (error: Exception) {
+            if (cancel.detach(abort)) abort()
+            throw error
+        }
+    }
 }
+
+/** DNS is filtered for the connection itself, including every redirected hop. */
+internal fun publicMirrorAddresses(addresses: List<InetAddress>): List<InetAddress> = addresses.filter { address ->
+    if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
+        address.isSiteLocalAddress || address.isMulticastAddress) return@filter false
+    val bytes = address.address
+    val first = bytes[0].toInt() and 255
+    val second = bytes[1].toInt() and 255
+    if (bytes.size == 4) first in 1..223 && !(first == 100 && second in 64..127)
+    else first in 0x20..0x3f
+}.ifEmpty { throw UnknownHostException("Update proxy has no public address") }

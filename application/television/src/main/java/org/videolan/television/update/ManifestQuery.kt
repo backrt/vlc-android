@@ -13,16 +13,22 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.io.encoding.Base64
 
+private val manifestProxyPrefixes = defaultProxyPrefixes.asReversed()
+
 internal fun manifestSources(testBase: String): List<URI> {
     if (testBase.isNotEmpty()) return listOf(URI.create(testBase + MANIFEST_PATH))
     val cdn = "/gh/backrt/vlc-android@update-manifest/$MANIFEST_PATH"
     return listOf(
-        "https://raw.githubusercontent.com/backrt/vlc-android/update-manifest/$MANIFEST_PATH",
+        RAW_MANIFEST_URL,
         "https://fastly.jsdelivr.net$cdn",
         "https://cdn.jsdelivr.net$cdn",
+        *manifestProxyPrefixes.map { it + RAW_MANIFEST_URL }.toTypedArray(),
         "https://api.github.com/repos/backrt/vlc-android/contents/$MANIFEST_PATH?ref=update-manifest",
     ).map(URI::create)
 }
+
+private fun manifestProxyPrefix(source: URI): String? =
+    manifestProxyPrefixes.firstOrNull { source.toASCIIString() == it + RAW_MANIFEST_URL }
 
 internal fun trustedManifestSource(uri: URI): Boolean =
     uri.host in setOf("raw.githubusercontent.com", "api.github.com", "127.0.0.1")
@@ -41,9 +47,10 @@ internal class ManifestQuery(
     private val executor: ExecutorService,
     private val delay: UpdateDelay = UpdateDelay(UpdateCancel::pause),
     private val hedgeMillis: Long = 1_500,
-    private val totalMillis: Long = 19_000,
-    private val pairMillis: Long = 9_000,
-    private val cdnMillis: Long = 5_000,
+    private val totalMillis: Long = 22_000,
+    private val pairMillis: Long = 8_000,
+    private val cdnMillis: Long = 4_000,
+    private val proxyMillis: Long = 3_000,
 ) {
     private class Attempt(val token: UpdateCancel, val future: Future<Result<ManifestMatch>>) {
         fun cancel() {
@@ -106,8 +113,10 @@ internal class ManifestQuery(
         race(first, firstEnd)?.let { return it }
         for (index in 2 until sources.size) {
             if (remainingMillis(deadline) == 0L) break
-            val end = if (index == sources.lastIndex) deadline else minOf(deadline, deadlineAfter(cdnMillis))
-            race(listOf(sources[index]), end)?.let { return it }
+            val source = sources[index]
+            val budget = if (manifestProxyPrefix(source) == null) cdnMillis else proxyMillis
+            val end = if (index == sources.lastIndex) deadline else minOf(deadline, deadlineAfter(budget))
+            race(listOf(source), end)?.let { return it }
         }
         throw failure ?: SocketTimeoutException("Update check timed out")
     }
@@ -125,7 +134,8 @@ internal class ManifestQuery(
             if (contentsApi) put("Accept", "application/vnd.github+json")
             cached?.etag?.takeIf(::validEtag)?.let { put("If-None-Match", it) }
         }
-        val request = UpdateRequest(source, deadline, 6_000, headers, loopback = source.scheme == "http")
+        val request = UpdateRequest(source, deadline, 6_000, headers,
+            loopback = source.scheme == "http", proxyPrefix = manifestProxyPrefix(source))
         while (true) {
             var status = 0
             var retryAfter: String? = null

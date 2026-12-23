@@ -9,13 +9,30 @@ import java.security.MessageDigest
 import java.util.Properties
 import java.util.concurrent.TimeUnit
 
-internal data class DownloadRoute(val uri: URI, val github: Boolean = false, val loopback: Boolean = false)
+private const val MAX_DOWNLOAD_ROUTES = 5
+internal val updatePartialName = Regex("[0-9]+\\.(part|etag)")
+internal data class DownloadRoute(
+    val uri: URI,
+    val github: Boolean = false,
+    val loopback: Boolean = false,
+    val proxyPrefix: String? = null,
+)
 
-internal fun downloadRoutes(artifact: UpdateArtifact, testBase: String, mirror: String): List<DownloadRoute> {
+internal fun downloadRoutes(
+    artifact: UpdateArtifact, testBase: String, mirror: String, mirrorPrefixes: List<String> = emptyList(),
+): List<DownloadRoute> {
+    require(canonicalReleaseUrl(artifact.url))
     val path = artifact.url.removePrefix(RELEASE_PREFIX)
     if (testBase.isNotEmpty()) return listOf(DownloadRoute(URI.create(testBase + path), loopback = true))
+    val directory = mirrorBase(mirror)
+    // Reserve both built-ins and the GitHub direct route when the manifest supplies a long list.
+    val customSlots = MAX_DOWNLOAD_ROUTES - defaultProxyPrefixes.size - 1 - if (directory.isEmpty()) 0 else 1
+    val requested = mirrorPrefixes.mapNotNull(::proxyPrefix).distinct()
+    val custom = requested.filterNot { it in defaultProxyPrefixes }.take(customSlots).toSet()
+    val prefixes = (requested.filter { it in defaultProxyPrefixes || it in custom } + defaultProxyPrefixes).distinct()
     return buildList {
-        if (mirror.isNotEmpty()) add(DownloadRoute(URI.create(mirror + path)))
+        if (directory.isNotEmpty()) add(DownloadRoute(URI.create(directory + path)))
+        prefixes.forEach { prefix -> add(DownloadRoute(URI.create(prefix + artifact.url), github = true, proxyPrefix = prefix)) }
         add(DownloadRoute(URI.create(artifact.url), github = true))
     }
 }
@@ -29,6 +46,7 @@ internal class ArtifactDownload(
     private val transport: UpdateTransport,
     private val delay: UpdateDelay = UpdateDelay(UpdateCancel::pause),
     private val warn: (String) -> Unit = {},
+    private val info: (String) -> Unit = {},
     private val verifyIdentity: (File) -> Unit,
 ) {
     private data class Partial(val data: File, val metadata: File) {
@@ -73,6 +91,7 @@ internal class ArtifactDownload(
         var status = 0
         var retryAfter: String? = null
         var reset = false
+        var responseHost: String? = null
     }
 
     fun download(
@@ -83,12 +102,17 @@ internal class ArtifactDownload(
         progress: DownloadProgress,
     ): File {
         val directory = checkNotNull(file.parentFile)
-        require(routes.size in 1..2)
-        val partials = (0..1).map { index ->
+        require(routes.size in 1..MAX_DOWNLOAD_ROUTES)
+        val partials = routes.indices.map { index ->
             Partial(File(directory, "$index.part"), File(directory, "$index.etag"))
         }
         try {
             cancel.check()
+            val activeParts = partials.flatMap { listOf(it.data.name, it.metadata.name) }.toSet()
+            for (old in directory.listFiles().orEmpty()) {
+                if (old.isFile && updatePartialName.matches(old.name) && old.name !in activeParts && !old.delete())
+                    throw storage(IOException("Cannot remove inactive update partial"))
+            }
             if (file.isFile) {
                 progress.verifying()
                 try {
@@ -104,6 +128,7 @@ internal class ArtifactDownload(
                 throw storage(IOException("Cannot create update directory"))
             var failure: Exception? = null
             for ((index, route) in routes.withIndex()) {
+                if (index > 0) info("Update download fallback host=${route.uri.host}")
                 val partial = partials[index]
                 val deadline = deadlineAfter(TimeUnit.MINUTES.toMillis(30))
                 var retries = 0
@@ -120,6 +145,7 @@ internal class ArtifactDownload(
                         if (!partial.data.setReadOnly() || !partial.data.renameTo(file))
                             throw storage(IOException("Cannot publish verified APK"))
                         partials.forEach(Partial::clear)
+                        info("Update download verified host=${attempt.responseHost} routeHost=${route.uri.host}")
                         return file
                     } catch (error: Exception) {
                         cancel.check()
@@ -170,8 +196,9 @@ internal class ArtifactDownload(
                 put("If-Range", resume.tag)
             }
         }
-        val request = UpdateRequest(route.uri, deadline, 30_000, headers, route.github, route.loopback, resume?.origin)
+        val request = UpdateRequest(route.uri, deadline, 30_000, headers, route.github, route.loopback, resume?.origin, route.proxyPrefix)
         transport.open(request, cancel).use { response ->
+            attempt.responseHost = response.uri.host
             val status = response.status
             attempt.status = status
             attempt.retryAfter = response.header("Retry-After")

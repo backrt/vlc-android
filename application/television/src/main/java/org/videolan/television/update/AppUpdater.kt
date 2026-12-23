@@ -57,7 +57,7 @@ internal class AppUpdateSession(
     private val testBase: String,
     private val mirror: String,
 ) {
-    val mirrorEnabled: Boolean get() = testBase.isEmpty() && mirror.isNotEmpty()
+    val mirrorEnabled: Boolean get() = testBase.isEmpty()
     val channel = if (testBase.isEmpty()) "production" else "loopback-${URI.create(testBase).port}"
     private val preferences by lazy { context.getSharedPreferences("tv_update_$channel", Context.MODE_PRIVATE) }
     private val own by lazy { ApkIdentity.installed(context) }
@@ -127,7 +127,7 @@ internal class AppUpdateSession(
         val file = updateApk(context, channel, release.key)
         prune(file)
         val downloaded = downloader(release).download(file, release.artifact,
-            downloadRoutes(release.artifact, testBase, mirror), token, progress)
+            downloadRoutes(release.artifact, testBase, mirror, release.mirrorPrefixes), token, progress)
         try {
             token.check()
             if (!preferences.edit().putString("readyManifest", release.json).commit())
@@ -173,7 +173,9 @@ internal class AppUpdateSession(
         }
     }
 
-    private fun downloader(release: AppUpdateManifest) = ArtifactDownload(UpdateHttp, warn = { Log.w("VlcTvUpdate", it) }) {
+    private fun downloader(release: AppUpdateManifest) = ArtifactDownload(
+        UpdateHttp, warn = { Log.w("VlcTvUpdate", it) }, info = { Log.i("VlcTvUpdate", it) },
+    ) {
         try {
             ApkIdentity.read(context.packageManager, it).verify(own, release)
         } catch (error: UpdateFailure) {
@@ -191,7 +193,7 @@ internal class AppUpdateSession(
         candidates.filter { it != active && it.name != keep && updateKey.matches(it.name) && it.lastModified() < cutoff }
             .forEach { it.deleteRecursively() }
         active.listFiles().orEmpty().filter {
-            it.name.matches(Regex("[01]\\.(part|etag)")) && it.lastModified() < cutoff
+            updatePartialName.matches(it.name) && it.lastModified() < cutoff
         }.forEach(File::delete)
     }
 

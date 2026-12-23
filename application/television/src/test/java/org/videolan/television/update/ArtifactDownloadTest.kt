@@ -1,12 +1,15 @@
 package org.videolan.television.update
 
+import okhttp3.Request
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.net.InetAddress
 import java.net.URI
+import java.net.UnknownHostException
 
 class ArtifactDownloadTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -14,6 +17,7 @@ class ArtifactDownloadTest {
     private val canonical = URI.create(artifact.url)
     private val mirror = "https://mirror.example/vlc-tv/"
     private val mirrored = URI.create(mirror + artifact.url.removePrefix(RELEASE_PREFIX))
+    private val direct = listOf(DownloadRoute(canonical, github = true))
     private val percent = mutableListOf<Int>()
     private var verifies = 0
     private var identities = 0
@@ -25,7 +29,7 @@ class ArtifactDownloadTest {
     @Test fun mirrorWinsWithVerifiedReadOnlyApk() {
         val target = tmp.newFile("ready.apk").also { assertTrue(it.delete()) }
         val routes = downloadRoutes(artifact, "", mirror)
-        assertEquals(listOf(mirrored, canonical), routes.map(DownloadRoute::uri))
+        assertEquals(listOf(mirrored) + defaultProxyPrefixes.map { URI.create(it + canonical) } + canonical, routes.map(DownloadRoute::uri))
         val engine = downloader { request, _ ->
             assertEquals(mirrored, request.uri)
             assertFalse(request.githubAsset)
@@ -45,7 +49,7 @@ class ArtifactDownloadTest {
         val cdn = URI.create("https://release-assets.githubusercontent.com/release?token=example")
         val requests = mutableListOf<URI>()
         val waits = mutableListOf<Long>()
-        val routes = downloadRoutes(artifact, "", mirror)
+        val routes = listOf(DownloadRoute(mirrored)) + direct
         val tag = "\"immutable\""
         val engine = ArtifactDownload(UpdateTransport { request, _ ->
             requests += request.uri
@@ -94,7 +98,7 @@ class ArtifactDownloadTest {
                     }
                 }
             }
-            engine.download(target, artifact, downloadRoutes(artifact, "", ""), UpdateCancel(), progress)
+            engine.download(target, artifact, direct, UpdateCancel(), progress)
             assertArrayEquals(payload, target.readBytes())
             assertEquals(if (invalidRange) 3 else 2, attempt)
         }
@@ -116,7 +120,7 @@ class ArtifactDownloadTest {
                     else response(canonical)
                 }
             }
-            val routes = downloadRoutes(artifact, "", "")
+            val routes = direct
             assertThrows(UpdateFailure::class.java) { engine.download(target, artifact, routes, UpdateCancel(), progress) }
             assertFalse(target.exists())
             assertEquals(strong, target.parentFile!!.resolve("0.part").exists())
@@ -158,7 +162,7 @@ class ArtifactDownloadTest {
             engine.download(target, artifact, downloadRoutes(artifact, "", mirror), UpdateCancel(), progress)
         }
         assertEquals(UpdateError.INTEGRITY, error.kind)
-        assertEquals(listOf(mirrored, canonical), visits)
+        assertEquals(downloadRoutes(artifact, "", mirror).map(DownloadRoute::uri), visits)
         assertEquals(0, tmp.root.list()!!.size)
         assertEquals(0, identities)
     }
@@ -189,9 +193,10 @@ class ArtifactDownloadTest {
     }
 
     @Test fun loopbackOverridesBothPublicRoutesAndRedirectsStayOnAuthorizedHosts() {
-        val loopback = downloadRoutes(artifact, "http://127.0.0.1:18071/", mirror).single()
+        val loopback = downloadRoutes(artifact, "http://127.0.0.1:18071/", mirror, defaultProxyPrefixes).single()
         assertEquals("127.0.0.1", loopback.uri.host)
         assertTrue(loopback.loopback)
+        assertNull(loopback.proxyPrefix)
         val github = UpdateRequest(canonical, 0, 1, githubAsset = true)
         val trusted = URI.create("https://release-assets.githubusercontent.com/path?sig=1")
         assertTrue(UpdateHttp.redirectAllowed(github, canonical, trusted))
@@ -217,6 +222,94 @@ class ArtifactDownloadTest {
         assertEquals("", mirrorBase("http://mirror.example/"))
         assertEquals("", mirrorBase("https://mirror.example/%2e%2e/"))
         assertEquals(mirror, mirrorBase(mirror))
+    }
+
+    @Test fun routePriorityDeduplicatesAndReservesBothBuiltInsAndGitHub() {
+        val routes = downloadRoutes(artifact, "", mirror, listOf("https://GH-PROXY.COM", "https://one.example.org/cache",
+            "https://two.example.org/", "https://gh-proxy.com/", "https://127.0.0.1/"))
+        assertEquals(listOf(mirrored.toString(), "https://gh-proxy.com/$canonical", "https://one.example.org/cache/$canonical",
+            "https://gh-proxy.org/$canonical", canonical.toString()), routes.map { it.uri.toString() })
+        assertEquals(listOf(null, "https://gh-proxy.com/", "https://one.example.org/cache/", "https://gh-proxy.org/", null),
+            routes.map(DownloadRoute::proxyPrefix))
+    }
+
+    @Test fun fallbacksNeverReuseOtherProxyPartialEvenWhenBothHaveTheSameValidator() {
+        for (directFallback in listOf(false, true)) {
+            val directory = tmp.newFolder()
+            val target = directory.resolve("ready.apk")
+            directory.resolve("9.part").writeBytes(payload)
+            directory.resolve("9.etag").writeText("old")
+            val visits = mutableListOf<String>()
+            val logs = mutableListOf<String>()
+            val etag = "\"shared\""
+            val routes = downloadRoutes(artifact, "", "")
+            val engine = ArtifactDownload(UpdateTransport { request, _ ->
+                val host = request.uri.host
+                visits += host
+                val attempt = visits.count { it == host }
+                when {
+                    host == "gh-proxy.org" && attempt == 1 -> {
+                        assertNull(request.headers["Range"])
+                        response(request.uri, bytes = ByteArray(30), headers = mapOf("ETag" to etag))
+                    }
+                    host == "gh-proxy.org" -> {
+                        assertEquals("bytes=30-", request.headers["Range"])
+                        response(request.uri, 404)
+                    }
+                    host == "gh-proxy.com" && attempt == 1 -> {
+                        assertNull(request.headers["Range"])
+                        assertEquals(30L, directory.resolve("0.part").length())
+                        response(request.uri, bytes = payload.copyOf(45), headers = mapOf("ETag" to etag))
+                    }
+                    host == "gh-proxy.com" -> {
+                        assertEquals("bytes=45-", request.headers["Range"])
+                        assertEquals(etag, request.headers["If-Range"])
+                        if (directFallback) response(request.uri, 404)
+                        else response(request.uri, 206, payload.copyOfRange(45, 100), mapOf("Content-Range" to "bytes 45-99/100"))
+                    }
+                    else -> {
+                        assertNull(request.headers["Range"])
+                        response(request.uri)
+                    }
+                }
+            }, delay = UpdateDelay { _, _ -> }, info = { logs += it }) { identities++ }
+            engine.download(target, artifact, routes, UpdateCancel(), progress)
+            assertArrayEquals(payload, target.readBytes())
+            assertEquals(listOf("gh-proxy.org", "gh-proxy.org", "gh-proxy.com", "gh-proxy.com") +
+                if (directFallback) listOf("github.com") else emptyList(), visits)
+            assertTrue(logs.contains("Update download fallback host=gh-proxy.com"))
+            assertTrue(logs.last().contains("host=${visits.last()}"))
+            assertEquals(listOf(target.name), directory.list()!!.toList())
+        }
+    }
+
+    @Test fun proxyInitialTargetAndRedirectsAreRestricted() {
+        val prefix = defaultProxyPrefixes.first()
+        val proxy = URI.create(prefix + canonical)
+        val request = UpdateRequest(proxy, 0, 1, githubAsset = true, proxyPrefix = prefix)
+        assertTrue(UpdateHttp.validProxyRequest(request))
+        assertEquals("/$canonical", Request.Builder().url(proxy.toString()).build().url.encodedPath)
+        assertFalse(UpdateHttp.validProxyRequest(request.copy(uri = URI.create(prefix + "https://evil.test/file.apk"))))
+        assertFalse(UpdateHttp.validProxyRequest(request.copy(uri = URI.create(prefix + canonical + "?redirect=1"))))
+        assertTrue(UpdateHttp.redirectAllowed(request, proxy, proxy.resolve("/signed/path?token=1")))
+        assertTrue(UpdateHttp.redirectAllowed(request, proxy, URI.create("$proxy?token=1")))
+        assertTrue(UpdateHttp.redirectAllowed(request, proxy, canonical))
+        assertTrue(UpdateHttp.redirectAllowed(request, proxy, URI.create("https://release-assets.githubusercontent.com/file?token=1")))
+        assertTrue(UpdateHttp.redirectAllowed(request, proxy, URI.create("https://objects.githubusercontent.com/file")))
+        for (denied in listOf(
+            "https://gh-proxy.com/file", "https://gh-proxy.org:443/file", "http://gh-proxy.org/file",
+            "https://gh-proxy.org/https://evil.test/file", "https://gh-proxy.org/https%3a//evil.test/file",
+            "https://objects.githubusercontent.com.evil.test/file", "https://objects.githubusercontent.com:443/file",
+            "https://objects.githubusercontent.com:/file",
+        )) assertFalse(denied, UpdateHttp.redirectAllowed(request, proxy, URI.create(denied)))
+    }
+
+    @Test fun proxyDnsKeepsOnlyPublicConnectionAddresses() {
+        val privateAddresses = listOf("127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "100.64.1.1",
+            "169.254.169.254", "::1", "fc00::1", "fe80::1").map(InetAddress::getByName)
+        assertThrows(UnknownHostException::class.java) { publicMirrorAddresses(privateAddresses) }
+        val publicAddresses = listOf("1.1.1.1", "2606:4700::1111").map(InetAddress::getByName)
+        assertEquals(publicAddresses, publicMirrorAddresses(privateAddresses + publicAddresses))
     }
 
     @Test fun retryDelaySupportsHttpDateAndOverflow() {

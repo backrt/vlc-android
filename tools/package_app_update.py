@@ -18,6 +18,25 @@ HASH = re.compile(r"[0-9a-fA-F]{64}")
 TAG = re.compile(r"vlc-tv-v[0-9A-Za-z][0-9A-Za-z._+-]{0,79}-vc[1-9][0-9]{0,9}")
 VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z._+ -]{0,79}")
 MAX_APK = 256 * 1024 * 1024
+PROXY_PREFIX = re.compile(r"https://([A-Za-z0-9.-]+)(/[A-Za-z0-9._~+/-]*)?")
+DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+PRIVATE_DNS_SUFFIXES = {"localhost", "local", "localdomain", "internal", "lan", "home", "arpa", "onion"}
+
+
+def normalize_mirror_prefix(value):
+    match = PROXY_PREFIX.fullmatch(value) if isinstance(value, str) and len(value) <= 2048 else None
+    if not match:
+        raise ValueError("Mirror prefix must be an HTTPS directory without a port, credentials, query or fragment")
+    host = match[1].lower()
+    labels = host.split(".")
+    if len(host) > 253 or len(labels) < 2 or any(not DNS_LABEL.fullmatch(label) for label in labels) or (
+        labels[-1][0] not in "abcdefghijklmnopqrstuvwxyz" or labels[-1] in PRIVATE_DNS_SUFFIXES
+    ):
+        raise ValueError("Mirror prefix must use a public DNS name")
+    path = match[2] or ""
+    if "//" in path or any(part in (".", "..") for part in path.split("/")):
+        raise ValueError("Invalid mirror prefix directory")
+    return f"https://{host}{path.rstrip('/')}/"
 
 
 def sha256(path):
@@ -87,9 +106,10 @@ def inspect(apk, tools, debug=False):
     }
 
 
-def assemble(inputs, tools, *, notes=None, force=False, minimum=0, debug=False, signer=None):
+def assemble(inputs, tools, *, notes=None, force=False, minimum=0, debug=False, signer=None, mirror_prefixes=None):
     if not inputs or any(abi is not None and abi not in VALID_ABIS for abi in inputs):
         raise ValueError("Provide at least one APK and use a supported Android ABI")
+    mirrors = None if mirror_prefixes is None else list(dict.fromkeys(map(normalize_mirror_prefix, mirror_prefixes)))
     metadata = {abi: inspect(path, tools, debug) for abi, path in inputs.items()}
     common = next(iter(metadata.values()))
     version_name = common["versionName"]
@@ -141,6 +161,8 @@ def assemble(inputs, tools, *, notes=None, force=False, minimum=0, debug=False, 
         config["abis"] = variants
     if notes is not None:
         config["releaseNotes"] = notes
+    if mirrors is not None:
+        config["mirrorPrefixes"] = mirrors
     return tag, config, assets
 
 
@@ -173,6 +195,9 @@ def verify_stage(root, tag, tools, signer):
     pinned = json.loads((root / "asset.json").read_text(encoding="utf-8"))
     if type(config.get("forceUpdate")) is not bool:
         raise ValueError("Invalid staged forceUpdate")
+    mirrors = config.get("mirrorPrefixes")
+    if "mirrorPrefixes" in config and not isinstance(mirrors, list):
+        raise ValueError("Invalid staged mirrorPrefixes list")
     inputs = {}
     base = PREFIX + tag + "/"
     candidates = ({None: config} if "url" in config else {})
@@ -187,7 +212,7 @@ def verify_stage(root, tag, tools, signer):
             raise ValueError("Staged APK must be a regular file")
         inputs[abi] = path
     actual_tag, actual, assets = assemble(inputs, tools, notes=config.get("releaseNotes"),
-        force=config["forceUpdate"], minimum=config["minSupportedVersionCode"], signer=signer)
+        force=config["forceUpdate"], minimum=config["minSupportedVersionCode"], signer=signer, mirror_prefixes=mirrors)
     if actual_tag != tag or actual != config or pinned != {name: info[1] for name, info in assets.items()}:
         raise ValueError("Staged APK metadata or SHA-256 does not match the release manifest")
     if {path.name for path in root.glob("*.apk")} != set(assets):
@@ -202,6 +227,7 @@ def main():
     parser.add_argument("--abi", action="append", default=[], metavar="ABI[=APK]")
     parser.add_argument("--out", type=Path, default=Path("work/vlc-tv/github"))
     parser.add_argument("--notes")
+    parser.add_argument("--mirror-prefix", action="append", help="HTTPS proxy directory, repeat for multiple mirrors")
     parser.add_argument("--force-update", action="store_true")
     parser.add_argument("--min-supported-version-code", type=int, default=0)
     parser.add_argument("--signer-sha256")
@@ -229,7 +255,7 @@ def main():
             else:
                 raise ValueError("Use --abi ABI=APK or pair --abi ABI with --apk")
         tag, config, assets = assemble(inputs, tools, notes=args.notes, force=args.force_update,
-            minimum=args.min_supported_version_code, debug=args.debug, signer=args.signer_sha256)
+            minimum=args.min_supported_version_code, debug=args.debug, signer=args.signer_sha256, mirror_prefixes=args.mirror_prefix)
         write_package(args.out, tag, config, assets)
         print(f"Packaged {tag} in {args.out}")
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:

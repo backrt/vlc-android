@@ -52,6 +52,21 @@ class ManifestQueryTest {
         assertEquals(sources.take(3), seen.map(UpdateRequest::uri))
     }
 
+    @Test fun proxyManifestFallbacksFollowJsDelivrBeforeContentsApi() {
+        for ((index, prefix) in defaultProxyPrefixes.asReversed().withIndex()) {
+            seen.clear()
+            val target = URI.create(prefix + RAW_MANIFEST_URL)
+            val match = check(transport { request, _ ->
+                if (request.uri == target) json(request.uri) else response(request.uri, 404)
+            })
+            assertEquals(target, match.source)
+            assertEquals(sources.take(4 + index), seen.map(UpdateRequest::uri))
+            assertEquals(prefix, seen.last().proxyPrefix)
+            assertTrue(UpdateHttp.validProxyRequest(seen.last()))
+            assertFalse(trustedManifestSource(match.source))
+        }
+    }
+
     @Test fun contentsApiDecodesBase64AndSubsequent304UsesSameSourceBody() {
         val text = updateJson("releaseNotes" to kotlinx.serialization.json.JsonPrimitive("播放\n修复"))
         val encoded = Base64.encode(text.encodeToByteArray()).chunked(50).joinToString("\\n")
@@ -64,6 +79,7 @@ class ManifestQueryTest {
             } else response(request.uri, 404)
         })
         assertEquals(sources.last(), match.source)
+        assertEquals(sources, seen.map(UpdateRequest::uri))
         assertEquals("播放\n修复", match.value.notes)
         assertEquals(tag, match.etag)
         val cached = check(transport { request, _ ->
@@ -83,6 +99,7 @@ class ManifestQueryTest {
             sources[0] -> response(request.uri, bytes = ByteArray(MAX_MANIFEST_BYTES + 1))
             sources[1] -> response(request.uri, bytes = updateJson("sha256" to kotlinx.serialization.json.JsonPrimitive("wrong")).encodeToByteArray())
             sources[2] -> response(request.uri, open = { ByteArrayInputStream(byteArrayOf(0xc3.toByte(), 0x28)) })
+            sources[3], sources[4] -> response(request.uri, 404)
             else -> json(request.uri)
         } })
         assertEquals(sources.last(), match.source)
