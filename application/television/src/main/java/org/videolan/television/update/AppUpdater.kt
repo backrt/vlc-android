@@ -96,7 +96,7 @@ internal class AppUpdateSession(
 
     private fun check(): UpdateStatus {
         val trusted = parseCached(preferences.getString("trustedManifest", null))
-        val match = query.check(manifestSources(testBase), { source ->
+        val match = query.check(manifestSources(testBase), own.versionCode, { source ->
             val body = preferences.getString("body_$source", null)
             body?.let { CachedManifest(it, preferences.getString("etag_$source", null)) }
         }) { _, body ->

@@ -60,7 +60,7 @@ class VlcLoginDialog : VlcDialog<Dialog.LoginDialog, VlcLoginDialogBinding>(), V
 
     fun onLogin(@Suppress("UNUSED_PARAMETER") v: View) {
         vlcDialog.postLogin(binding.login.text.toString().trim(),
-                binding.password.text.toString().trim(), binding.store.isChecked)
+                binding.password.text.toString(), binding.store.isChecked)
         settings.putSingle(LOGIN_STORE, binding.store.isChecked)
         dismiss()
     }

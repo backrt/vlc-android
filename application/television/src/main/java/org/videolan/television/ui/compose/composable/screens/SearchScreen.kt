@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -104,6 +105,7 @@ import org.videolan.television.ui.compose.theme.CinemaTextPrimary
 import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.television.ui.compose.utils.homeMediaKey
 import org.videolan.television.viewmodel.SearchViewModel
+import org.videolan.television.viewmodel.TvSearchResult
 import org.videolan.television.util.FAVORITE_FLAG
 import org.videolan.tools.firstLetterUppercase
 import org.videolan.vlc.gui.helpers.getTvIconRes
@@ -116,11 +118,14 @@ fun SearchScreen(viewModel: SearchViewModel, onBack: () -> Unit, onVoiceSearchCl
     val query by viewModel.query.collectAsStateWithLifecycle()
     val result by viewModel.searchResult.collectAsStateWithLifecycle()
     val current = result?.takeIf { it.query == query.trim() }
+    val matches = current as? TvSearchResult.Matches
 
     SearchScreen(
         query = query,
-        searchResult = current?.matches,
-        scanning = current?.scanning == true,
+        searchResult = matches?.matches,
+        scanning = matches?.scanning == true,
+        failed = current is TvSearchResult.Failed,
+        onRetry = viewModel::retry,
         onQueryChange = viewModel::setQuery,
         onBack = onBack,
         onVoiceSearchClick = onVoiceSearchClick,
@@ -135,6 +140,8 @@ private fun SearchScreen(
     onVoiceSearchClick: () -> Unit,
     onBack: () -> Unit = {},
     scanning: Boolean = false,
+    failed: Boolean = false,
+    onRetry: () -> Unit = {},
 ) {
     val activity = LocalActivity.current as? FragmentActivity
     val catalog = LocalTvShowcaseCatalog.current
@@ -142,12 +149,13 @@ private fun SearchScreen(
     val back = remember { FocusRequester() }
     val voice = remember { FocusRequester() }
     val suggestions = remember { FocusRequester() }
+    val retry = remember { FocusRequester() }
     val memory = rememberCinemaShelvesMemory()
     var menu by remember { mutableStateOf<MediaLibraryItem?>(null) }
     val dims = VlcTVTheme.dimens
     val initial = !query.isTvSearchable()
     val lanes = remember(searchResult) { searchResult?.lanes().orEmpty() }
-    val loading = !initial && (searchResult == null || (lanes.isEmpty() && scanning))
+    val loading = !initial && !failed && (searchResult == null || (lanes.isEmpty() && scanning))
     val demo = remember(catalog, query, initial, loading, lanes) {
         if (!catalog.enabled || initial || loading || lanes.isNotEmpty()) emptyList()
         else catalog.videos.filter {
@@ -174,7 +182,8 @@ private fun SearchScreen(
         ) { key -> demo.firstOrNull { it.id == key }?.let { catalog.openMedia(context, it) } })
     } else lanes.map { lane -> searchShelf(lane, onMenu = { menu = it }, onClick = open) }
     val suggestionFocus = suggestions.takeIf { showSuggestions }
-    val enterResults = { shelves.isNotEmpty() && memory.enter() }
+    val showFailure = !initial && failed && demo.isEmpty()
+    val enterResults = { if (showFailure) retry.tryCinemaFocus() else shelves.isNotEmpty() && memory.enter() }
 
     if (!LocalInspectionMode.current) LaunchedEffect(Unit) { field.requestFocus() }
 
@@ -213,6 +222,19 @@ private fun SearchScreen(
                     Text(stringResource(R.string.tv_search_loading), style = MaterialTheme.typography.titleLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         repeat(3) { CinemaCatalogSkeleton(true, Modifier.width(dims.cinemaVideoWidth)) }
+                    }
+                }
+                showFailure -> Column(
+                    Modifier.padding(horizontal = CinemaSubpageInset).padding(top = 48.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text(stringResource(R.string.tv_search_failed), style = MaterialTheme.typography.titleLarge)
+                    CinemaAction(
+                        org.videolan.vlc.R.string.retry, Icons.Default.Refresh,
+                        Modifier.focusRequester(retry).focusProperties { up = field }, prominent = true,
+                    ) {
+                        field.tryCinemaFocus()
+                        onRetry()
                     }
                 }
                 shelves.isEmpty() -> Column(

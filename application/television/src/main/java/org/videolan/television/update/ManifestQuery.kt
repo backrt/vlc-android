@@ -63,6 +63,7 @@ internal class ManifestQuery(
 
     fun check(
         sources: List<URI>,
+        installedVersionCode: Long,
         cache: (URI) -> CachedManifest?,
         parse: (URI, String) -> AppUpdateManifest,
     ): ManifestMatch {
@@ -70,6 +71,7 @@ internal class ManifestQuery(
         val deadline = deadlineAfter(totalMillis)
         val retry = AtomicBoolean(true)
         var failure: Throwable? = null
+        var best: ManifestMatch? = null
 
         fun race(group: List<URI>, end: Long): ManifestMatch? {
             val completion = ExecutorCompletionService<Result<ManifestMatch>>(executor)
@@ -85,7 +87,16 @@ internal class ManifestQuery(
                 val result = future.get()
                 val error = result.exceptionOrNull()
                 if (error != null && failure?.updateError() != UpdateError.INCOMPATIBLE) failure = error
-                return result.getOrNull()
+                val match = result.getOrNull() ?: return null
+                val version = match.value.artifact.versionCode
+                if (version > installedVersionCode) return match
+                val previous = best
+                if (previous == null || version > previous.value.artifact.versionCode ||
+                    version == previous.value.artifact.versionCode &&
+                    trustedManifestSource(match.source) && !trustedManifestSource(previous.source)) {
+                    best = match
+                }
+                return null
             }
             try {
                 start(group[0])
@@ -118,7 +129,7 @@ internal class ManifestQuery(
             val end = if (index == sources.lastIndex) deadline else minOf(deadline, deadlineAfter(budget))
             race(listOf(source), end)?.let { return it }
         }
-        throw failure ?: SocketTimeoutException("Update check timed out")
+        return best ?: throw (failure ?: SocketTimeoutException("Update check timed out"))
     }
 
     private fun fetch(

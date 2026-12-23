@@ -78,6 +78,7 @@ import org.videolan.medialibrary.media.Storage
 import org.videolan.medialibrary.stubs.StubMediaWrapper
 import org.videolan.television.R
 import org.videolan.television.ui.TvUtil
+import org.videolan.television.ui.CONFIRM_DELETE_DIALOG_RESULT_BROWSER
 import org.videolan.television.ui.compose.composable.components.CtxClickListenerEffect
 import org.videolan.television.ui.compose.composable.components.LocalCtxMenuContext
 import org.videolan.television.ui.compose.composable.components.InvalidationComposable
@@ -176,6 +177,13 @@ private fun BrowserListContent(
             extras = browserExtras,
             key = path
         )
+        val invalidatedEntry by mainVM.invalidateMediaListEntry.collectAsStateWithLifecycle()
+        LaunchedEffect(invalidatedEntry, browserModel) {
+            if (invalidatedEntry == entry) {
+                browserModel.refresh()
+                mainVM.invalidationDone()
+            }
+        }
         browserModel.dataset.convertToFlow()
         val items by browserModel.dataset.datasetFlow.collectAsStateWithLifecycle()
         val loading by browserModel.loading.observeAsState(false)
@@ -250,13 +258,8 @@ private fun BrowserListContent(
                 CTX_PLAY_NEXT -> MediaUtils.insertNext(activity, item.tracks, showSnackbar)
                 CTX_ADD_TO_PLAYLIST -> (activity as FragmentActivity).addToPlaylist(item.tracks, SavePlaylistDialog.KEY_NEW_TRACKS)
                 CTX_DELETE -> {
-                    val confirmDeleteDialog = ConfirmDeleteDialog.newInstance(arrayListOf(item))
-                    confirmDeleteDialog.show((activity as FragmentActivity).supportFragmentManager, ConfirmDeleteDialog::class.simpleName)
-                    confirmDeleteDialog.setListener {
-                        MediaUtils.deleteItem(activity, item) {
-                            browserModel.refresh()
-                        }
-                    }
+                    ConfirmDeleteDialog.newInstance(arrayListOf(item), resultType = CONFIRM_DELETE_DIALOG_RESULT_BROWSER)
+                        .show((activity as FragmentActivity).supportFragmentManager, ConfirmDeleteDialog::class.simpleName)
                 }
                 CTX_FAV_ADD, CTX_FAV_REMOVE -> coroutineScope.launch(Dispatchers.IO) {
                     item.isFavorite = ctxMenuItem.id == CTX_FAV_ADD

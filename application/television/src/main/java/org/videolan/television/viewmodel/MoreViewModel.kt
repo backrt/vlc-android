@@ -91,6 +91,7 @@ class MoreViewModel @Inject constructor(app: Application) : TvMediaViewModel(app
         }
         if (!Permissions.canReadStorage(getContext())) {
             showPermissionItem(history)
+            setLoading(historyLoading, false)
             return
         }
         getContext().getFromMl {
@@ -109,6 +110,8 @@ class MoreViewModel @Inject constructor(app: Application) : TvMediaViewModel(app
         if (streams.value == null) setLoading(streamsLoading, true)
         if (!Permissions.canReadStorage(getContext())) {
             showPermissionItem(streams)
+            _streamsFlow.value = streams.value
+            setLoading(streamsLoading, false)
             return
         }
         getContext().getFromMl {

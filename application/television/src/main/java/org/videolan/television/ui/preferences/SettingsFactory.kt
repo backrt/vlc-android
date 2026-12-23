@@ -821,12 +821,6 @@ object SettingsFactory {
                 key = KEY_ACTION_NIGHTLY_INSTALL,
                 title = R.string.install_nightly
             ) else null,
-            SettingItem.Toggle(
-                key = KEY_SHOW_UPDATE,
-                title = R.string.update_nightly,
-                summary = R.string.update_nightly_summary,
-                defaultValue = false
-            ),
             SettingItem.Input(
                 key = KEY_CUSTOM_LIBVLC_OPTIONS,
                 title = R.string.custom_libvlc_options,

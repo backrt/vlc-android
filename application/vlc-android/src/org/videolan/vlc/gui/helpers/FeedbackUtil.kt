@@ -43,10 +43,14 @@ import org.videolan.vlc.R
 import org.videolan.vlc.gui.preferences.search.PreferenceParser
 import org.videolan.vlc.util.FileUtils
 import org.videolan.vlc.util.Permissions
+import org.videolan.vlc.util.openLinkIfPossible
 import java.io.BufferedWriter
 import java.io.File
 
 object FeedbackUtil {
+    fun openCommunityIssues(context: Context) =
+        context.openLinkIfPossible(context.getString(R.string.forum_url))
+
     /**
      * Send an email with the given parameters
      *

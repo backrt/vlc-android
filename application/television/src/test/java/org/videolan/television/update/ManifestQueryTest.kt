@@ -1,5 +1,7 @@
 package org.videolan.television.update
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -42,6 +44,63 @@ class ManifestQueryTest {
         assertEquals("fastly.jsdelivr.net", match.source.host)
         assertTrue(rawCancelled.await(1, TimeUnit.SECONDS))
         assertEquals(sources.take(2), seen.map(UpdateRequest::uri))
+    }
+
+    @Test fun staleFastlyManifestForInstalledAbiDoesNotCancelSlowerRawUpdate() {
+        val fastlyParsed = CountDownLatch(1)
+        val stale = updateJson("abis" to JsonObject(mapOf("arm64-v8a" to JsonObject(mapOf(
+            "versionCode" to JsonPrimitive(installed.versionCode),
+            "url" to JsonPrimitive(RELEASE_PREFIX + "vlc-tv-v3.80.0-Alpha-7/vlc-tv-arm64-v8a.apk"),
+            "sha256" to JsonPrimitive(digest(payload)),
+            "sizeBytes" to JsonPrimitive(payload.size),
+        )))))
+        val match = check(transport { request, cancel ->
+            when (request.uri) {
+                sources.first() -> {
+                    assertTrue(fastlyParsed.await(1, TimeUnit.SECONDS))
+                    cancel.pause(75)
+                    json(request.uri)
+                }
+                sources[1] -> response(request.uri, bytes = stale.encodeToByteArray())
+                else -> error("Unexpected fallback: ${request.uri}")
+            }
+        }, parse = { uri, body ->
+            parse(uri, body).also {
+                if (uri == sources[1]) {
+                    assertEquals(installed.versionCode, it.artifact.versionCode)
+                    fastlyParsed.countDown()
+                }
+            }
+        })
+        assertEquals(sources.first(), match.source)
+        assertEquals(106L, match.value.artifact.versionCode)
+    }
+
+    @Test fun staleMirrorsStillReachContentsApiAndHighestVersionBecomesFallback() {
+        val match = check(transport { request, _ ->
+            when (request.uri) {
+                sources[0] -> response(request.uri, 404)
+                sources[1] -> json(request.uri, 90)
+                sources[2] -> json(request.uri, 99)
+                sources.last() -> json(request.uri, 98)
+                else -> json(request.uri, 89)
+            }
+        })
+        assertEquals(sources, seen.map(UpdateRequest::uri))
+        assertEquals(sources[2], match.source)
+        assertEquals(99L, match.value.artifact.versionCode)
+    }
+
+    @Test fun staleMirrorsDoNotPreventAnUpdateFromContentsApi() {
+        val match = check(transport { request, _ ->
+            when (request.uri) {
+                sources.first() -> response(request.uri, 404)
+                sources.last() -> json(request.uri)
+                else -> json(request.uri, installed.versionCode)
+            }
+        })
+        assertEquals(sources.last(), match.source)
+        assertEquals(106L, match.value.artifact.versionCode)
     }
 
     @Test fun secondaryJsDelivrFollowsFailedFirstPair() {
@@ -129,7 +188,7 @@ class ManifestQueryTest {
             assertTrue(request.loopback)
             json(request.uri)
         }, workers)
-        assertEquals(local.single(), query.check(local, { null }, ::parse).source)
+        assertEquals(local.single(), query.check(local, installed.versionCode, { null }, ::parse).source)
         assertEquals("http://127.0.0.1:18071/vlc-tv/config.json", seen.single().uri.toString())
     }
 
@@ -138,14 +197,20 @@ class ManifestQueryTest {
         body(request, cancel)
     }
 
-    private fun json(uri: URI) = response(uri, bytes = updateJson().encodeToByteArray())
+    private fun json(uri: URI, versionCode: Long = 106) =
+        response(uri, bytes = updateJson("versionCode" to JsonPrimitive(versionCode)).encodeToByteArray())
 
     private fun parse(source: URI, body: String): AppUpdateManifest {
         assertTrue(source.host.isNotEmpty())
         return AppUpdateManifest.parse(body, installed)
     }
 
-    private fun check(transport: UpdateTransport, hedgeMillis: Long = 40, cache: (URI) -> CachedManifest? = { null }) =
+    private fun check(
+        transport: UpdateTransport,
+        hedgeMillis: Long = 40,
+        cache: (URI) -> CachedManifest? = { null },
+        parse: (URI, String) -> AppUpdateManifest = ::parse,
+    ) =
         ManifestQuery(transport, workers, hedgeMillis = hedgeMillis, totalMillis = 3_000,
-            pairMillis = 2_000, cdnMillis = 500).check(sources, cache, ::parse)
+            pairMillis = 2_000, cdnMillis = 500).check(sources, installed.versionCode, cache, parse)
 }

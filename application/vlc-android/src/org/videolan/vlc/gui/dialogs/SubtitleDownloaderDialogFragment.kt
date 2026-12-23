@@ -20,11 +20,13 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.bottomsheet.BottomSheetBehavior
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ObsoleteCoroutinesApi
 import kotlinx.coroutines.channels.actor
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import main.java.org.videolan.resources.opensubtitles.OpenSubtitlesLimit
 import main.java.org.videolan.resources.opensubtitles.OpenSubtitlesUtils
 import org.videolan.resources.opensubtitles.OpenSubtitleClient
@@ -39,9 +41,11 @@ import org.videolan.vlc.gui.view.OnItemSelectListener
 import org.videolan.vlc.util.VLCDownloadManager
 import org.videolan.vlc.util.openLinkIfPossible
 import org.videolan.vlc.viewmodels.SubtitlesModel
+import java.io.IOException
 
 private const val MEDIA_PATHS = "MEDIA_PATHS"
 private const val MEDIA_NAMES = "MEDIA_NAMES"
+private const val DOWNLOAD_LINK_TIMEOUT_MS = 15_000L
 
 class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
 
@@ -71,33 +75,39 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
         for (subtitleEvent in channel) if (isActive) when (subtitleEvent) {
             is SubtitleClick -> when (subtitleEvent.item.state) {
                 State.NotDownloaded -> {
-                    var downloadAvailable = true
-                    withContext(Dispatchers.IO) {
-                        Log.i("SubtitleDownload", "Launching download for ${subtitleEvent.item.idSubtitle}")
-                        val downloadLink = OpenSubtitleRepository.getInstance()
-                            .getDownloadLink(subtitleEvent.item.fileId)
-                        val openSubtitlesLimit = OpenSubtitlesLimit(
+                    val item = subtitleEvent.item
+                    try {
+                        val downloadLink = withTimeoutOrNull(DOWNLOAD_LINK_TIMEOUT_MS) {
+                            withContext(Dispatchers.IO) {
+                                OpenSubtitleRepository.getInstance().getDownloadLink(item.fileId)
+                            }
+                        } ?: throw IOException("Subtitle download link request timed out")
+                        val limit = OpenSubtitlesLimit(
                             downloadLink.requests,
                             downloadLink.requests + downloadLink.remaining,
                             downloadLink.resetTimeUtc
                         )
-                        Log.i("SubtitleDownload", "Subtitle download retrieved: ${downloadLink.link} - ${downloadLink.fileName}")
-                        try {
-                            OpenSubtitlesUtils.saveLimit(settings, openSubtitlesLimit)
-                            viewModel.observableLimit.set(openSubtitlesLimit)
-                            subtitleEvent.item.zipDownloadLink = downloadLink.link
-                            subtitleEvent.item.fileName = downloadLink.fileName
-                            subtitleEvent.item.downloadError = false
-                        } catch (e: Exception) {
-                            Log.w("SubtitleDownload", e.message, e)
-                            downloadAvailable = false
-                            subtitleEvent.item.downloadError = true
-                            withContext(Dispatchers.Main) {
-                                downloadAdapter.notifyItemChanged(downloadAdapter.dataset?.indexOf(subtitleEvent.item) ?: 0)
-                            }
+                        withContext(Dispatchers.IO) { OpenSubtitlesUtils.saveLimit(settings, limit) }
+                        viewModel.observableLimit.set(limit)
+                        item.zipDownloadLink = downloadLink.link
+                        item.fileName = downloadLink.fileName
+                        item.downloadError = false
+                        VLCDownloadManager.download(requireActivity(), item, true)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        Log.w("SubtitleDownload", "Could not start subtitle download", failure)
+                        item.downloadError = true
+                        val rows = downloadAdapter.dataset.orEmpty()
+                        val position = rows.indexOfFirst {
+                            it.fileId == item.fileId && it.idSubtitle == item.idSubtitle &&
+                                it.mediaUri == item.mediaUri && it.state == State.NotDownloaded
+                        }
+                        if (position >= 0) {
+                            rows[position].downloadError = true
+                            downloadAdapter.notifyItemChanged(position)
                         }
                     }
-                    if (downloadAvailable) VLCDownloadManager.download(requireActivity(), subtitleEvent.item, true)
                 }
                 State.Downloaded -> deleteSubtitleDialog(requireActivity(), DialogInterface.OnClickListener { _, _ ->
                     subtitleEvent.item.mediaUri.path?.let { viewModel.deleteSubtitle(it, subtitleEvent.item.idSubtitle) }

@@ -50,6 +50,7 @@ import org.videolan.vlc.util.ContextOption.Companion.createCtxVideoGroupFlags
 import org.videolan.vlc.util.FlagSet
 import org.videolan.vlc.util.MediaListEntry
 import org.videolan.vlc.util.isSchemeHttpOrHttps
+import org.videolan.vlc.util.isSchemeStreaming
 import javax.inject.Inject
 
 typealias CtxClickListener = (MediaLibraryItem, Int, CtxMenuItem) -> Unit
@@ -116,8 +117,26 @@ class ContextMenuDelegate @Inject constructor() {
      * @return A list of [CtxMenuItem] representing the available actions, or null if no actions are available.
      */
     fun getFlags(activity: Activity, entry: MediaListEntry, item: MediaLibraryItem, context: CtxMenuContext, onShowSnackbar: (String) -> Unit): List<CtxMenuItem>? {
-        val flags: FlagSet<ContextOption> = if (entry == MediaListEntry.HISTORY) {
+        val flags = getContextFlags(entry, item, context) {
+            onShowSnackbar(activity.getString(R.string.missing_media_snack))
+        } ?: return null
+        return if (flags.isNotEmpty()) ContextSheet.populateMenuItems(activity, flags) else null
+    }
+
+    internal fun getContextFlags(
+        entry: MediaListEntry,
+        item: MediaLibraryItem,
+        context: CtxMenuContext,
+        onMissingMedia: () -> Unit,
+    ): FlagSet<ContextOption>? {
+        if ((entry == MediaListEntry.HISTORY || entry == MediaListEntry.STREAMS) && item !is MediaWrapper) return null
+        val flags = if (entry == MediaListEntry.HISTORY) {
             createCtxHistoryFlags()
+        } else if (entry == MediaListEntry.STREAMS) {
+            FlagSet(ContextOption::class.java).apply {
+                addAll(CTX_ADD_TO_PLAYLIST, CTX_APPEND, CTX_COPY, CTX_DELETE)
+                if (item is MediaWrapper && isSchemeStreaming(item.uri.scheme)) add(CTX_RENAME)
+            }
         } else when (item.itemType) {
             MediaLibraryItem.TYPE_MEDIA -> {
                 val media = item as MediaWrapper
@@ -136,6 +155,8 @@ class ContextMenuDelegate @Inject constructor() {
                             if (provider?.hasSubfolders(media) == true) add(CTX_ADD_FOLDER_AND_SUB_PLAYLIST)
                         }
                     }
+                } else if (entry == MediaListEntry.BROWSER && isSchemeHttpOrHttps(media.uri.scheme)) {
+                    FlagSet(ContextOption::class.java).apply { addAll(CTX_ADD_TO_PLAYLIST, CTX_APPEND) }
                 } else if (media.type == MediaWrapper.TYPE_VIDEO) {
                     createCtxVideoFlags().apply {
                         if (media.isFavorite) add(CTX_FAV_REMOVE) else add(CTX_FAV_ADD)
@@ -175,7 +196,7 @@ class ContextMenuDelegate @Inject constructor() {
             MediaLibraryItem.TYPE_VIDEO_GROUP -> {
                 val videoGroup = item as VideoGroup
                 if (videoGroup.presentCount == 0) {
-                    onShowSnackbar(activity.resources.getString(R.string.missing_media_snack))
+                    onMissingMedia()
                     return null
                 } else {
                     createCtxVideoGroupFlags().apply {
@@ -216,6 +237,7 @@ class ContextMenuDelegate @Inject constructor() {
 
             else -> FlagSet(ContextOption::class.java)
         }
-        return if (flags.isNotEmpty()) ContextSheet.populateMenuItems(activity, flags) else null
+        if (item.id == 0L) flags.removeAll(CTX_FAV_ADD, CTX_FAV_REMOVE)
+        return flags
     }
 }

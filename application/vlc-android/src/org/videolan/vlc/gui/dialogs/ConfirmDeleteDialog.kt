@@ -117,8 +117,13 @@ class ConfirmDeleteDialog : VLCBottomSheetDialogFragment() {
         description = view.findViewById(R.id.message)
         deleteButton = view.findViewById(R.id.delete_button)
         deleteButton.setOnClickListener {
-            if (::listener.isInitialized) listener.invoke()
-            setFragmentResult(CONFIRM_DELETE_DIALOG_RESULT, bundleOf(CONFIRM_DELETE_DIALOG_MEDIALIST to mediaList, CONFIRM_DELETE_DIALOG_RESULT_TYPE to resultType))
+            if (!deleteButton.isEnabled) return@setOnClickListener
+            deleteButton.isEnabled = false
+            if (::listener.isInitialized) {
+                listener.invoke()
+            } else {
+                setFragmentResult(CONFIRM_DELETE_DIALOG_RESULT, bundleOf(CONFIRM_DELETE_DIALOG_MEDIALIST to mediaList, CONFIRM_DELETE_DIALOG_RESULT_TYPE to resultType))
+            }
             dismiss()
         }
         view.findViewById<Button>(R.id.cancel_button).setOnClickListener {

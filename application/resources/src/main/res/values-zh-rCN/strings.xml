@@ -316,7 +316,7 @@
     <string name="is_signed_by">签名者</string>
     <string name="sources">源代码</string>
     <string name="libraries">库</string>
-    <string name="feedback_forum">反馈论坛</string>
+    <string name="feedback_forum">GitHub Issues</string>
 
     <!-- Preferences -->
     <string name="preferences">设置</string>

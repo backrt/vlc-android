@@ -28,9 +28,65 @@ jobs:
           python3 tools/package_app_update.py --verify-stage tv-app-upload --tag "$tag" \
             --signer-sha256 "$VLC_TV_SIGNER_SHA256"
       - name: Publish GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME##*/}"
-          gh release create "$tag" tv-app-upload/*.apk --verify-tag \
-            --title "VLC Community TV $tag" --notes 'Signed Android TV application.'
+          prerelease=false
+          flags=()
+          if [[ ${tag,,} =~ (^|[0-9._+-])(alpha|beta|rc)([._+-]?[0-9]+)?($|[._+-]) ]]; then
+            prerelease=true
+            flags+=(--prerelease)
+          fi
+
+          release="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -cs --arg tag "$tag" '[.[][] | select(.tag_name == $tag)][0] // empty')"
+          if [[ -z "$release" ]]; then
+            gh release create "$tag" --verify-tag --draft "${flags[@]}" \
+              --title "VLC Community TV $tag" --notes 'Signed Android TV application.'
+            release="$(jq -cn --argjson prerelease "$prerelease" '{draft: true, prerelease: $prerelease, assets: []}')"
+          fi
+
+          draft="$(jq -r '.draft' <<< "$release")"
+          missing=()
+          for apk in tv-app-upload/*.apk; do
+            name="${apk##*/}"
+            asset="$(jq -c --arg name "$name" '.assets[] | select(.name == $name)' <<< "$release")"
+            sha="$(sha256sum "$apk" | cut -d ' ' -f 1)"
+            if [[ -n "$asset" ]]; then
+              state="$(jq -r '.state' <<< "$asset")"
+              digest="$(jq -r '.digest // empty' <<< "$asset")"
+              if [[ "$state" == uploaded && -z "$digest" ]]; then
+                digest="sha256:$(gh api -H 'Accept: application/octet-stream' \
+                  "repos/$GITHUB_REPOSITORY/releases/assets/$(jq -r '.id' <<< "$asset")" |
+                  sha256sum | cut -d ' ' -f 1)"
+              fi
+              if [[ "$state" == uploaded && "$digest" == "sha256:$sha" ]]; then
+                continue
+              fi
+              if [[ "$draft" != true ]]; then
+                echo "::error::Published asset $name differs from the verified APK."
+                exit 1
+              fi
+            fi
+            missing+=("$apk")
+          done
+
+          if (( ${#missing[@]} )); then
+            if [[ "$draft" == true ]]; then
+              gh release upload "$tag" --clobber "${missing[@]}"
+            else
+              gh release upload "$tag" "${missing[@]}"
+            fi
+          fi
+          edit_flags=()
+          if [[ "$draft" == true ]]; then
+            edit_flags+=(--draft=false)
+          fi
+          if [[ "$(jq -r '.prerelease' <<< "$release")" != "$prerelease" ]]; then
+            edit_flags+=(--prerelease="$prerelease")
+          fi
+          if (( ${#edit_flags[@]} )); then
+            gh release edit "$tag" "${edit_flags[@]}"
+          fi

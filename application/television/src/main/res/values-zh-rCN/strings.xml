@@ -62,6 +62,7 @@
     <string name="tv_search_voice">语音搜索</string>
     <string name="tv_search_voice_unavailable">此设备无法使用语音搜索。</string>
     <string name="tv_search_loading">正在搜索媒体库…</string>
+    <string name="tv_search_failed">无法搜索媒体库。</string>
     <string name="tv_search_welcome">找一部好片，听一首好歌</string>
     <string name="tv_search_welcome_hint">按确定键输入，或使用语音搜索。中日韩文字输入 1 个即可，拉丁字母至少输入 2 个。</string>
     <string name="tv_search_empty_hint">试试其他片名、艺人或专辑。</string>

@@ -62,6 +62,7 @@
     <string name="tv_search_voice">Voice search</string>
     <string name="tv_search_voice_unavailable">Voice search is unavailable on this device.</string>
     <string name="tv_search_loading">Searching your library…</string>
+    <string name="tv_search_failed">Couldn’t search the media library.</string>
     <string name="tv_search_welcome">Find something to watch or listen to</string>
     <string name="tv_search_welcome_hint">Press OK to type, or use voice search. One CJK character is enough. Use at least two Latin letters.</string>
     <string name="tv_search_empty_hint">Try another title, artist or album.</string>

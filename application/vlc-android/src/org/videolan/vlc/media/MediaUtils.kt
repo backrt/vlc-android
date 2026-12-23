@@ -75,11 +75,16 @@ object MediaUtils {
     }
 
 
-    fun deleteItem(activity:FragmentActivity, item: MediaLibraryItem, onDeleteFailed:(MediaLibraryItem)->Unit) {
+    fun deleteItem(
+        activity: FragmentActivity,
+        item: MediaLibraryItem,
+        onDeleted: () -> Unit = {},
+        onDeleteFailed: (MediaLibraryItem) -> Unit,
+    ) {
         val deletionAction = when (item) {
             is MediaWrapper, is Album -> Runnable {
                 activity.lifecycleScope.launchWhenStarted {
-                    if (!deleteMedia(item, null)) onDeleteFailed.invoke(item)
+                    if (deleteMedia(item, null)) onDeleted() else onDeleteFailed(item)
                 }
             }
             is Playlist -> Runnable { deletePlaylist(item) }

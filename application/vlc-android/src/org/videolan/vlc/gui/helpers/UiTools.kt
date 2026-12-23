@@ -149,7 +149,6 @@ import org.videolan.vlc.StartActivity
 import org.videolan.vlc.VlcMigrationHelper
 import org.videolan.vlc.gui.AuthorsActivity
 import org.videolan.vlc.gui.BaseActivity
-import org.videolan.vlc.gui.FeedbackActivity
 import org.videolan.vlc.gui.InfoActivity
 import org.videolan.vlc.gui.LibrariesActivity
 import org.videolan.vlc.gui.LibraryWithLicense
@@ -534,7 +533,7 @@ object UiTools {
             activity.openLinkIfPossible("https://www.videolan.org/vlc/")
         }
         v.findViewById<View>(R.id.about_report_container).setOnClickListener {
-            activity.startActivity(Intent(activity, FeedbackActivity::class.java))
+            FeedbackUtil.openCommunityIssues(activity)
         }
         v.findViewById<View>(R.id.about_sources_container).setOnClickListener {
             activity.openLinkIfPossible("https://code.videolan.org/videolan/vlc-android")

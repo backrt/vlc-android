@@ -28,9 +28,13 @@ import android.app.Application
 import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.videolan.medialibrary.interfaces.Medialibrary
 import org.videolan.medialibrary.media.SearchAggregate
 import org.videolan.resources.util.getFromMl
@@ -53,11 +57,28 @@ internal fun String.isTvSearchable(): Boolean {
     }
 }
 
-internal data class TvSearchResult(
-    val query: String,
-    val matches: SearchAggregate,
-    val scanning: Boolean,
-)
+internal sealed interface TvSearchResult {
+    val query: String
+
+    data class Loading(override val query: String) : TvSearchResult
+    data class Matches(override val query: String, val matches: SearchAggregate, val scanning: Boolean) : TvSearchResult
+    data class Failed(override val query: String) : TvSearchResult
+}
+
+internal suspend fun loadTvSearch(
+    query: String,
+    scanning: Boolean,
+    awaitLibrary: suspend () -> Medialibrary?,
+    search: suspend Medialibrary.() -> SearchAggregate?,
+): TvSearchResult = try {
+    val library = withTimeoutOrNull(10_000L) { awaitLibrary() }
+    if (library == null) TvSearchResult.Failed(query)
+    else TvSearchResult.Matches(query, library.search() ?: SearchAggregate(), scanning)
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    TvSearchResult.Failed(query)
+}
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
@@ -65,22 +86,29 @@ class SearchViewModel @Inject constructor(app: Application) : TvMediaViewModel(a
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
+    private val retryCount = MutableStateFlow(0)
 
     internal val searchResult: StateFlow<TvSearchResult?> = combine(
         query.map { it.trim() }.distinctUntilChanged().debounce(500.milliseconds),
         Medialibrary.getState().asFlow().onStart { emit(false) }.distinctUntilChanged(),
-        ::Pair,
-    )
-        .mapLatest { (query, scanning) ->
-            if (!query.isTvSearchable()) null
+        retryCount,
+    ) { query, scanning, _ -> query to scanning }
+        .transformLatest { (query, scanning) ->
+            if (!query.isTvSearchable()) emit(null)
             else {
-                val matches = getContext().getFromMl { search(query, Settings.includeMissing, false) }
-                TvSearchResult(query, matches ?: SearchAggregate(), scanning)
+                emit(TvSearchResult.Loading(query))
+                emit(loadTvSearch(query, scanning, awaitLibrary = { getContext().getFromMl { this } }) {
+                    withContext(Dispatchers.IO) { search(query, Settings.includeMissing, false) }
+                })
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     fun setQuery(q: String) {
         _query.value = q
+    }
+
+    fun retry() {
+        retryCount.update { it + 1 }
     }
 }

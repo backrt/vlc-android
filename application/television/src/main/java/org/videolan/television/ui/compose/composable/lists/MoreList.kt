@@ -86,6 +86,9 @@ import org.videolan.vlc.gui.dialogs.RenameDialog
 import org.videolan.vlc.gui.dialogs.SavePlaylistDialog
 import org.videolan.vlc.gui.helpers.UiTools
 import org.videolan.vlc.gui.helpers.UiTools.addToPlaylist
+import org.videolan.vlc.gui.helpers.hf.StoragePermissionsDelegate.Companion.getStoragePermission
+import org.videolan.resources.HEADER_PERMISSION
+import org.videolan.medialibrary.media.DummyItem
 import org.videolan.vlc.media.MediaUtils
 import org.videolan.vlc.reloadLibrary
 import org.videolan.vlc.util.ContextOption.CTX_ADD_TO_PLAYLIST
@@ -165,7 +168,14 @@ fun MoreScreen(onFocusExit: () -> Unit, onFocusEnter: () -> Unit, viewModel: Mor
         onFocusExit = onFocusExit,
         onRefreshDone = { mainViewmodel?.invalidationDone() },
         onInvalidate = { callback -> viewModel?.invalidate(callback) },
-        onItemClick = { item, _ -> TvUtil.openMedia(activity as FragmentActivity, item) },
+        onItemClick = { item, _ ->
+            val host = activity as FragmentActivity
+            if (item is DummyItem && item.id == HEADER_PERMISSION) {
+                coroutineScope.launch {
+                    if (host.getStoragePermission()) viewModel?.refresh()
+                }
+            } else TvUtil.openMedia(host, item)
+        },
         onSettingsClick = { activity?.startActivityForResult(Intent(activity, PreferencesActivity::class.java), ACTIVITY_RESULT_PREFERENCES) },
         onRefreshClick = { activity?.reloadLibrary() },
         onAboutClick = { activity?.startActivity(Intent(activity, AboutActivity::class.java)) },
@@ -241,7 +251,7 @@ fun MoreScreenContent(
             }
             VLCButton(R.drawable.ic_more_about, R.string.about, modifier = Modifier.cinemaRowEdge(1, 1), onClick = onAboutClick)
         }
-        if (historyLoading || streamsLoading || (history.isNullOrEmpty() && isWorking)) {
+        if (historyLoading || streamsLoading || (canReadStorage && history.isNullOrEmpty() && isWorking)) {
             androidx.compose.material3.Text(
                 stringResource(R.string.tv_search_loading), Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 color = org.videolan.television.ui.compose.theme.CinemaTextMuted,

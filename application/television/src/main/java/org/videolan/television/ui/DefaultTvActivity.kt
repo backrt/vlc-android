@@ -67,10 +67,10 @@ import org.videolan.vlc.media.MediaUtils
 import org.videolan.vlc.util.DialogDelegate
 import org.videolan.vlc.util.IDialogManager
 import org.videolan.vlc.util.MediaListEntry
-import org.videolan.vlc.util.Permissions
 import org.videolan.vlc.util.isSchemeStreaming
 
 private const val TAG = "VLC/DefaultTvActivity"
+internal const val CONFIRM_DELETE_DIALOG_RESULT_BROWSER = 2
 
 @AndroidEntryPoint
 open class DefaultTvActivity : TvAutoSizeActivity(), IDialogManager {
@@ -132,20 +132,17 @@ open class DefaultTvActivity : TvAutoSizeActivity(), IDialogManager {
         supportFragmentManager.setFragmentResultListener(CONFIRM_DELETE_DIALOG_RESULT, this) { requestKey, bundle ->
             val items: List<MediaLibraryItem> = bundle.parcelableList(CONFIRM_DELETE_DIALOG_MEDIALIST) ?: listOf()
             val type = bundle.getInt(CONFIRM_DELETE_DIALOG_RESULT_TYPE)
-            if (type == CONFIRM_DELETE_DIALOG_RESULT_DEFAULT_VALUE) {
+            if (type == CONFIRM_DELETE_DIALOG_RESULT_DEFAULT_VALUE || type == CONFIRM_DELETE_DIALOG_RESULT_BROWSER) {
                 val onDeleteFailed: (MediaLibraryItem) -> Unit = {
                     UiTools.snacker(this@DefaultTvActivity, getString(R.string.msg_delete_failed, it.title))
                 }
-                items.forEach { item ->
-                    if (item is MediaWrapper) {
-                        val deleteAction = Runnable {
-                            lifecycleScope.launch {
-                                MediaUtils.deleteItem(this@DefaultTvActivity, item, onDeleteFailed)
-                            }
-                        }
-                        if (Permissions.checkWritePermission(this, item, deleteAction)) deleteAction.run()
-                    } else MediaUtils.deleteItem(this, item, onDeleteFailed)
+                val onDeleted: () -> Unit = {
+                    if (type == CONFIRM_DELETE_DIALOG_RESULT_BROWSER) {
+                        val model: MainActivityViewModel by viewModels()
+                        model.invalidateList(MediaListEntry.BROWSER)
+                    }
                 }
+                items.forEach { item -> MediaUtils.deleteItem(this, item, onDeleted, onDeleteFailed) }
             } else if (type == CONFIRM_DELETE_DIALOG_RESULT_BAN_FOLDER) {
                 items.forEach {
                     val path = if (it is Folder) it.mMrl.toUri().path else if (it is MediaWrapper) it.uri.path else null

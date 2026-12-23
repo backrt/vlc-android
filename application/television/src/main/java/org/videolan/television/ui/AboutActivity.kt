@@ -78,7 +78,7 @@ import org.videolan.television.ui.compose.theme.VlcTVTheme
 import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.AuthorsActivity
-import org.videolan.vlc.gui.FeedbackActivity
+import org.videolan.vlc.gui.helpers.FeedbackUtil
 import org.videolan.vlc.gui.LibrariesActivity
 import org.videolan.vlc.util.WhatsNewManager
 import org.videolan.vlc.util.openLinkIfPossible
@@ -134,7 +134,7 @@ class AboutActivity : TvAutoSizeActivity() {
                     AboutAction(R.string.about_license, Icons.Default.Shield, Modifier.focusRequester(license)) { dialog = AboutDocument.License }
                     AboutAction(R.string.authors, Icons.Default.People) { startActivity(Intent(this@AboutActivity, AuthorsActivity::class.java)) }
                     AboutAction(R.string.libraries, Icons.Default.Code) { startActivity(Intent(this@AboutActivity, LibrariesActivity::class.java)) }
-                    AboutAction(R.string.send_feedback, Icons.Default.Feedback) { startActivity(Intent(this@AboutActivity, FeedbackActivity::class.java)) }
+                    AboutAction(R.string.send_feedback, Icons.Default.Feedback) { FeedbackUtil.openCommunityIssues(this@AboutActivity) }
                     AboutAction(TvR.string.tv_brand_source, Icons.Default.Code) { openLinkIfPossible("https://code.videolan.org/videolan/vlc-android") }
                     AboutAction(TvR.string.tv_brand_project, Icons.AutoMirrored.Filled.OpenInNew) { openLinkIfPossible("https://www.videolan.org/vlc/") }
                 }

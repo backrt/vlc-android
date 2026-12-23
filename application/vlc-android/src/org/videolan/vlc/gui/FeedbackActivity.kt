@@ -208,7 +208,7 @@ class FeedbackActivity : BaseActivity(), DebugLogService.Client.Callback {
 
         }
         binding.feedbackForumCard.setOnClickListener {
-            openLinkIfPossible(getString(R.string.forum_url))
+            FeedbackUtil.openCommunityIssues(this)
         }
         binding.readDocCard.setOnClickListener {
             openLinkIfPossible(getString(R.string.doc_url))

@@ -49,8 +49,7 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
     private lateinit var networkUri: Uri
     private lateinit var networkName: String
 
-    //Dummy hack because spinner callback is called right on registration
-    var ignoreFirstSpinnerCb = false
+    private var selectedProtocolPosition = AdapterView.INVALID_POSITION
 
     override fun onDismiss(dialog: DialogInterface) {
         super.onDismiss(dialog)
@@ -88,18 +87,18 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
         cancel = v.findViewById(R.id.server_cancel)
         portTitle = v.findViewById(R.id.server_port_text)
 
-        protocols = resources.getStringArray(R.array.server_protocols)
         return v
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        val spinnerArrayAdapter = ArrayAdapter(view.context, R.layout.dropdown_item, resources.getStringArray(R.array.server_protocols))
-        spinnerProtocol.adapter = spinnerArrayAdapter
+        protocols = resources.getStringArray(R.array.server_protocols)
+        val existingScheme = if (::networkUri.isInitialized) networkUri.scheme?.uppercase(Locale.ROOT) else null
+        if (existingScheme != null && existingScheme !in protocols) protocols += existingScheme
+        spinnerProtocol.adapter = ArrayAdapter(view.context, R.layout.dropdown_item, protocols)
 
         if (::networkUri.isInitialized) {
-            ignoreFirstSpinnerCb = true
             editAddress.setText(networkUri.host)
             if (!networkUri.userInfo.isNullOrEmpty())
                 editUsername.editText!!.setText(networkUri.userInfo)
@@ -107,14 +106,11 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
                 editFolder.setText(networkUri.path)
             if (!networkName.isEmpty())
                 editServername.setText(networkName)
-
-            networkUri.scheme?.uppercase(Locale.getDefault())?.let {
-                val position = getProtocolSpinnerPosition(it)
-                spinnerProtocol.setSelection(position)
-                val port = networkUri.port
-                editPort.setText(if (port != -1) port.toString() else getPortForProtocol(position))
-            }
         }
+        val position = protocols.indexOf(existingScheme).coerceAtLeast(0)
+        spinnerProtocol.setSelection(position)
+        val port = if (::networkUri.isInitialized) networkUri.port.takeIf { it != -1 } else null
+        configureProtocol(position, port)
         spinnerProtocol.onItemSelectedListener = this
         save.setOnClickListener(this)
         cancel.setOnClickListener(this)
@@ -147,13 +143,14 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
 
     private fun updateUrl() {
         val sb = StringBuilder()
-        sb.append(spinnerProtocol.selectedItem.toString().lowercase(Locale.getDefault()))
+        val protocol = protocols[selectedProtocolPosition]
+        sb.append(protocol.lowercase(Locale.ROOT))
                 .append("://")
         if (editUsername.isEnabled && !editUsername.editText!!.text.isNullOrEmpty()) {
             sb.append(editUsername.editText!!.text).append('@')
         }
         sb.append(editAddress.text)
-        if (needPort()) {
+        if (editPort.isEnabled && includeNetworkServerPort(protocol, editPort.text.toString())) {
             sb.append(':').append(editPort.text)
         }
         if (editFolder.isEnabled && !editFolder.text.isNullOrEmpty()) {
@@ -165,39 +162,17 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
         save.isEnabled = editAddress.text.toString().isNotEmpty()
     }
 
-    private fun needPort(): Boolean {
-        if (!editPort.isEnabled || editPort.text.isNullOrEmpty())
-            return false
-        return when (editPort.text.toString()) {
-            FTP_DEFAULT_PORT, SFTP_DEFAULT_PORT, HTTP_DEFAULT_PORT, HTTPS_DEFAULT_PORT -> false
-            else -> true
-        }
-    }
-
-    private fun getProtocolSpinnerPosition(protocol: String) = protocols.indexOfFirst { it == protocol }
-
-    private fun getPortForProtocol(position: Int): String {
-        return when (protocols[position]) {
-            "FTP" -> FTP_DEFAULT_PORT
-            "FTPS" -> FTPS_DEFAULT_PORT
-            "FTPES" -> FTPES_DEFAULT_PORT
-            "SFTP" -> SFTP_DEFAULT_PORT
-            "HTTP" -> HTTP_DEFAULT_PORT
-            "HTTPS" -> HTTPS_DEFAULT_PORT
-            else -> ""
-        }
-    }
-
     override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-        if (ignoreFirstSpinnerCb) {
-            ignoreFirstSpinnerCb = false
-            return
-        }
+        if (position != selectedProtocolPosition) configureProtocol(position)
+    }
+
+    private fun configureProtocol(position: Int, explicitPort: Int? = null) {
+        selectedProtocolPosition = position
+        val protocol = protocols[position]
         var portEnabled = true
         var userEnabled = true
-        val port = getPortForProtocol(position)
         var addressHint = R.string.server_domain_hint
-        when (protocols[position]) {
+        when (protocol) {
             "SMB" -> {
                 addressHint = R.string.server_share_hint
                 userEnabled = false
@@ -211,8 +186,8 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
         editAddressLayout.hint = getString(addressHint)
         portTitle.visibility = if (portEnabled) View.VISIBLE else View.INVISIBLE
         editPort.visibility = if (portEnabled) View.VISIBLE else View.INVISIBLE
-        editPort.setText(port)
         editPort.isEnabled = portEnabled
+        editPort.setText((explicitPort ?: defaultNetworkServerPort(protocol))?.toString().orEmpty())
         editUsername.visibility = if (userEnabled) View.VISIBLE else View.GONE
         editUsername.isEnabled = userEnabled
         updateUrl()
@@ -251,17 +226,5 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
         super.onDestroy()
         val activity = activity
         if (activity is DialogActivity) activity.finish()
-    }
-
-    companion object {
-
-        private const val TAG = "VLC/NetworkServerDialog"
-
-        const val FTP_DEFAULT_PORT = "21"
-        const val FTPS_DEFAULT_PORT = "990"
-        const val FTPES_DEFAULT_PORT = "21"
-        const val SFTP_DEFAULT_PORT = "22"
-        const val HTTP_DEFAULT_PORT = "80"
-        const val HTTPS_DEFAULT_PORT = "443"
     }
 }

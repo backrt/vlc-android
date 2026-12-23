@@ -192,10 +192,12 @@ fun BrowseList(
     val coroutineScope = rememberCoroutineScope()
     val sourceData = observeBrowseSources()
     val sources = remember(sourceData) { sourceData.asCinemaSources() }
-    var selected by rememberSaveable { mutableIntStateOf(ShowcaseProtocol.All.ordinal) }
-    val protocol = ShowcaseProtocol.entries[selected]
     val host = activity as? FragmentActivity
     val catalog = LocalTvShowcaseCatalog.current
+    val protocols = if (catalog.enabled) ShowcaseProtocol.entries
+        else ShowcaseProtocol.entries.filterNot { it == ShowcaseProtocol.WebDav }
+    var selected by rememberSaveable { mutableIntStateOf(ShowcaseProtocol.All.ordinal) }
+    val protocol = ShowcaseProtocol.entries[selected].takeIf { it in protocols } ?: ShowcaseProtocol.All
     val context = LocalContext.current
     val mockDevices = remember(sources, catalog) { showcaseFallbackDevices(sources, catalog.devices) }
     val localFilters = remember { FocusRequester() }
@@ -206,14 +208,15 @@ fun BrowseList(
     }
     val endFocus = LocalCinemaShelfEndFocus.current
     val memories = remember { mutableMapOf<ShowcaseProtocol, CinemaShelvesMemory>() }
-    for (filter in ShowcaseProtocol.entries) key(filter) {
+    for (filter in protocols) key(filter) {
         memories[filter] = rememberCinemaShelvesMemory()
     }
     val memory = memories.getValue(protocol)
-    val labels = catalog.labels?.protocols ?: listOf(
+    val allLabels = catalog.labels?.protocols ?: listOf(
         stringResource(R.string.tv_cinema_all_devices), "SMB",
         stringResource(R.string.tv_cinema_local_storage), "WebDAV", "UPnP",
     )
+    val labels = protocols.map { allLabels[it.ordinal] }
     val visibleSources = remember(sources, protocol) {
         sources.filter { source ->
             protocol == ShowcaseProtocol.All || source.showcaseProtocol() == protocol ||
@@ -296,10 +299,10 @@ fun BrowseList(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        CinemaTextTabs(labels, selected, modifier = exitToNav.onFocusChanged { if (!it.hasFocus) memory.cancelPendingEntry() },
+                        CinemaTextTabs(labels, protocols.indexOf(protocol), modifier = exitToNav.onFocusChanged { if (!it.hasFocus) memory.cancelPendingEntry() },
                             entryFocus = filters, up = navFocus, exitEnd = true,
                             onEnterContent = { memory.enter(firstCard = true) || addFocus.tryCinemaFocus() },
-                            onSelect = { selected = it },
+                            onSelect = { selected = protocols[it].ordinal },
                         )
                     }
                     CinemaAction(R.string.tv_cinema_add_source, Icons.Default.Add, exitToNav.focusRequester(addFocus)
