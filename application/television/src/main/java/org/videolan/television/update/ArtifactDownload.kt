@@ -28,6 +28,7 @@ internal interface DownloadProgress {
 internal class ArtifactDownload(
     private val transport: UpdateTransport,
     private val delay: UpdateDelay = UpdateDelay(UpdateCancel::pause),
+    private val warn: (String) -> Unit = {},
     private val verifyIdentity: (File) -> Unit,
 ) {
     private data class Partial(val data: File, val metadata: File) {
@@ -228,7 +229,11 @@ internal class ArtifactDownload(
 
     fun verify(file: File, artifact: UpdateArtifact, cancel: UpdateCancel, streamed: ByteArray? = null) {
         cancel.check()
-        if (!file.isFile || file.length() != artifact.size) throw integrity("Missing or changed update APK")
+        val missing = !file.isFile
+        if (missing || file.length() != artifact.size) {
+            warn("APK integrity check failed field=sizeBytes fileMissing=$missing")
+            throw integrity("Missing or changed update APK")
+        }
         val digest = streamed ?: disk {
             val sha256 = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->
@@ -243,7 +248,10 @@ internal class ArtifactDownload(
             sha256.digest()
         }
         val expected = ByteArray(32) { i -> artifact.sha256.substring(2 * i, 2 * i + 2).toInt(16).toByte() }
-        if (!MessageDigest.isEqual(digest, expected)) throw integrity("APK SHA-256 mismatch")
+        if (!MessageDigest.isEqual(digest, expected)) {
+            warn("APK integrity check failed field=sha256")
+            throw integrity("APK SHA-256 mismatch")
+        }
         cancel.check()
         verifyIdentity(file)
         cancel.check()

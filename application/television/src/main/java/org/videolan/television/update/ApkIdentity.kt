@@ -1,9 +1,11 @@
 package org.videolan.television.update
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -20,67 +22,107 @@ internal data class ApkIdentity(
     val abis: Set<String> = emptySet(),
 ) {
     fun verify(own: InstalledApp, release: AppUpdateManifest) {
-        if (packageName != own.packageName || packageName != release.packageName ||
-            versionCode != release.artifact.versionCode || versionCode <= own.versionCode ||
-            versionName != release.versionName || minSdk != release.artifact.minSdk || minSdk > own.sdk ||
-            signer != own.signer || signer != release.signer ||
-            release.artifact.abi?.let { it !in abis || it !in own.abis } == true ||
-            abis.isNotEmpty() && own.abis.none(abis::contains)
-        ) throw UpdateFailure(UpdateError.INCOMPATIBLE, "APK identity does not match this installation")
+        val expected = release.artifact
+        val mismatch = when {
+            packageName != own.packageName || packageName != release.packageName ->
+                "field=packageName actual=$packageName installed=${own.packageName} expected=${release.packageName}"
+            versionCode != expected.versionCode || versionCode <= own.versionCode ->
+                "field=versionCode actual=$versionCode installed=${own.versionCode} expected=${expected.versionCode}"
+            versionName != release.versionName -> "field=versionName empty=${versionName.isEmpty()}"
+            minSdk != expected.minSdk || minSdk !in 1..own.sdk ->
+                "field=minSdk actual=$minSdk expected=${expected.minSdk} device=${own.sdk}"
+            signer != own.signer || signer != release.signer ->
+                "field=signingCertificateSha256 actual=${signer.take(8)} installed=${own.signer.take(8)} expected=${release.signer.take(8)}"
+            expected.abi?.let { it !in abis || it !in own.abis } == true ||
+                abis.isNotEmpty() && own.abis.none(abis::contains) -> "field=abi apkAbisEmpty=${abis.isEmpty()}"
+            else -> return
+        }
+        throw incompatible(mismatch)
     }
 
     companion object {
         fun installed(context: Context): InstalledApp {
-            val own = context.packageManager.getPackageInfo(context.packageName, signingFlags())
-            return InstalledApp(context.packageName, own.actualVersionCode(), own.versionName.orEmpty(),
-                Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS.toList(), own.signerHash())
+            val sdk = Build.VERSION.SDK_INT
+            val own = context.packageManager.getPackageInfo(context.packageName, signingFlags(sdk))
+            return InstalledApp(context.packageName, own.actualVersionCode(sdk), own.versionName.orEmpty(),
+                sdk, Build.SUPPORTED_ABIS.toList(), own.signerHash(sdk))
         }
 
-        fun read(context: Context, file: File): ApkIdentity {
-            try {
-                val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, signingFlags())
-                    ?: throw IOException("Android could not parse the signed APK")
-                val application = info.applicationInfo ?: throw IOException("APK has no application info")
-                return ZipFile(file).use { zip ->
-                    val minSdk = if (Build.VERSION.SDK_INT >= 24) application.minSdkVersion else {
-                        val entry = zip.getEntry("AndroidManifest.xml") ?: throw IOException("APK manifest missing")
-                        // API 23 exposes no PackageManager field for an archive's declared minimum.
-                        if (entry.size !in 8..(2 * 1024 * 1024).toLong()) throw IOException("Invalid APK manifest size")
-                        val bytes = zip.getInputStream(entry).use { input ->
-                            val data = ByteArray(entry.size.toInt())
-                            java.io.DataInputStream(input).readFully(data)
-                            if (input.read() != -1) throw IOException("Unexpected APK manifest size")
-                            data
-                        }
-                        binaryMinSdk(bytes)
-                    }
+        fun read(manager: PackageManager, file: File, sdk: Int = Build.VERSION.SDK_INT): ApkIdentity {
+            val info = try {
+                manager.getPackageArchiveInfo(file.absolutePath, signingFlags(sdk))
+            } catch (error: Exception) {
+                throw incompatible("field=archiveInfo readFailed=true device=$sdk", error)
+            } ?: throw incompatible("field=archiveInfo missing=true device=$sdk")
+            val signer = info.signerHash(sdk)
+            val versionCode = info.actualVersionCode(sdk)
+            return try {
+                ZipFile(file).use { zip ->
                     val abis = zip.entries().asSequence().mapNotNull { entry ->
                         val path = entry.name.split('/')
                         path.getOrNull(1)?.takeIf { path.size == 3 && path[0] == "lib" && path[2].endsWith(".so") }
                     }.toSet()
-                    ApkIdentity(info.packageName, info.actualVersionCode(), info.versionName.orEmpty(),
-                        minSdk, info.signerHash(), abis)
+                    ApkIdentity(info.packageName.orEmpty(), versionCode, info.versionName.orEmpty(), info.archiveMinSdk(zip, sdk), signer, abis)
                 }
-            } catch (invalid: Exception) {
-                throw UpdateFailure(UpdateError.INCOMPATIBLE, "Invalid signed APK identity", invalid)
+            } catch (failure: UpdateFailure) {
+                throw failure
+            } catch (error: IOException) {
+                throw incompatible("field=archiveZip readFailed=true packageName=${info.packageName} versionCode=$versionCode", error)
+            }
+        }
+
+        @SuppressLint("NewApi") // API 23 and missing OEM archive metadata use the signed binary manifest.
+        private fun PackageInfo.archiveMinSdk(zip: ZipFile, sdk: Int): Int {
+            val reported = if (sdk >= 24) applicationInfo?.minSdkVersion else null
+            if (reported != null && reported > 0) return reported
+            try {
+                val entry = zip.getEntry("AndroidManifest.xml") ?: throw IOException("APK manifest missing")
+                if (entry.size !in 8..(2 * 1024 * 1024).toLong()) throw IOException("Invalid APK manifest size")
+                val bytes = zip.getInputStream(entry).use { input ->
+                    val data = ByteArray(entry.size.toInt())
+                    DataInputStream(input).readFully(data)
+                    if (input.read() != -1) throw IOException("Unexpected APK manifest size")
+                    data
+                }
+                return binaryMinSdk(bytes)
+            } catch (error: Exception) {
+                throw incompatible("field=minSdk readFailed=true reported=$reported packageName=$packageName", error)
             }
         }
 
         @Suppress("DEPRECATION")
-        private fun signingFlags(): Int =
-            if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        private fun signingFlags(sdk: Int): Int = if (sdk >= 28) {
+            // Android 9's archive parser only collects certificates when GET_SIGNATURES is set.
+            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+        } else PackageManager.GET_SIGNATURES
 
+        @SuppressLint("NewApi") // The caller supplies the device SDK.
         @Suppress("DEPRECATION")
-        private fun PackageInfo.actualVersionCode(): Long =
-            if (Build.VERSION.SDK_INT >= 28) longVersionCode else versionCode.toLong()
+        private fun PackageInfo.actualVersionCode(sdk: Int): Long =
+            if (sdk >= 28) longVersionCode else versionCode.toLong()
 
+        @SuppressLint("NewApi") // The caller supplies the device SDK.
         @Suppress("DEPRECATION")
-        private fun PackageInfo.signerHash(): String {
-            val signers = if (Build.VERSION.SDK_INT >= 28) signingInfo?.apkContentsSigners else signatures
-            val signer = signers?.singleOrNull() ?: throw SecurityException("A single current APK signer is required")
+        private fun PackageInfo.signerHash(sdk: Int): String {
+            val modern = if (sdk >= 28) signingInfo else null
+            val contents = modern?.apkContentsSigners
+            val multiple = modern?.hasMultipleSigners() == true || (contents?.size ?: 0) > 1
+            val signer = when {
+                multiple -> null
+                !contents.isNullOrEmpty() -> contents.single()
+                else -> modern?.signingCertificateHistory?.lastOrNull()
+                    // Legacy signatures may report the oldest certificate for a rotated key.
+                    ?: signatures?.singleOrNull()?.takeUnless { modern?.hasPastSigningCertificates() == true }
+            } ?: throw incompatible(
+                "field=signingCertificateSha256 packageName=$packageName signingInfoMissing=${modern == null} " +
+                    "contentsSignersEmpty=${contents.isNullOrEmpty()} legacySignersEmpty=${signatures.isNullOrEmpty()} multipleSigners=$multiple",
+            )
             val hash = MessageDigest.getInstance("SHA-256").digest(signer.toByteArray())
             return hash.joinToString("") { "%02x".format(it.toInt() and 0xff) }
         }
+
+        private fun incompatible(details: String, cause: Exception? = null) =
+            UpdateFailure(UpdateError.INCOMPATIBLE, "APK identity check failed $details", cause)
     }
 }
 

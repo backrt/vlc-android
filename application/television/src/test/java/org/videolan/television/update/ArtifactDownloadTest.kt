@@ -175,6 +175,19 @@ class ArtifactDownloadTest {
         assertEquals(0, tmp.root.list()!!.size)
     }
 
+    @Test fun finalSizeAndDigestFailuresIdentifyTheFieldBeforeCheckingSigner() {
+        val target = tmp.newFile("ready.apk").apply { writeBytes(payload) }
+        val warnings = mutableListOf<String>()
+        val engine = ArtifactDownload(UpdateTransport { _, _ -> error("No download expected") }, warn = { warnings += it }) {
+            error("APK identity should be checked only after integrity passes")
+        }
+        for (invalid in listOf(artifact.copy(size = artifact.size + 1), artifact.copy(sha256 = "0".repeat(64)))) {
+            val error = assertThrows(UpdateFailure::class.java) { engine.verify(target, invalid, UpdateCancel()) }
+            assertEquals(UpdateError.INTEGRITY, error.kind)
+        }
+        assertEquals(listOf("APK integrity check failed field=sizeBytes fileMissing=false", "APK integrity check failed field=sha256"), warnings)
+    }
+
     @Test fun loopbackOverridesBothPublicRoutesAndRedirectsStayOnAuthorizedHosts() {
         val loopback = downloadRoutes(artifact, "http://127.0.0.1:18071/", mirror).single()
         assertEquals("127.0.0.1", loopback.uri.host)

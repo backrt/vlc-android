@@ -167,12 +167,19 @@ internal class AppUpdateSession(
     }
 
     private fun requireNew(release: AppUpdateManifest) {
-        if (release.artifact.versionCode <= own.versionCode)
+        if (release.artifact.versionCode <= own.versionCode) {
+            Log.w("VlcTvUpdate", "APK identity check failed field=versionCode actual=${release.artifact.versionCode} installed=${own.versionCode}")
             throw UpdateFailure(UpdateError.INCOMPATIBLE, "APK version is already installed")
+        }
     }
 
-    private fun downloader(release: AppUpdateManifest) = ArtifactDownload(UpdateHttp) {
-        ApkIdentity.read(context, it).verify(own, release)
+    private fun downloader(release: AppUpdateManifest) = ArtifactDownload(UpdateHttp, warn = { Log.w("VlcTvUpdate", it) }) {
+        try {
+            ApkIdentity.read(context.packageManager, it).verify(own, release)
+        } catch (error: UpdateFailure) {
+            Log.w("VlcTvUpdate", error.message.orEmpty())
+            throw error
+        }
     }
 
     private fun prune(target: File) {
