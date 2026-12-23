@@ -22,5 +22,9 @@
       "minSdk": 23
     }
   },
-  "releaseNotes": "1. 全新扁平矢量 VLC 社区版图标、TV 横幅与冷启动闪屏\n2. 播放设置丝绒抽屉、全局焦点边界回弹与 Hero 上下键优化\n3. 正式支持 armeabi-v7a + arm64-v8a 双架构智能选包与 Android 9+ 签名校验自更新"
+  "releaseNotes": "1. 全新扁平矢量 VLC 社区版图标、TV 横幅与冷启动闪屏\n2. 播放设置丝绒抽屉、全局焦点边界回弹与 Hero 上下键优化\n3. 正式支持 armeabi-v7a + arm64-v8a 双架构智能选包与 Android 9+ 签名校验自更新",
+  "mirrorPrefixes": [
+    "https://gh-proxy.org/",
+    "https://gh-proxy.com/"
+  ]
 }
