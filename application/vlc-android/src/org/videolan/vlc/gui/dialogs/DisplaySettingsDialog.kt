@@ -150,7 +150,7 @@ class DisplaySettingsDialog : VLCBottomSheetDialogFragment() {
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        binding = DialogDisplaySettingsBinding.inflate(layoutInflater, container, false)
+        binding = DialogDisplaySettingsBinding.inflate(contentInflater(inflater), container, false)
         return binding.root
     }
 
@@ -401,7 +401,7 @@ class DisplaySettingsDialog : VLCBottomSheetDialogFragment() {
         if (binding.sortsContainer.isEmpty())
             sorts.forEach { sort ->
 
-                val binding: SortDisplaySettingBinding = DataBindingUtil.inflate(LayoutInflater.from(requireActivity()), R.layout.sort_display_setting, binding.sortsContainer, true)
+                val binding: SortDisplaySettingBinding = DataBindingUtil.inflate(LayoutInflater.from(binding.root.context), R.layout.sort_display_setting, binding.sortsContainer, true)
                 binding.sortAsc.setTag(R.id.sort, getSortTag(sort, false))
                 binding.sortDesc.setTag(R.id.sort, getSortTag(sort, true))
 

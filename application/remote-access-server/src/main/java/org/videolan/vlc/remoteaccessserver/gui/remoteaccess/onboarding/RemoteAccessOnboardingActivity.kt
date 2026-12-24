@@ -33,8 +33,10 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.fragment.app.commit
+import org.videolan.tools.Settings
 import org.videolan.tools.setGone
 import org.videolan.vlc.R
+import org.videolan.vlc.remoteaccessserver.R as RemoteAccessR
 import org.videolan.vlc.remoteaccessserver.viewmodels.RemoteAccessOnboardingViewModel
 
 
@@ -43,6 +45,7 @@ class RemoteAccessOnboardingActivity : AppCompatActivity(), OnboardingFragmentLi
     private lateinit var skipButton: Button
     private val viewModel: RemoteAccessOnboardingViewModel by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (Settings.showTvUi) setTheme(RemoteAccessR.style.Theme_RemoteAccess_Onboarding_Tv)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { v, windowInsets ->
@@ -91,6 +94,12 @@ class RemoteAccessOnboardingActivity : AppCompatActivity(), OnboardingFragmentLi
         skipButton.setOnClickListener { onDone() }
         nextButton = findViewById(R.id.next_button)
         nextButton.setOnClickListener { onNext() }
+        if (Settings.showTvUi) {
+            listOf(nextButton, skipButton).forEach {
+                if (android.os.Build.VERSION.SDK_INT >= 26) it.defaultFocusHighlightEnabled = false
+                it.setForeground(getDrawable(R.drawable.tv_dialog_focus))
+            }
+        }
     }
 
 

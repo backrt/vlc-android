@@ -36,11 +36,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -58,6 +56,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -94,10 +95,11 @@ fun DisplaySettings(viewModel: MainActivityViewModel? = if (LocalInspectionMode.
 
     if (current != null) {
         val close = remember { FocusRequester() }
-        CinemaDialog(onDismiss = { viewModel?.hideDisplaySettings() }, restoreFocus = origin?.requester) {
+        CinemaDialog(onDismiss = { viewModel?.hideDisplaySettings() }, maxWidth = 640.dp, restoreFocus = origin?.requester) {
             DisplaySettingsContent(
                 current = current!!,
                 inGrouping = inGrouping,
+                modifier = Modifier.weight(1f, fill = false),
                 onInCardChange = { inCard ->
                     Settings.getInstance(context).putSingle(current!!.inCardsKey, inCard)
                     viewModel?.changeDisplaySettings(current!!)
@@ -177,19 +179,20 @@ fun DisplaySettingsContent(
     onOnlyMultimediaChange: (Boolean) -> Unit,
     onShowHiddenFilesChange: (Boolean) -> Unit,
     onGroupingChange: (MediaListEntry, VideoGroupingType) -> Unit,
-    onSortChange: (Int, Boolean) -> Unit
+    onSortChange: (Int, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
 
     Column(
-        modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(4.dp)
+        modifier = modifier.verticalScroll(rememberScrollState()).padding(4.dp)
     ) {
         Text(
             stringResource(R.string.display_settings),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary,
             fontSize = 20.sp,
-            modifier = Modifier.padding(start = 16.dp, top = 24.dp, end = 16.dp, bottom = 24.dp)
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
         )
 
         //Display in cards
@@ -258,7 +261,7 @@ fun DisplaySettingsContent(
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary,
             fontSize = 20.sp,
-            modifier = Modifier.padding(start = 16.dp, top = 24.dp, end = 16.dp, bottom = 16.dp)
+            modifier = Modifier.padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 4.dp)
         )
         var currentSort by remember { mutableStateOf(current.currentSort) }
         var currentSortDesc by remember { mutableStateOf(current.currentSortDesc) }
@@ -272,33 +275,37 @@ fun DisplaySettingsContent(
         runCatching { current.sorts }.getOrNull()?.forEach {
             val isCurrentSort = (it == currentSort || currentSort == Medialibrary.SORT_DEFAULT && it == Medialibrary.SORT_ALPHA)
             val sortItem = it.getSortItemDescriptor(isCurrentSort)
+            var fullyVisible by remember(it) { mutableStateOf(true) }
 
-            Row(modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)
+                    .onGloballyPositioned { row ->
+                        fullyVisible = row.boundsInWindow().height + 1f >= row.size.height
+                    }
+                    .graphicsLayer { alpha = if (fullyVisible) 1f else 0f },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Icon(
                     painterResource(sortItem.icon),
                     contentDescription = stringResource(sortItem.title),
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .padding(vertical = 8.dp, horizontal = 16.dp)
-                        .size(24.dp)
+                    modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    stringResource(sortItem.title), modifier = Modifier
-                        .weight(1f)
-                        .height(40.dp)
-                        .wrapContentHeight(align = Alignment.CenterVertically),
+                    stringResource(sortItem.title), modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    CinemaAction(
-                        sortItem.ascending, if (isCurrentSort && !currentSortDesc) Icons.Default.Check else null,
-                        accented = isCurrentSort && !currentSortDesc,
-                    ) { onSortClick(sortItem.sort, false) }
-                    CinemaAction(
-                        sortItem.descending, if (isCurrentSort && currentSortDesc) Icons.Default.Check else null,
-                        accented = isCurrentSort && currentSortDesc,
-                    ) { onSortClick(sortItem.sort, true) }
-                }
+                CinemaAction(
+                    sortItem.ascending, if (isCurrentSort && !currentSortDesc) Icons.Default.Check else null,
+                    modifier = Modifier.weight(1f),
+                    accented = isCurrentSort && !currentSortDesc,
+                ) { onSortClick(sortItem.sort, false) }
+                CinemaAction(
+                    sortItem.descending, if (isCurrentSort && currentSortDesc) Icons.Default.Check else null,
+                    modifier = Modifier.weight(1f),
+                    accented = isCurrentSort && currentSortDesc,
+                ) { onSortClick(sortItem.sort, true) }
             }
         }
     }

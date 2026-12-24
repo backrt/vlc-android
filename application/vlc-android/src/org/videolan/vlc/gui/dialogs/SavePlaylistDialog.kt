@@ -170,7 +170,7 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        binding = DialogPlaylistBinding.inflate(layoutInflater, container, false)
+        binding = DialogPlaylistBinding.inflate(contentInflater(inflater), container, false)
         binding.isLoading = isLoading
         binding.filesText = filesText
         binding.dialogPlaylistName.editText?.setText(requireArguments().getString(KEY_DEFAULT_TITLE) ?: "")

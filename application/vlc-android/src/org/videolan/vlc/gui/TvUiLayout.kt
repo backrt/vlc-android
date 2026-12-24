@@ -10,19 +10,21 @@ import kotlin.math.roundToInt
 private const val TV_LAYOUT_WIDTH_DP = 960
 
 /** A local resource density for inflated TV controls. The activity and the video surface keep their density. */
-internal fun Activity.tvUiContext(): Context {
+internal fun Activity.tvUiConfiguration(): Configuration {
     val viewport = window.decorView
     val metrics = resources.displayMetrics
     val width = viewport.width.takeIf { it > 0 } ?: metrics.widthPixels
     val height = viewport.height.takeIf { it > 0 } ?: metrics.heightPixels
-    val config = Configuration(resources.configuration).apply {
+    return Configuration(resources.configuration).apply {
         densityDpi = (width * 160f / TV_LAYOUT_WIDTH_DP).roundToInt().coerceAtLeast(1)
         screenWidthDp = TV_LAYOUT_WIDTH_DP
         screenHeightDp = (height * 160f / densityDpi).roundToInt()
         smallestScreenWidthDp = minOf(screenWidthDp, screenHeightDp)
     }
-    return ContextThemeWrapper(createConfigurationContext(config), theme)
 }
+
+internal fun Activity.tvUiContext(): Context =
+    ContextThemeWrapper(createConfigurationContext(tvUiConfiguration()), theme)
 
 internal fun Activity.tvUiInflater(inflater: LayoutInflater = layoutInflater): LayoutInflater =
     inflater.cloneInContext(tvUiContext())

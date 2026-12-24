@@ -32,6 +32,7 @@ import androidx.appcompat.widget.ViewStubCompat
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.LifecycleObserver
 import androidx.lifecycle.lifecycleScope
@@ -44,6 +45,9 @@ import org.videolan.tools.setGone
 import org.videolan.tools.setVisible
 import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.applyTvActionChrome
+import org.videolan.vlc.gui.tvCopperTint
+import org.videolan.vlc.gui.video.VideoPlayerActivity
 import org.videolan.vlc.gui.dialogs.RenameDialog
 import org.videolan.vlc.util.LocaleUtil
 import org.videolan.vlc.viewmodels.BookmarkModel
@@ -57,6 +61,7 @@ class BookmarkListDelegate(val activity: FragmentActivity, val service: Playback
     private lateinit var bookmarkForward10: ImageView
     private lateinit var bookmarkRewindText: TextView
     private lateinit var bookmarkForwardText: TextView
+    private val useTvChrome get() = forVideo && (activity as? VideoPlayerActivity)?.isTv == true
     lateinit var addBookmarkButton: ImageView
     lateinit var markerContainer: ConstraintLayout
     private lateinit var adapter: BookmarkAdapter
@@ -72,7 +77,8 @@ class BookmarkListDelegate(val activity: FragmentActivity, val service: Playback
         activity.findViewById<ViewStubCompat>(R.id.bookmarks_stub)?.let {
             rootView = it.inflate() as ConstraintLayout
             bookmarkList = rootView.findViewById(R.id.bookmark_list)
-            rootView.findViewById<ImageView>(R.id.close).setOnClickListener { hide() }
+            val close = rootView.findViewById<ImageView>(R.id.close)
+            close.setOnClickListener { hide() }
             addBookmarkButton = rootView.findViewById(R.id.add_bookmark)
             nextBookmarkButton = rootView.findViewById(R.id.next_bookmark)
             previousBookmarkButton = rootView.findViewById(R.id.previous_bookmark)
@@ -85,7 +91,16 @@ class BookmarkListDelegate(val activity: FragmentActivity, val service: Playback
                 bookmarkModel.addBookmark(activity)
                 addBookmarkButton.announceForAccessibility(activity.getString(R.string.bookmark_added))
             }
-            rootView.findViewById<View>(R.id.top_bar).setOnTouchListener { v, _ ->
+            val topBar = rootView.findViewById<View>(R.id.top_bar)
+            if (useTvChrome) {
+                val charcoal = ContextCompat.getColor(activity, R.color.vlc_splash_background)
+                rootView.setBackgroundColor(ColorUtils.setAlphaComponent(charcoal, 204))
+                topBar.setBackgroundColor(ContextCompat.getColor(activity, R.color.tv_player_glass))
+                rootView.findViewById<TextView>(R.id.title).setTextColor(ContextCompat.getColor(activity, R.color.tv_player_text))
+                listOf(close, addBookmarkButton, nextBookmarkButton, previousBookmarkButton,
+                    bookmarkRewind10, bookmarkForward10).forEach { it.applyTvActionChrome() }
+            }
+            topBar.setOnTouchListener { v, _ ->
                 v.parent.requestDisallowInterceptTouchEvent(true)
                 true
             }
@@ -93,7 +108,7 @@ class BookmarkListDelegate(val activity: FragmentActivity, val service: Playback
             service.lifecycle.addObserver(this)
             activity.lifecycle.addObserver(this)
             if (bookmarkList.layoutManager == null) bookmarkList.layoutManager = LinearLayoutManager(activity, RecyclerView.VERTICAL, false)
-            adapter = BookmarkAdapter(this)
+            adapter = BookmarkAdapter(this, useTvChrome)
             bookmarkList.adapter = adapter
             bookmarkList.itemAnimator = null
             previousBookmarkButton.setOnClickListener {
@@ -215,6 +230,7 @@ class BookmarkListDelegate(val activity: FragmentActivity, val service: Playback
                     constraintSet.connect(imageView.id, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM)
                     constraintSet.connect(imageView.id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
                     imageView.setImageDrawable(ContextCompat.getDrawable(activity, R.drawable.ic_bookmark_marker))
+                    if ((activity as? VideoPlayerActivity)?.isTv == true) imageView.imageTintList = imageView.tvCopperTint()
                     markerContainer.addView(imageView)
                 }
                 constraintSet.applyTo(markerContainer)

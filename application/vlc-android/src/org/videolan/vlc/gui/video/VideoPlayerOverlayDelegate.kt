@@ -95,6 +95,10 @@ import org.videolan.vlc.gui.browser.FilePickerActivity
 import org.videolan.vlc.gui.browser.KEY_MEDIA
 import org.videolan.vlc.gui.dialogs.VideoTracksDialog
 import org.videolan.vlc.gui.tvUiContext
+import org.videolan.vlc.gui.applyTvActionChrome
+import org.videolan.vlc.gui.applyTvFocusRing
+import org.videolan.vlc.gui.applyTvSliderChrome
+import org.videolan.vlc.gui.tvCopperTint
 import org.videolan.vlc.gui.helpers.BookmarkListDelegate
 import org.videolan.vlc.gui.helpers.OnRepeatListenerKey
 import org.videolan.vlc.gui.helpers.SwipeDragItemTouchHelperCallback
@@ -689,6 +693,16 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
                 hudBinding.player = player
                 hudBinding.progress = service.playlistManager.player.progress
                 abRepeatAddMarker = hudBinding.abRepeatContainer.findViewById(R.id.ab_repeat_add_marker)
+                if (player.isTv) with(hudBinding) {
+                    playerOverlaySeekbar.applyTvSliderChrome()
+                    abRepeatContainer.setBackgroundResource(R.drawable.tv_player_glass_panel)
+                    abRepeatContainer.findViewById<ImageView>(R.id.imageView9).imageTintList = root.tvCopperTint()
+                    abRepeatAddMarker.applyTvActionChrome()
+                    abRepeatReset.applyTvFocusRing()
+                    abRepeatStop.applyTvFocusRing()
+                    abRepeatMarkerA.imageTintList = root.tvCopperTint()
+                    abRepeatMarkerB.imageTintList = root.tvCopperTint()
+                }
                 service.playlistManager.abRepeat.observe(player) { abvalues ->
                     if (abvalues.start != -1L && abvalues.stop != -1L && player.settings.getBoolean(KEY_ALWAYS_FAST_SEEK, false)) {
                         hudBinding.fastSeekWarning.setVisible()

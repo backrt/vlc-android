@@ -68,6 +68,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
@@ -114,7 +117,12 @@ import org.videolan.vlc.util.MediaListEntry
 import org.videolan.vlc.util.generateResolutionClass
 
 @Composable
-fun SearchScreen(viewModel: SearchViewModel, onBack: () -> Unit, onVoiceSearchClick: () -> Unit) {
+fun SearchScreen(
+    viewModel: SearchViewModel,
+    onBack: () -> Unit,
+    onVoiceSearchClick: () -> Boolean,
+    voiceSearchUnavailable: Boolean,
+) {
     val query by viewModel.query.collectAsStateWithLifecycle()
     val result by viewModel.searchResult.collectAsStateWithLifecycle()
     val current = result?.takeIf { it.query == query.trim() }
@@ -129,6 +137,7 @@ fun SearchScreen(viewModel: SearchViewModel, onBack: () -> Unit, onVoiceSearchCl
         onQueryChange = viewModel::setQuery,
         onBack = onBack,
         onVoiceSearchClick = onVoiceSearchClick,
+        voiceSearchUnavailable = voiceSearchUnavailable,
     )
 }
 
@@ -137,7 +146,8 @@ private fun SearchScreen(
     query: String,
     searchResult: SearchAggregate?,
     onQueryChange: (String) -> Unit,
-    onVoiceSearchClick: () -> Unit,
+    onVoiceSearchClick: () -> Boolean,
+    voiceSearchUnavailable: Boolean = false,
     onBack: () -> Unit = {},
     scanning: Boolean = false,
     failed: Boolean = false,
@@ -203,9 +213,16 @@ private fun SearchScreen(
                     Icons.Default.Mic, R.string.tv_search_voice, down = suggestionFocus,
                     modifier = Modifier.focusRequester(voice).cinemaRowEdge(2, 2, blockUp = true).focusProperties { left = field }
                         .onShelfDpad(Key.DirectionDown, enterResults),
-                    onClick = onVoiceSearchClick,
+                    onClick = { if (!onVoiceSearchClick()) voice.tryCinemaFocus() },
                 )
             }
+
+            if (voiceSearchUnavailable) Text(
+                stringResource(R.string.tv_search_voice_unavailable),
+                Modifier.padding(horizontal = dims.overscanHorizontal, vertical = 6.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                color = CinemaTextPrimary,
+            )
 
             when {
                 initial -> SearchWelcome(
@@ -371,7 +388,7 @@ private fun SearchScreenEmptyPreview() {
             query = "",
             searchResult = null,
             onQueryChange = {},
-            onVoiceSearchClick = {}
+            onVoiceSearchClick = { true }
         )
     }
 }
@@ -462,7 +479,7 @@ private fun SearchScreenResultsPreview() {
             query = "test",
             searchResult = results,
             onQueryChange = {},
-            onVoiceSearchClick = {}
+            onVoiceSearchClick = { true }
         )
     }
 }

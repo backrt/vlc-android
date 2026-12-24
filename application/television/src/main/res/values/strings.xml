@@ -60,7 +60,7 @@
     <string name="tv_audio_eq_vocal">Vocal</string>
     <string name="tv_search_field_hint">Search · 1 CJK character or 2 Latin letters</string>
     <string name="tv_search_voice">Voice search</string>
-    <string name="tv_search_voice_unavailable">Voice search is unavailable on this device.</string>
+    <string name="tv_search_voice_unavailable">Voice search is unavailable on this device. Enter a search term instead.</string>
     <string name="tv_search_loading">Searching your library…</string>
     <string name="tv_search_failed">Couldn’t search the media library.</string>
     <string name="tv_search_welcome">Find something to watch or listen to</string>

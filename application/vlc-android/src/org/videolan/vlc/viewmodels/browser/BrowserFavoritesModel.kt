@@ -25,7 +25,6 @@
 package org.videolan.vlc.viewmodels.browser
 
 import android.content.Context
-import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -37,8 +36,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.withContext
-import org.videolan.libvlc.util.MediaBrowser
 import org.videolan.medialibrary.interfaces.Medialibrary
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.tools.livedata.LiveDataset
@@ -95,14 +92,6 @@ class FavoritesProvider(
             .flowOn(Dispatchers.IO)
             .launchIn(scope)
         super.refresh()
-    }
-
-    override suspend fun requestBrowsing(url: String?, eventListener: MediaBrowser.EventListener, interact : Boolean) = withContext(coroutineContextProvider.IO) {
-        initBrowser()
-        mediabrowser?.let {
-            it.changeEventListener(eventListener)
-            if (url != null) it.browse(url.toUri(), getFlags(interact))
-        }
     }
 
     override suspend fun browseRootImpl() {}

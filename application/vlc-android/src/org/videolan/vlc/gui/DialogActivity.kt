@@ -41,8 +41,9 @@ class DialogActivity : BaseActivity() {
     override fun getSnackAnchorView(overAudioPlayer:Boolean): View? = findViewById<View>(android.R.id.content)
     private var preventFinish = false
 
+    override fun forcedTheme(): Int? = if (Settings.showTvUi) R.style.Theme_CineVault_Tv_DialogHost else null
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (intent.action == KEY_SERVER && Settings.showTvUi) setTheme(R.style.Theme_CineVault_Tv_DialogHost)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.transparent)
         val key = intent.action

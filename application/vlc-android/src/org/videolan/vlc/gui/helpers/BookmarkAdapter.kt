@@ -38,9 +38,10 @@ import org.videolan.tools.Settings
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.BookmarkItemBinding
 import org.videolan.vlc.gui.DiffUtilAdapter
+import org.videolan.vlc.gui.applyTvActionChrome
 import org.videolan.vlc.util.LifecycleAwareScheduler
 
-class BookmarkAdapter(val bookmarkManager: IBookmarkManager) :
+class BookmarkAdapter(val bookmarkManager: IBookmarkManager, private val useTvChrome: Boolean = false) :
     DiffUtilAdapter<Bookmark, BookmarkAdapter.ViewHolder>() {
     private var scheduler: LifecycleAwareScheduler? = null
 
@@ -87,6 +88,10 @@ class BookmarkAdapter(val bookmarkManager: IBookmarkManager) :
 
         init {
             binding.holder = this
+            if (useTvChrome) {
+                binding.selector.applyTvActionChrome()
+                binding.itemMore.applyTvActionChrome()
+            }
         }
 
         fun onClick(@Suppress("UNUSED_PARAMETER") v: View, bookmark: Bookmark) {

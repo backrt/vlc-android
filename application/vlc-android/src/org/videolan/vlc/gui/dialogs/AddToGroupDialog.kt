@@ -100,7 +100,7 @@ class AddToGroupDialog : VLCBottomSheetDialogFragment(), SimpleAdapter.ClickHand
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
-        binding = DialogAddToGroupBinding.inflate(layoutInflater, container, false)
+        binding = DialogAddToGroupBinding.inflate(contentInflater(inflater), container, false)
         binding.isLoading = isLoading
         return binding.root
     }

@@ -47,7 +47,7 @@
             android:layout_marginBottom="8dp"
             android:text="@string/ra_onboarding_content_title"
             android:textAlignment="center"
-            android:textAppearance="@style/VLC.Onboarding.Title"
+            android:textAppearance="@style/RemoteAccess.Onboarding.Title"
             app:layout_constraintBottom_toTopOf="@+id/textView"
             app:layout_constraintEnd_toStartOf="@+id/guideline15"
             app:layout_constraintHorizontal_bias="0.5"
@@ -64,7 +64,7 @@
             android:layout_marginEnd="16dp"
             android:text="@string/ra_onboarding_content_desc"
             android:textAlignment="center"
-            android:textAppearance="@style/VLC.Onboarding.Text"
+            android:textAppearance="@style/RemoteAccess.Onboarding.Text"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toStartOf="@+id/guideline15"
             app:layout_constraintHorizontal_bias="0.5"
@@ -99,7 +99,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:text="@string/ra_onboarding_content_ml"
-                android:textColor="@color/white" />
+                android:textColor="?attr/font_default" />
     </LinearLayout>
 
     <LinearLayout
@@ -122,7 +122,7 @@
                 android:background="@drawable/round_white_transparent"
                 android:padding="8dp"
                 app:srcCompat="@drawable/ic_folder"
-                app:tint="@color/orange500" />
+                app:tint="?attr/remoteAccessArtworkAccent" />
 
         <TextView
                 android:id="@+id/textView38"
@@ -130,7 +130,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:text="@string/ra_onboarding_content_files"
-                android:textColor="@color/white" />
+                android:textColor="?attr/font_default" />
     </LinearLayout>
 
     <LinearLayout
@@ -155,7 +155,7 @@
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:layout_gravity="bottom|center_horizontal"
-                    app:bar_color="@color/orange500" />
+                    app:bar_color="?attr/remoteAccessArtworkAccent" />
 
             <View
                     android:id="@+id/imageView22"
@@ -170,7 +170,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:text="@string/ra_onboarding_content_playback"
-                android:textColor="@color/white" />
+                android:textColor="?attr/font_default" />
     </LinearLayout>
 
 

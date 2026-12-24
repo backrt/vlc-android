@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.videolan.libvlc.util.AndroidUtil
-import org.videolan.libvlc.util.MediaBrowser
 import org.videolan.medialibrary.MLServiceLocator
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
 import org.videolan.medialibrary.media.DummyItem
@@ -114,14 +113,6 @@ open class FileBrowserProvider(
         loading.postValue(false)
         //no headers in root
         headers.clear()
-    }
-
-    override suspend fun requestBrowsing(url: String?, eventListener: MediaBrowser.EventListener, interact : Boolean) = withContext(coroutineContextProvider.IO) {
-        initBrowser()
-        mediabrowser?.let {
-            it.changeEventListener(eventListener)
-            if (url != null) it.browse(url.toUri(), getFlags(interact))
-        }
     }
 
     override fun browse(url: String?) {

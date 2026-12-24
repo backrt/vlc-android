@@ -1,11 +1,10 @@
 package org.videolan.vlc.gui.dialogs
 
-import org.videolan.vlc.gui.tvUiContext
-import org.videolan.vlc.gui.applyTvDialogChrome
 import android.app.Dialog
 import android.content.DialogInterface
 import android.content.res.Configuration
 import android.os.Bundle
+import android.view.ContextThemeWrapper
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -24,6 +23,8 @@ import kotlinx.coroutines.launch
 import org.videolan.resources.AndroidDevices
 import org.videolan.tools.Settings
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.applyTvDialogChrome
+import org.videolan.vlc.gui.tvUiConfiguration
 import org.videolan.vlc.gui.video.VideoPlayerActivity.Companion.videoRemoteFlow
 import org.videolan.vlc.util.isTalkbackIsEnabled
 
@@ -33,11 +34,11 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
     protected val useCinemaTvDialog get() = cinemaTvDialog && Settings.showTvUi
     private var tvDialogOrigin: View? = null
 
+    protected fun contentInflater(inflater: LayoutInflater): LayoutInflater =
+        if (Settings.showTvUi) inflater else layoutInflater
+
     override fun onCreate(savedInstanceState: Bundle?) {
         if (useCinemaTvDialog) tvDialogOrigin = requireActivity().currentFocus
-        if (Settings.showTvUi && !useCinemaTvDialog) {
-            requireActivity().setTheme(R.style.Theme_VLC_Black_BottomSheet)
-        }
         super.onCreate(savedInstanceState)
     }
 
@@ -103,10 +104,10 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
 
     }
 
-    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val bottomSheetDialog = if (useCinemaTvDialog) BottomSheetDialog(
-            requireActivity().tvUiContext(), R.style.Theme_CineVault_Tv_BottomSheet,
-        ) else super.onCreateDialog(savedInstanceState) as BottomSheetDialog
+    final override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
+        val bottomSheetDialog = if (Settings.showTvUi) {
+            BottomSheetDialog(requireActivity(), R.style.Theme_CineVault_Tv_BottomSheet)
+        } else super.onCreateDialog(savedInstanceState) as BottomSheetDialog
         if (AndroidDevices.isChromeBook) bottomSheetDialog.setOnShowListener {
             bottomSheetDialog.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)
                 ?.let { bottomSheet ->
@@ -114,6 +115,16 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
                 }
         }
         return bottomSheetDialog
+    }
+
+    override fun onGetLayoutInflater(savedInstanceState: Bundle?): LayoutInflater {
+        val inflater = super.onGetLayoutInflater(savedInstanceState)
+        if (!useCinemaTvDialog || dialog == null) return inflater
+
+        // The dialog window needs the host Activity's WindowManager. Scale only its content.
+        val contentContext = ContextThemeWrapper(inflater.context, R.style.Theme_CineVault_Tv_BottomSheet)
+        contentContext.applyOverrideConfiguration(requireActivity().tvUiConfiguration())
+        return inflater.cloneInContext(contentContext)
     }
 
     private fun simulateKeyPress(key: Int) {

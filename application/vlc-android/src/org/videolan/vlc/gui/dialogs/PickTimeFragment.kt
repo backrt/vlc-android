@@ -33,8 +33,12 @@ import org.videolan.tools.setGone
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.DialogTimePickerBinding
 import org.videolan.vlc.gui.helpers.TalkbackUtil
+import org.videolan.vlc.gui.applyTvActionChrome
+import org.videolan.vlc.gui.applyTvFocusRing
 
 abstract class PickTimeFragment : PlaybackBottomSheetDialogFragment(), View.OnClickListener, View.OnFocusChangeListener {
+
+    override val cinemaTvDialog = true
 
     lateinit var binding: DialogTimePickerBinding
     private var mTextColor: Int = 0
@@ -67,14 +71,18 @@ abstract class PickTimeFragment : PlaybackBottomSheetDialogFragment(), View.OnCl
         binding = DialogTimePickerBinding.inflate(inflater, container, false)
         binding.timPicTitle.setText(getTitle())
         arrayOf(binding.timPic0, binding.timPic1, binding.timPic2, binding.timPic3, binding.timPic4, binding.timPic5, binding.timPic6, binding.timPic7, binding.timPic8, binding.timPic9, binding.timPic00, binding.timPic30, binding.timPicDelete, binding.timPicOk).forEach {
-            it .setOnClickListener(this)
-            it .onFocusChangeListener = this
-
+            it.setOnClickListener(this)
+            if (useCinemaTvDialog) it.applyTvActionChrome()
+            else it.onFocusChangeListener = this
         }
 
         binding.timPicDeleteCurrent.setOnClickListener(this)
         binding.timPicDeleteCurrent.visibility = if (showDeleteCurrent()) View.VISIBLE else View.GONE
-        binding.timPicDeleteCurrent.onFocusChangeListener = this
+        if (useCinemaTvDialog) {
+            binding.timPicDeleteCurrent.applyTvActionChrome()
+            binding.timPicWaitCheckbox.applyTvFocusRing()
+            binding.timPicResetCheckbox.applyTvFocusRing()
+        } else binding.timPicDeleteCurrent.onFocusChangeListener = this
 
         mTextColor = binding.timPicTimetojump.currentTextColor
         if (showTimeOnly()) {

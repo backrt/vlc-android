@@ -46,7 +46,7 @@
                 android:theme="@style/Theme.VLC"/>
         <activity
                 android:name=".gui.remoteaccess.onboarding.RemoteAccessOnboardingActivity"
-                android:theme="@style/Theme.VLC.Onboarding"/>
+                android:theme="@style/Theme.RemoteAccess.Onboarding"/>
     </application>
 
 </manifest>

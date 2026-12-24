@@ -103,6 +103,7 @@ import org.videolan.television.ui.compose.utils.VlcPreview
 import org.videolan.television.ui.compose.utils.rememberAudioCoverBitmap
 import org.videolan.television.util.KEY_AUDIO_PLAYER_PINNED
 import org.videolan.television.util.TvSettings
+import org.videolan.television.util.tvAudioTitle
 import org.videolan.tools.Settings
 import org.videolan.tools.putSingle
 import org.videolan.vlc.media.MediaUtils
@@ -188,7 +189,7 @@ private fun AudioPlayer(
     var focusPanel by remember { mutableStateOf(false) }
     val expanded = visible && (open || isPinned)
     val cover = rememberAudioCoverBitmap(serviceCoverArt ?: currentMedia?.artworkMrl, 512)
-    val title = serviceTitle?.takeIf { it.isNotBlank() } ?: playerState?.title ?: currentMedia?.title.orEmpty()
+    val title = tvAudioTitle(currentMedia?.uri?.encodedPath, serviceTitle, playerState?.title, currentMedia?.title)
 
     fun collapse() {
         restoreCapsule = true

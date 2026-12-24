@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="remoteAccessCardColor" format="color" />
+    <attr name="remoteAccessArtworkAccent" format="color" />
+
+    <style name="Theme.RemoteAccess.Onboarding" parent="Theme.VLC.Onboarding">
+        <item name="font_default">@color/white</item>
+        <item name="font_light">@color/white_transparent_80</item>
+        <item name="remoteAccessCardColor">?attr/colorPrimary</item>
+        <item name="remoteAccessArtworkAccent">@color/orange500</item>
+    </style>
+
+    <style name="Theme.RemoteAccess.Onboarding.Tv" parent="Theme.CineVault.Tv">
+        <item name="android:windowBackground">@color/vlc_splash_background</item>
+        <item name="android:colorBackground">@color/vlc_splash_background</item>
+        <item name="remoteAccessCardColor">@color/tv_player_glass</item>
+        <item name="remoteAccessArtworkAccent">@color/tv_player_copper</item>
+    </style>
+
+    <style name="RemoteAccess.Onboarding.Title" parent="VLC.Onboarding.Title">
+        <item name="android:textColor">?attr/font_default</item>
+    </style>
+
+    <style name="RemoteAccess.Onboarding.Text" parent="VLC.Onboarding.Text">
+        <item name="android:textColor">?attr/font_light</item>
+    </style>
+</resources>

@@ -29,19 +29,19 @@ import android.util.Log
 import androidx.collection.SimpleArrayMap
 import androidx.core.net.toUri
 import androidx.lifecycle.MutableLiveData
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CompletionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ObsoleteCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.channels.actor
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
@@ -60,7 +60,6 @@ import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.medialibrary.media.Storage
 import org.videolan.resources.VLCInstance
 import org.videolan.resources.util.HeaderProvider
-import org.videolan.tools.AppScope
 import org.videolan.tools.BROWSER_SHOW_ONLY_MULTIMEDIA
 import org.videolan.tools.CoroutineContextProvider
 import org.videolan.tools.DependencyProvider
@@ -89,7 +88,8 @@ abstract class BrowserProvider(val context: Context, val dataset: LiveDataset<Me
     override val coroutineContext = Dispatchers.Main.immediate + SupervisorJob()
     val loading = MutableLiveData<Boolean>().apply { value = false }
 
-    var mediabrowser: MediaBrowser? = null
+    protected var mediabrowser: MediaBrowser? = null
+        private set
 
     val coroutineContextProvider: CoroutineContextProvider
     private var parsingJob : Job? = null
@@ -123,51 +123,86 @@ abstract class BrowserProvider(val context: Context, val dataset: LiveDataset<Me
         coroutineContextProvider = get(this)
     }
 
-    private val completionHandler : CompletionHandler = object : CompletionHandler {
-        override fun invoke(cause: Throwable?) {
-            if (mediabrowser != null) AppScope.launch(coroutineContextProvider.IO) { // use global scope because current is cancelled
-                try {
-                    mediabrowser?.release()
-                } catch (e: IllegalStateException) {
-                }
-                mediabrowser = null
-            }
-        }
-    }
-
     @OptIn(ObsoleteCoroutinesApi::class)
-    private val browserActor = actor<BrowserAction>(capacity = Channel.UNLIMITED, onCompletion = completionHandler) {
-        for (action in channel) if (isActive) {
-            when (action) {
-                is Browse -> browseImpl(action.url)
-                BrowseRoot -> browseRootImpl()
-                Refresh -> {
-                    if (url != null) refreshImpl()
-                    else browseImpl()
-                }
-                is ParseSubDirectories -> parseSubDirectoriesImpl(action.list)
-                ClearListener -> withContext(coroutineContextProvider.IO) { mediabrowser?.changeEventListener(null) }
-                Release -> withContext(coroutineContextProvider.IO) {
-                    try {
-                        mediabrowser?.release()
-                    } catch (e: Exception) {
+    private val browserActor = actor<BrowserAction>(capacity = Channel.UNLIMITED) {
+        try {
+            for (action in channel) if (isActive) {
+                when (action) {
+                    is Browse -> browseImpl(action.url)
+                    BrowseRoot -> browseRootImpl()
+                    Refresh -> {
+                        if (url != null) refreshImpl()
+                        else browseImpl()
                     }
-                    mediabrowser = null
+                    is ParseSubDirectories -> parseSubDirectoriesImpl(action.list)
+                    ClearListener -> withContext(coroutineContextProvider.IO) { clearBrowserListener() }
+                    Release -> withContext(coroutineContextProvider.IO) { releaseBrowser() }
+                    is BrowseUrl -> {
+                        try {
+                            action.deferred.complete(browseUrlImpl(action.url))
+                        } catch (e: CancellationException) {
+                            action.deferred.cancel(e)
+                            throw e
+                        }
+                    }
                 }
-                is BrowseUrl -> action.deferred.complete(browseUrlImpl(action.url))
             }
+        } finally {
+            withContext(NonCancellable + coroutineContextProvider.IO) { releaseBrowser() }
         }
     }
 
     protected open fun initBrowser() {
         if (mediabrowser == null) {
-            registerCreator { MediaBrowser(VLCInstance.getInstance(context), null, browserHandler) }
-            mediabrowser = get(this)
+            // Registration clears the cache for this type. Keep it atomic with creation across providers.
+            mediabrowser = synchronized(BrowserProvider) {
+                registerCreator { MediaBrowser(VLCInstance.getInstance(it.context), null, browserHandler) }
+                get(this)
+            }
             if (!showOnlyMultimedia) mediabrowser?.setIgnoreFileTypes(".")
         }
     }
 
-    protected abstract suspend fun requestBrowsing(url: String?, eventListener: EventListener, interact : Boolean) : Unit?
+    protected open suspend fun requestBrowsing(url: String?, eventListener: EventListener, interact: Boolean): Boolean {
+        if (url == null) return false
+        return startBrowserRequest(eventListener) { browse(url.toUri(), getFlags(interact)) }
+    }
+
+    protected suspend fun startBrowserRequest(eventListener: EventListener, request: MediaBrowser.() -> Unit): Boolean =
+        withContext(coroutineContextProvider.IO) {
+            runBrowserOperation("start browsing") {
+                initBrowser()
+                val browser = checkNotNull(mediabrowser)
+                browser.changeEventListener(eventListener)
+                browser.request()
+            }
+        }
+
+    private fun clearBrowserListener() {
+        val browser = mediabrowser ?: return
+        if (!runBrowserOperation("clear the browser listener") { browser.changeEventListener(null) }) releaseBrowser()
+    }
+
+    private fun releaseBrowser() {
+        val browser = mediabrowser ?: return
+        mediabrowser = null
+        runBrowserOperation("release the browser") { browser.release() }
+    }
+
+    private inline fun runBrowserOperation(operation: String, action: () -> Unit): Boolean {
+        val failure = try {
+            action()
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            e
+        } catch (e: LinkageError) {
+            e
+        }
+        Log.w(TAG, "LibVLC could not $operation", failure)
+        return false
+    }
 
     open fun fetch() {
         val list by lazy(LazyThreadSafetyMode.NONE) { prefetchLists[url] }
@@ -187,21 +222,26 @@ abstract class BrowserProvider(val context: Context, val dataset: LiveDataset<Me
     }
 
     protected open fun browse(url: String? = null) {
-        if (url != null ) loading.postValue(true)
-        browserActor.post(Browse(url))
+        if (url != null) loading.postValue(true)
+        if (!browserActor.post(Browse(url))) loading.postValue(false)
     }
 
     protected open suspend fun browseImpl(url: String? = null) {
-        if (url == null) coroutineScope {
-            discoveryJob = launch(coroutineContextProvider.Main) { filesFlow(url).collect { findMedia(it)?.let { item -> addMedia(item) } } }
-        } else {
-            val files = filesFlow(url).mapNotNull { findMedia(it) }.toList().toMutableList()
-            sort(files)
-            dataset.value = files
-            computeHeaders(files)
-            parseSubDirectories(files)
+        try {
+            if (url == null) coroutineScope {
+                discoveryJob = launch(coroutineContextProvider.Main) {
+                    filesFlow(url).collect { findMedia(it)?.let { item -> addMedia(item) } }
+                }
+            } else {
+                val files = filesFlow(url).mapNotNull { findMedia(it) }.toList().toMutableList()
+                sort(files)
+                dataset.value = files
+                computeHeaders(files)
+                parseSubDirectories(files)
+            }
+        } finally {
+            loading.postValue(false)
         }
-        if (url != null ) loading.postValue(false)
     }
 
     /**
@@ -215,8 +255,8 @@ abstract class BrowserProvider(val context: Context, val dataset: LiveDataset<Me
     }
 
     suspend fun browseUrl(url: String): List<MediaLibraryItem> {
-        val deferred = CompletableDeferred<List<MediaLibraryItem>>()
-        browserActor.post(BrowseUrl(url, deferred))
+        val deferred = CompletableDeferred<List<MediaLibraryItem>>(coroutineContext[Job])
+        if (!browserActor.post(BrowseUrl(url, deferred))) deferred.cancel()
         return deferred.await()
     }
 
@@ -236,31 +276,32 @@ abstract class BrowserProvider(val context: Context, val dataset: LiveDataset<Me
         return medias.toList()
     }
 
-    protected open suspend fun refreshImpl() {
-        val files = filesFlow().mapNotNull { findMedia(it) }.toList() as MutableList<MediaLibraryItem>
-        sort(files)
-        dataset.value = files
-        computeHeaders(files)
-        parseSubDirectories(files)
-        loading.postValue(false)
-    }
+    protected open suspend fun refreshImpl() = browseImpl(url)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun filesFlow(url: String? = this.url, interact : Boolean = true) = channelFlow<IMedia> {
+        val browseEnd = CompletableDeferred<Unit>()
         val listener = object : EventListener {
             override fun onMediaAdded(index: Int, media: IMedia) {
-                if (!isClosedForSend) trySend(media.apply { retain() })
+                if (!browseEnd.isCompleted && media.retain() && trySend(media).isFailure) media.release()
             }
 
             override fun onBrowseEnd() {
-                if (!isClosedForSend) close()
+                browseEnd.complete(Unit)
             }
 
             override fun onMediaRemoved(index: Int, media: IMedia) {}
         }
-        requestBrowsing(url, listener, interact)
-        awaitClose { if (url != null) AppScope.launch(coroutineContextProvider.IO) {
-            mediabrowser?.changeEventListener(null) }
+        var started = false
+        try {
+            started = requestBrowsing(url, listener, interact)
+            if (started) browseEnd.await()
+        } finally {
+            // End collection only after the native listener has been cleaned up.
+            browseEnd.complete(Unit)
+            if (!started || url != null) withContext(NonCancellable + coroutineContextProvider.IO) {
+                if (started) clearBrowserListener() else releaseBrowser()
+            }
         }
     }.buffer(Channel.UNLIMITED)
 
@@ -276,7 +317,7 @@ abstract class BrowserProvider(val context: Context, val dataset: LiveDataset<Me
         parsingJob?.cancel()
         parsingJob = null
         loading.postValue(true)
-        browserActor.post(Refresh)
+        if (!browserActor.post(Refresh)) loading.postValue(false)
     }
 
     open fun computeHeaders(value: List<MediaLibraryItem>) {
@@ -305,7 +346,6 @@ abstract class BrowserProvider(val context: Context, val dataset: LiveDataset<Me
         foldersContentMap.clear()
         coroutineScope { // allow child coroutine to be cancelled without closing the actor.
             parsingJob = launch (coroutineContextProvider.IO) {
-                initBrowser()
                 var currentParsedPosition = -1
                 loop@ while (++currentParsedPosition < currentMediaList.size) {
                     if (!isActive) break@loop

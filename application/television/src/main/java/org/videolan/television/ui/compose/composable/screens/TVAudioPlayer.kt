@@ -121,6 +121,7 @@ import org.videolan.television.ui.compose.utils.VlcPreview
 import org.videolan.television.ui.compose.utils.rememberAudioCoverBitmap
 import org.videolan.television.ui.compose.utils.rememberVlcSnackbarHostState
 import org.videolan.television.util.showParent
+import org.videolan.television.util.tvAudioTitle
 import org.videolan.television.viewmodel.MainActivityViewModel
 import org.videolan.tools.KEY_AOUT
 import org.videolan.tools.KEY_AUDIO_SHOW_CHAPTER_BUTTONS
@@ -181,7 +182,7 @@ fun TVAudioPlayer(
         }
         extras
     }
-    val title = player?.title?.takeIf(String::isNotBlank) ?: media?.title.orEmpty()
+    val title = tvAudioTitle(media?.uri?.encodedPath, player?.title, media?.title)
     val subtitle = listOfNotNull(playlistModel.artist, playlistModel.album)
         .filter(String::isNotBlank).distinct().joinToString(" · ")
     val year = media?.releaseYear?.takeIf { it > 0 }
@@ -460,7 +461,7 @@ private fun AudioPlayQueue(
         val prefix = if (showTrackNumbers && media.trackNumber > 0) "${media.trackNumber}. " else ""
         val revision = invalidation?.takeIf { index in it.positions }?.version
         CinemaNativeRow(
-            keys[index].key, prefix + media.title.orEmpty(), media.artistName,
+            keys[index].key, prefix + tvAudioTitle(media.uri.encodedPath, media.title), media.artistName,
             value = media.length.takeIf { !editing && it > 0 }?.let(::audioTime),
             icon = R.drawable.ic_song_big,
             artKey = "queue:${media.artworkMrl}:${media.uri}:$revision",
@@ -512,7 +513,7 @@ private fun AudioPlayerQueueItemDropdown(
 ) {
     val activity = LocalActivity.current
     val coroutineScope = rememberCoroutineScope()
-    if (expanded) CinemaMenu(item.title.orEmpty(), onDismiss) { first ->
+    if (expanded) CinemaMenu(tvAudioTitle(item.uri.encodedPath, item.title), onDismiss) { first ->
         ItemOptionsLine(stringResource(R.string.info), R.drawable.ic_information, modifier = Modifier.focusRequester(first)) {
             MediaInfoActivity.start(activity!!, item.id, item.itemType)
             onDismiss()

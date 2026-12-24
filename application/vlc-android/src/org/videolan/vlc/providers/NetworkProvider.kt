@@ -22,10 +22,7 @@ package org.videolan.vlc.providers
 
 import android.content.Context
 import android.util.Log
-import androidx.core.net.toUri
 import androidx.lifecycle.Observer
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.videolan.libvlc.util.MediaBrowser
 import org.videolan.medialibrary.interfaces.Medialibrary
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
@@ -55,17 +52,13 @@ class NetworkProvider(context: Context, dataset: LiveDataset<MediaLibraryItem>, 
 
     override fun fetch() {}
 
-    override suspend fun requestBrowsing(url: String?, eventListener: MediaBrowser.EventListener, interact : Boolean) = withContext(Dispatchers.IO) {
+    override suspend fun requestBrowsing(url: String?, eventListener: MediaBrowser.EventListener, interact: Boolean): Boolean {
         if (!Settings.getInstance(context).getBoolean(KEY_BROWSE_NETWORK, true)) {
             Log.i(TAG, "Network browseRootImpl disabled by KEY_BROWSE_NETWORK")
-            return@withContext
+            return false
         }
-        initBrowser()
-        mediabrowser?.let {
-            it.changeEventListener(eventListener)
-            if (url != null) it.browse(url.toUri(), getFlags(interact))
-            else it.discoverNetworkShares()
-        }
+        return if (url == null) startBrowserRequest(eventListener) { discoverNetworkShares() }
+        else super.requestBrowsing(url, eventListener, interact)
     }
 
     override fun refresh() {
