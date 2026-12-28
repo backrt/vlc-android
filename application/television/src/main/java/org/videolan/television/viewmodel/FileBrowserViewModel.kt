@@ -25,17 +25,12 @@
 package org.videolan.television.viewmodel
 
 import android.app.Application
-import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import org.videolan.medialibrary.interfaces.media.MediaWrapper
 import org.videolan.medialibrary.media.MediaLibraryItem
-import org.videolan.medialibrary.media.Storage
 import javax.inject.Inject
 
 @HiltViewModel
@@ -43,78 +38,27 @@ class FileBrowserViewModel @Inject constructor(app: Application) : AndroidViewMo
     private val _currentPathEntry: MutableStateFlow<MediaLibraryItem?> = MutableStateFlow(null)
     val currentPathEntry: StateFlow<MediaLibraryItem?> = _currentPathEntry.asStateFlow()
 
-    lateinit var prepareSegmentsListener : (MediaLibraryItem, ArrayList<String>) -> Unit
-    private val backStack = ArrayList<MediaLibraryItem>()
-    private val focusBackStack = HashMap<MediaLibraryItem, String>()
+    private data class PreviousFolder(val item: MediaLibraryItem, val focusedKey: String)
+
+    private val backStack = mutableListOf<PreviousFolder>()
     val focusToRestore = MutableStateFlow("")
 
-
     fun setCurrentPathEntry(item: MediaLibraryItem, lastFocusedKey: String = "") {
-        viewModelScope.launch {
-            _currentPathEntry.value?.let {
-                backStack.add(it)
-                if (lastFocusedKey.isNotEmpty()) {
-                    focusBackStack[it] = lastFocusedKey
-                }
-            }
-            focusToRestore.value = ""
-            _currentPathEntry.emit(item)
-        }
+        _currentPathEntry.value?.let { backStack.add(PreviousFolder(it, lastFocusedKey)) }
+        focusToRestore.value = ""
+        _currentPathEntry.value = item
     }
 
-    fun popBackStack(): Boolean {
-        var popped = false
-        if (backStack.isNotEmpty()) {
-            val entry = backStack.removeLastOrNull()
-            entry?.let {
-                val restoredKey = focusBackStack.remove(it) ?: ""
-                focusToRestore.value = restoredKey
-                popped = true
-                viewModelScope.launch {
-                    _currentPathEntry.emit(entry)
-                }
-            }
-        }
-        return popped
-    }
+    fun breadcrumbTrail(): List<MediaLibraryItem> =
+        backStack.map { it.item } + listOfNotNull(_currentPathEntry.value)
 
-    /**
-     * Goes back to a folder of the back stack, like the phone path bar: the folders browsed after it are dropped
-     * and the focus goes back to the child folder that was opened from it.
-     *
-     * @param uri the folder to go back to
-     * @return false if the folder isn't in the back stack
-     */
-    fun backTo(uri: Uri): Boolean {
-        val index = backStack.indexOfLast { it.isSameFolder(uri) }
-        if (index == -1) return false
-        val target = backStack[index]
-        val restoredKey = focusBackStack[target] ?: ""
-        while (backStack.size > index) focusBackStack.remove(backStack.removeAt(backStack.lastIndex))
-        focusToRestore.value = restoredKey
-        viewModelScope.launch { _currentPathEntry.emit(target) }
+    fun popBackStack(): Boolean = backToBreadcrumb(backStack.lastIndex)
+
+    fun backToBreadcrumb(index: Int): Boolean {
+        val target = backStack.getOrNull(index) ?: return false
+        backStack.subList(index, backStack.size).clear()
+        focusToRestore.value = target.focusedKey
+        _currentPathEntry.value = target.item
         return true
-    }
-
-    private fun MediaLibraryItem.isSameFolder(uri: Uri): Boolean {
-        val itemUri = when (this) {
-            is MediaWrapper -> this.uri
-            is Storage -> this.uri
-            else -> null
-        } ?: return false
-        return itemUri.scheme == uri.scheme && itemUri.authority == uri.authority
-                && Uri.decode(itemUri.path).orEmpty().trimEnd('/') == Uri.decode(uri.path).orEmpty().trimEnd('/')
-    }
-
-    fun addPrepareSegmentsListener(listener: (MediaLibraryItem, ArrayList<String>) -> Unit) {
-        prepareSegmentsListener = listener
-    }
-
-    fun prepareSegments():List<String> {
-        val result = ArrayList<String>()
-        _currentPathEntry.value?.let {
-            prepareSegmentsListener(it, result)
-        }
-        return result
     }
 }

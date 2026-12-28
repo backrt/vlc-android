@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_poster_match">Match poster</string>
+    <string name="tv_poster_refresh">Refresh metadata</string>
+    <string name="tv_poster_search_hint">Movie or series title</string>
+    <string name="tv_poster_clear_match">Clear match</string>
+    <string name="tv_poster_searching">Searching for matches…</string>
+    <string name="tv_poster_cancel_search">Cancel search</string>
+    <string name="tv_poster_no_matches">No matches. Try another title.</string>
+    <string name="tv_poster_enter_title">Enter a movie or series title.</string>
+    <string name="tv_poster_wifi_required">Connect to Wi-Fi to search for posters.</string>
+    <string name="tv_poster_unauthorized">Check your TMDB API key or token.</string>
+    <string name="tv_poster_rate_limited">The service is busy. Try again later.</string>
+    <string name="tv_poster_unavailable">Poster service unavailable. Try again.</string>
+    <string name="tv_poster_save_error">Could not save the change. Try again.</string>
+    <string name="tv_poster_saving">Saving match…</string>
+    <string name="tv_poster_match_saved">Poster match locked.</string>
+    <string name="tv_poster_match_cleared">Poster match cleared.</string>
+    <string name="tv_poster_refreshed">Metadata refreshed.</string>
+    <string name="tv_poster_rating">★ %1$.1f</string>
+    <string name="tv_poster_group">Posters and movie scraping</string>
+    <string name="tv_poster_sidecars">Local sidecar posters and NFO</string>
+    <string name="tv_poster_sidecars_summary">Use poster images and NFO files next to your videos</string>
+    <string name="tv_poster_online">Automatically scrape posters online</string>
+    <string name="tv_poster_online_summary">Find movie metadata and posters while browsing</string>
+    <string name="tv_poster_wifi">Scrape only on Wi-Fi</string>
+    <string name="tv_poster_wifi_summary">Use Wi-Fi for poster searches and downloads</string>
+    <string name="tv_poster_tmdb_credentials">TMDB API key / token</string>
+    <string name="tv_poster_tmdb_credentials_summary">Paste a TMDB v3 API key or a Bearer token. Clear the field to remove it.</string>
+    <string name="tv_poster_tmdb_configured">••••••••  Configured</string>
+    <string name="tv_poster_tmdb_unconfigured">Not configured</string>
+    <string name="tv_poster_tmdb_api">TMDB API mirror</string>
+    <string name="tv_poster_tmdb_images">TMDB image mirror</string>
+    <string name="tv_poster_https_required">Enter an HTTPS address without login information, a query, or a fragment. Leave blank for the default.</string>
+    <string name="tv_poster_invalid_credentials">Enter an API key or Bearer token without spaces inside the value.</string>
+    <string name="tv_poster_rescrape">Rescrape all movies</string>
+    <string name="tv_poster_rescrape_summary">Refresh posters and metadata while keeping locked matches</string>
+    <string name="tv_poster_rescrape_loading">Reading your video library…</string>
+    <string name="tv_poster_rescrape_progress">%1$d of %2$d processed · %3$d locked · %4$d failed</string>
+    <string name="tv_poster_rescrape_done">Movie metadata refresh finished.</string>
+    <string name="tv_poster_clear_cache">Clear poster cache</string>
+    <string name="tv_poster_clear_cache_summary">Remove downloaded artwork and keep locked matches</string>
+    <string name="tv_poster_cache_cleared">Poster cache cleared.</string>
+</resources>

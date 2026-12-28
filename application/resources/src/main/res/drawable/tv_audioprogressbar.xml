@@ -1,13 +1,7 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
 <item
         android:id="@android:id/background"
-        android:gravity="center_vertical|fill_horizontal">
-    <shape android:shape="rectangle">
-        <corners android:radius="2dp" />
-        <size android:height="4dp" />
-        <solid android:color="@color/grey200_transparent_20" />
-    </shape>
-</item>
+        android:gravity="center_vertical|fill_horizontal" android:height="4dp" android:drawable="@drawable/tv_glass_trough_compact" />
 <item
         android:id="@android:id/secondaryProgress"
         android:gravity="center_vertical|fill_horizontal">

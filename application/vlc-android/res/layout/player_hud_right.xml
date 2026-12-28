@@ -188,7 +188,7 @@
                     android:paddingRight="16dp"
                     app:chipSpacing="16dp">
 
-                <com.google.android.material.chip.Chip
+                <org.videolan.vlc.gui.view.TvGlassChip
                         android:id="@+id/orientation_quick_action"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -203,7 +203,7 @@
                         app:chipBackgroundColor="@color/playerbackground"
                         app:chipIcon="@drawable/ic_player_lock_portrait"
                         app:chipIconTint="@color/white"/>
-                <com.google.android.material.chip.Chip
+                <org.videolan.vlc.gui.view.TvGlassChip
                         android:id="@+id/playback_speed_quick_action"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -214,7 +214,7 @@
                         app:iconStartPadding="8dp"
                         tools:text="1.25x" />
 
-                <com.google.android.material.chip.Chip
+                <org.videolan.vlc.gui.view.TvGlassChip
                         android:id="@+id/sleep_quick_action"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -225,7 +225,7 @@
                         app:iconStartPadding="8dp"
                         tools:text="12h55AM" />
 
-                <com.google.android.material.chip.Chip
+                <org.videolan.vlc.gui.view.TvGlassChip
                         android:id="@+id/spu_delay_quick_action"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -236,7 +236,7 @@
                         app:iconStartPadding="8dp"
                         tools:text="+3000ms" />
 
-                <com.google.android.material.chip.Chip
+                <org.videolan.vlc.gui.view.TvGlassChip
                         android:id="@+id/audio_delay_quick_action"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"

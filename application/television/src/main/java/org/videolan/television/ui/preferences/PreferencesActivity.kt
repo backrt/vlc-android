@@ -23,26 +23,33 @@
 
 package org.videolan.television.ui.preferences
 
+import org.videolan.television.ui.nativeview.installCinemaAmbient
 import android.content.Intent
 import android.os.Bundle
 import android.view.MenuItem
 import android.widget.Toast
-import androidx.activity.compose.setContent
+import android.view.View
+import androidx.activity.addCallback
 import androidx.activity.viewModels
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.videolan.resources.VLCInstance
 import org.videolan.television.ui.COLOR_PICKER_SELECTED_COLOR
 import org.videolan.television.ui.DefaultTvActivity
-import org.videolan.television.ui.compose.theme.VlcTVTheme
+import org.videolan.television.update.AppUpdater
 import org.videolan.tools.*
 import org.videolan.tools.Settings.isPinCodeSet
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.PinCodeActivity
 import org.videolan.vlc.gui.PinCodeReason
 import org.videolan.vlc.gui.browser.EXTRA_MRL
+import org.videolan.vlc.gui.showTvModalMessage
 import org.videolan.vlc.gui.helpers.UiTools
 import org.videolan.vlc.gui.preferences.EXTRA_PREF_END_POINT
 import org.videolan.vlc.gui.preferences.search.PreferenceParser
@@ -52,19 +59,80 @@ import org.videolan.vlc.media.MediaUtils
 class PreferencesActivity : DefaultTvActivity() {
     private val viewModel: SettingsViewModel by viewModels()
 
+    private lateinit var screen: NativeSettingsScreen
+    private var pinVerified = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         if (savedInstanceState == null) viewModel.init(readPreferenceEndPoint())
-        setContent {
-            VlcTVTheme(cinema = true) {
-                SettingsScreen(viewModel, onBack = ::finish)
+        else {
+            viewModel.categories.value.firstOrNull { it.title == savedInstanceState.getInt("category") }
+                ?.let(viewModel::selectCategory)
+            viewModel.setSearchQuery(savedInstanceState.getString("query").orEmpty())
+            savedInstanceState.getString("pendingFocus")?.let(viewModel::init)
+        }
+        val requiresPin = Settings.getInstance(this).getBoolean(KEY_RESTRICT_SETTINGS, false) && isPinCodeSet()
+        pinVerified = !requiresPin || savedInstanceState?.getBoolean("verified") == true
+        screen = NativeSettingsScreen(
+            this, viewModel,
+            SettingsCategoryMemory.restore(savedInstanceState?.getStringArrayList("rowFocus").orEmpty()),
+            savedInstanceState?.getBoolean("detailFocus") == true,
+        )
+        screen.view.visibility = if (pinVerified) View.VISIBLE else View.INVISIBLE
+        setContentView(screen.view)
+        installCinemaAmbient()
+        onBackPressedDispatcher.addCallback(this) {
+            if (!screen.back()) finish()
+        }
+        observeSettings()
+        if (!pinVerified && savedInstanceState == null) {
+            startActivityForResult(PinCodeActivity.getIntent(this, PinCodeReason.CHECK), REQUEST_CODE_PIN_CHECK)
+        }
+    }
+
+    private fun observeSettings() {
+        val updater = AppUpdater.session(this)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    combine(viewModel.categories, viewModel.selectedCategory, viewModel.searchResults,
+                        viewModel.pendingFocusKey, viewModel.preferenceChanges) { _, _, _, _, _ -> Unit }
+                        .collect { screen.render(updater.status.value) }
+                }
+                launch { viewModel.searchQuery.collect { screen.render(updater.status.value) } }
+                launch { updater.status.collect { screen.render(it) } }
+                launch {
+                    try {
+                        updater.initialize()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // The installed version remains available when the persisted offer cannot be read.
+                    }
+                }
             }
         }
-        if (Settings.getInstance(this).getBoolean(KEY_RESTRICT_SETTINGS, false) && isPinCodeSet()) {
-            val intent = PinCodeActivity.getIntent(this, PinCodeReason.CHECK)
-            startActivityForResult(intent, REQUEST_CODE_PIN_CHECK)
-        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::screen.isInitialized && pinVerified) screen.view.post(screen::dispatchPendingFocus)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        viewModel.selectedCategory.value?.let { outState.putInt("category", it.title) }
+        outState.putString("query", viewModel.searchQuery.value)
+        outState.putString("pendingFocus", viewModel.pendingFocusKey.value)
+        outState.putBoolean("verified", pinVerified)
+        outState.putStringArrayList("rowFocus", screen.memory.save())
+        outState.putBoolean("detailFocus", screen.isDetailFocused())
+    }
+
+    override fun onDestroy() {
+        screen.release()
+        super.onDestroy()
     }
 
     // An endpoint can be an XML resource ID, a key, or a parcelled search result.
@@ -82,8 +150,14 @@ class PreferencesActivity : DefaultTvActivity() {
             super.onActivityResult(requestCode, resultCode, data)
             return
         }
-        
+
+
         when (requestCode) {
+            REQUEST_CODE_PIN_CHECK -> {
+                pinVerified = true
+                screen.view.visibility = View.VISIBLE
+                screen.view.post(screen::dispatchPendingFocus)
+            }
             REQUEST_CODE_PIN_MODIFY -> Toast.makeText(this, R.string.pin_code_modified, Toast.LENGTH_LONG).show()
             REQUEST_CODE_COLOR_SUBTITLES -> data?.let { viewModel.updateColorSetting(KEY_SUBTITLES_COLOR, it.getIntExtra(COLOR_PICKER_SELECTED_COLOR, 0)) }
             REQUEST_CODE_COLOR_BACKGROUND -> data?.let { viewModel.updateColorSetting(KEY_SUBTITLES_BACKGROUND_COLOR, it.getIntExtra(COLOR_PICKER_SELECTED_COLOR, 0)) }
@@ -95,7 +169,7 @@ class PreferencesActivity : DefaultTvActivity() {
                         try {
                             PreferenceParser.restoreSettings(this@PreferencesActivity, mrl.toUri())
                             VLCInstance.restart()
-                            UiTools.restartDialog(this@PreferencesActivity) { setRestartAppFinal() }
+                            setRestartApp()
                         } catch (e: Exception) {
                             UiTools.snacker(this@PreferencesActivity, getString(R.string.invalid_settings_file))
                         }
@@ -107,7 +181,7 @@ class PreferencesActivity : DefaultTvActivity() {
                     lifecycleScope.launch {
                         MediaUtils.useAsSoundFont(this@PreferencesActivity, mrl.toUri())
                         VLCInstance.restart()
-                        UiTools.restartDialog(this@PreferencesActivity) { setRestartAppFinal() }
+                        setRestartApp()
                     }
                 }
             }
@@ -128,7 +202,8 @@ class PreferencesActivity : DefaultTvActivity() {
     }
 
     fun setRestartApp() {
-        UiTools.restartDialog(this) { setRestartAppFinal() }
+        showTvModalMessage(R.string.restart_vlc, R.string.restart_message,
+            R.string.restart_message_OK, R.string.restart_message_Later, frosted = true, onConfirm = ::setRestartAppFinal)
     }
 
     fun setRestartAppFinal() {

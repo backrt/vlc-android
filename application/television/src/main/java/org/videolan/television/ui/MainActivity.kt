@@ -25,59 +25,98 @@
 package org.videolan.television.ui
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
-import androidx.activity.compose.setContent
+import android.view.WindowManager
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Modifier
+import androidx.activity.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import org.videolan.television.ui.nativeview.TvMainView
+import org.videolan.television.viewmodel.MainActivityViewModel
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.videolan.medialibrary.interfaces.Medialibrary
+import org.videolan.resources.ACTION_INIT
 import org.videolan.television.update.AppUpdater
 import org.videolan.resources.ACTIVITY_RESULT_PREFERENCES
-import org.videolan.television.ui.compose.composable.screens.MainScreen
-import org.videolan.television.ui.compose.theme.VlcTVTheme
+import org.videolan.resources.AndroidDevices
+import org.videolan.resources.EXTRA_PARSE
+import org.videolan.resources.EXTRA_REMOVE_DEVICE
+import org.videolan.resources.EXTRA_UPGRADE
+import org.videolan.resources.util.canReadStorage
+import org.videolan.resources.util.launchForeground
 import org.videolan.television.ui.preferences.PreferencesActivity
+import org.videolan.television.util.TvHomeStartup
 import org.videolan.television.util.TvSettings
+import org.videolan.tools.PREF_TV_UI
 import org.videolan.tools.RESULT_RESCAN
 import org.videolan.tools.RESULT_RESTART
 import org.videolan.tools.RESULT_RESTART_APP
 import org.videolan.tools.Settings
+import org.videolan.tools.putSingle
+import org.videolan.vlc.BuildConfig
+import org.videolan.vlc.MediaParsingService
+import org.videolan.vlc.enableStorageMonitoring
 import org.videolan.vlc.reloadLibrary
+import org.videolan.vlc.util.FileUtils
 import org.videolan.vlc.util.Util
 
 
 @AndroidEntryPoint
 class MainActivity : DefaultTvActivity() {
     override val limitDpadRepeats = false
+    override val startsMedialibraryOnCreate = false
+    private lateinit var startup: TvHomeStartup
+    private lateinit var mainView: TvMainView
+    private val model by viewModels<MainActivityViewModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { it.remove() }
+        }
         Util.checkCpuCompatibility(this)
-        TvSettings.applyPlaybackActionDefaults(Settings.getInstance(this))
+        val settings = Settings.getInstance(this)
+        startup = TvHomeStartup(settings, BuildConfig.VLC_VERSION_CODE)
+        Settings.firstRun = startup.firstRun
+        if (startup.firstRun && AndroidDevices.hasToForceTV()) {
+            settings.putSingle(PREF_TV_UI, true)
+            Settings.tvUI = true
+        }
+        TvSettings.applyPlaybackActionDefaults(settings)
+        FileUtils.copyLua(applicationContext, startup.upgrade)
+        FileUtils.copyHrtfs(applicationContext, startup.upgrade)
+        if (AndroidDevices.watchDevices) enableStorageMonitoring()
         enableEdgeToEdge()
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
         }
         AppUpdater.configureDebugIntent(this, intent)
         val updater = AppUpdater.session(this)
-        setContent {
-            val update by updater.status.collectAsStateWithLifecycle()
-            VlcTVTheme(cinema = true) {
-                // A surface container using the 'background' color from the theme
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    MainScreen(
-                        onSearch = { startActivity(Intent(this, SearchActivity::class.java)) },
-                        onSettings = ::openPreferences,
-                        updateAvailable = update.offer != null,
-                    )
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        mainView = TvMainView(
+            this, model, startOnHome = intent.action == Intent.ACTION_MAIN, saved = savedInstanceState,
+            openPreferences = ::openPreferences,
+        )
+        setContentView(mainView)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!mainView.handleBack()) {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
                 }
+            }
+        })
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                updater.status.collect { mainView.updateAvailable(it.offer != null) }
             }
         }
 
@@ -91,6 +130,28 @@ class MainActivity : DefaultTvActivity() {
                 // A manual check in Settings reports network and compatibility errors.
             }
         }
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        // The Activity is in the foreground. Check again after a user-initiated grant.
+        val canScan = canReadStorage(this)
+        if (startup.needsMedialibraryStart(Medialibrary.getInstance().isStarted, canScan)) {
+            launchForeground(Intent(ACTION_INIT, null, this, MediaParsingService::class.java)
+                .putExtra(EXTRA_PARSE, canScan)
+                .putExtra(EXTRA_UPGRADE, startup.upgrade)
+                .putExtra(EXTRA_REMOVE_DEVICE, startup.removeOldDevices))
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        mainView.saveState(outState)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        mainView.release()
     }
 
     @Suppress("DEPRECATION")

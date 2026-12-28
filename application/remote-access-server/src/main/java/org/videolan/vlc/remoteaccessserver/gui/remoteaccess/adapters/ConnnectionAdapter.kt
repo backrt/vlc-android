@@ -24,19 +24,33 @@
 
 package org.videolan.vlc.remoteaccessserver.gui.remoteaccess.adapters
 
+import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
+import android.os.Build
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import androidx.core.view.updatePaddingRelative
 import androidx.recyclerview.widget.RecyclerView
-import org.videolan.vlc.gui.helpers.SelectorViewHolder
 import org.videolan.vlc.remoteaccessserver.RemoteAccessServer
 import org.videolan.vlc.remoteaccessserver.databinding.RemoteAccessConnectionItemBinding
+import org.videolan.vlc.R as VlcR
 
-class ConnnectionAdapter(private val layoutInflater: LayoutInflater, var connections:List<RemoteAccessServer.RemoteAccessConnection>) : RecyclerView.Adapter<ConnnectionAdapter.ViewHolder>() {
-
-
+class ConnnectionAdapter(
+    private val layoutInflater: LayoutInflater,
+    var connections: List<RemoteAccessServer.RemoteAccessConnection>,
+    private val tv: Boolean,
+) : RecyclerView.Adapter<ConnnectionAdapter.ViewHolder>() {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-        return ViewHolder(RemoteAccessConnectionItemBinding.inflate(layoutInflater, parent, false))
+        val binding = RemoteAccessConnectionItemBinding.inflate(layoutInflater, parent, false)
+        if (tv) {
+            val context = parent.context
+            binding.root.background = TvFrostedGlass.drawable(context, focusable = true)
+            binding.root.isFocusable = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) binding.root.defaultFocusHighlightEnabled = false
+            binding.root.updatePaddingRelative(start = (16 * context.resources.displayMetrics.density).toInt())
+            binding.connectionTitle.setTextColor(context.getColor(VlcR.color.tv_player_text_muted))
+        }
+        return ViewHolder(binding)
     }
 
     override fun getItemCount() = connections.size
@@ -46,7 +60,7 @@ class ConnnectionAdapter(private val layoutInflater: LayoutInflater, var connect
         holder.binding.connectionTitle.text = serverConnection.ip
     }
 
-    inner class ViewHolder(binding: RemoteAccessConnectionItemBinding) : SelectorViewHolder<RemoteAccessConnectionItemBinding>(binding)
+    class ViewHolder(val binding: RemoteAccessConnectionItemBinding) : RecyclerView.ViewHolder(binding.root)
 
 
 }

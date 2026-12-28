@@ -25,6 +25,6 @@
 
 <transition xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- The drawables used here can be solid colors, gradients, shapes, images, etc. -->
-    <item android:drawable="@color/tv_card_content_dark" />
-    <item android:drawable="@color/tv_card_content" />
+    <item android:drawable="@drawable/tv_glass_card_normal" />
+    <item android:drawable="@drawable/tv_glass_card_focused" />
 </transition>

@@ -30,6 +30,8 @@ import android.util.Log
 import android.view.MenuItem
 import android.view.View
 import androidx.core.net.toUri
+import androidx.core.view.children
+import androidx.core.widget.NestedScrollView
 import androidx.core.widget.addTextChangedListener
 import androidx.databinding.DataBindingUtil
 import androidx.lifecycle.lifecycleScope
@@ -41,13 +43,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.videolan.libvlc.util.AndroidUtil
-import org.videolan.resources.AndroidDevices
 import org.videolan.resources.AppContextProvider
 import org.videolan.resources.CRASH_HAPPENED
 import org.videolan.resources.CRASH_ML_CTX
 import org.videolan.resources.CRASH_ML_MSG
 import org.videolan.resources.TV_PREFERENCE_ACTIVITY
-import org.videolan.resources.util.applyOverscanMargin
 import org.videolan.tools.Settings
 import org.videolan.tools.isVisible
 import org.videolan.tools.setGone
@@ -73,7 +73,8 @@ import java.io.IOException
 class FeedbackActivity : BaseActivity(), DebugLogService.Client.Callback {
 
     internal lateinit var binding: AboutFeedbackActivityBinding
-    override fun getSnackAnchorView(overAudioPlayer: Boolean) = binding.root
+    override fun getSnackAnchorView(overAudioPlayer: Boolean) = if (Settings.showTvUi) findViewById<View>(android.R.id.content) else binding.root
+    override fun forcedTheme(): Int? = if (Settings.showTvUi) R.style.Theme_CineVault_Tv else null
     override val displayTitle = true
     private lateinit var feedbackTypeEntries: Array<CharSequence>
     private var mlErrorMessage: String? = null
@@ -159,15 +160,29 @@ class FeedbackActivity : BaseActivity(), DebugLogService.Client.Callback {
 
         client = DebugLogService.Client(this, this)
         binding = DataBindingUtil.setContentView(this, R.layout.about_feedback_activity)
-        val toolbar = findViewById<MaterialToolbar>(R.id.main_toolbar)
-        setSupportActionBar(toolbar)
-        supportActionBar!!.setDisplayHomeAsUpEnabled(true)
-        supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_close_up)
-        title = getString(R.string.send_feedback)
-
-        if (AndroidDevices.isTv) {
-            applyOverscanMargin(this)
+        if (Settings.showTvUi) {
+            val scroll = binding.coordinator.children.filterIsInstance<NestedScrollView>().single()
+            scroll.styleTvModalControls()
+            listOf(binding.feedbackForumCard, binding.emailSupportCard, binding.readDocCard, binding.rateCard).forEach {
+                it.applyTvDocumentCard()
+            }
+            listOf(binding.feedbackForumSummary, binding.emailSupportSummary, binding.readDocSummary, binding.rateSummary)
+                .forEach { it.applyTvModalBody() }
+            listOf(binding.emailWarningExplanation, binding.logsWarning, binding.mlWarning).forEach {
+                it.applyTvModalBody()
+                it.setBackgroundResource(R.drawable.tv_glass_pill_destructive)
+            }
+            binding.emailSupportSend.applyTvModalButton(TvModalAction.PRIMARY)
+            binding.feedbackType.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_NONE
+            setTvDocumentContent(R.string.send_feedback, binding.coordinator.tvDocumentBody(scroll))
+        } else {
+            val toolbar = findViewById<MaterialToolbar>(R.id.main_toolbar)
+            setSupportActionBar(toolbar)
+            supportActionBar!!.setDisplayHomeAsUpEnabled(true)
+            supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_close_up)
+            title = getString(R.string.send_feedback)
         }
+
 
         binding.feedbackForumSummary.text = TextUtils.separatedString(arrayOf(getString(R.string.send_feedback), getString(R.string.get_help)))
         binding.emailSupportSummary.text = TextUtils.separatedString(arrayOf(getString(R.string.send_feedback), getString(R.string.get_help), getString(R.string.report_a_bug)))
@@ -178,7 +193,14 @@ class FeedbackActivity : BaseActivity(), DebugLogService.Client.Callback {
             updateFormIncludesVisibility()
         }
         binding.feedbackTypeEntry.setOnClickListener {
-            binding.feedbackTypeEntry.showDropDown()
+            if (Settings.showTvUi) {
+                showTvModalChoice(
+                    binding.feedbackType.hint ?: getText(R.string.send_feedback),
+                    feedbackTypeEntries.toList(),
+                    feedbackTypeEntries.indexOf(binding.feedbackTypeEntry.text.toString()),
+                    binding.feedbackTypeEntry,
+                ) { index -> binding.feedbackTypeEntry.setText(feedbackTypeEntries[index], false) }
+            } else binding.feedbackTypeEntry.showDropDown()
         }
         binding.feedbackTypeEntry.setText(feedbackTypeEntries[0], false)
         binding.emailWarningExplanation.text = getString(R.string.feedback_email_warning_explanation, getString(R.string.remote_access), getString(R.string.send_feedback))

@@ -20,13 +20,20 @@
  */
 package org.videolan.vlc.gui
 
+import org.videolan.vlc.gui.tv.glass.TvGlassTone
+import org.videolan.vlc.gui.tv.glass.TvGlassLevel
+import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.graphics.Typeface
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.ListView
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.getSystemService
@@ -38,10 +45,12 @@ import androidx.fragment.app.FragmentActivity
 import com.google.android.material.snackbar.Snackbar
 import org.videolan.libvlc.util.AndroidUtil
 import org.videolan.resources.AndroidDevices
+import org.videolan.tools.Settings
 import org.videolan.vlc.DebugLogService
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.DebugLogBinding
 import org.videolan.vlc.gui.helpers.UiTools
+import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.util.Permissions
 import org.videolan.vlc.util.share
 import java.io.File
@@ -79,6 +88,7 @@ class DebugLogActivity : AppCompatActivity(), DebugLogService.Client.Callback {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (Settings.showTvUi) setTheme(R.style.Theme_CineVault_Tv)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         ViewCompat.setOnApplyWindowInsetsListener(findViewById<View>(android.R.id.content)) { v, windowInsets ->
@@ -94,7 +104,10 @@ class DebugLogActivity : AppCompatActivity(), DebugLogService.Client.Callback {
             )
             WindowInsetsCompat.CONSUMED
         }
-        binding = DataBindingUtil.setContentView(this, R.layout.debug_log)
+        if (Settings.showTvUi) {
+            binding = DebugLogBinding.inflate(tvUiInflater())
+            setupTvLog()
+        } else binding = DataBindingUtil.setContentView(this, R.layout.debug_log)
 
         client = DebugLogService.Client(this, this)
 
@@ -113,6 +126,40 @@ class DebugLogActivity : AppCompatActivity(), DebugLogService.Client.Callback {
         Log.d(TAG, "Entering DebugLogActivity")
     }
 
+    private fun setupTvLog() {
+        val root = binding.root as LinearLayout
+        val context = root.context
+        val actions = arrayOf(binding.startLog, binding.copyToClipboard, binding.clearLog, binding.saveToFile)
+        actions.forEach { (it.parent as ViewGroup).removeView(it) }
+        root.removeAllViews()
+        root.background = null
+        root.addTvModalSection(context.tvModalActions(*actions).apply {
+            background = TvFrostedGlass.drawable(context, radiusDp = 20f)
+            val pad = context.drawerPx(8)
+            setPadding(pad, pad, pad, pad)
+        })
+        binding.startLog.applyTvModalButton(TvModalAction.PRIMARY)
+        actions.forEach { button ->
+            val tone = when (button) {
+                binding.startLog -> TvGlassTone.ACCENT
+                binding.clearLog -> TvGlassTone.DANGER
+                else -> TvGlassTone.NEUTRAL
+            }
+            button.background = TvFrostedGlass.drawable(context, TvGlassLevel.BUTTON, tone = tone, focusable = true)
+            button.setTextColor(TvFrostedGlass.buttonText())
+        }
+        binding.logList.apply {
+            background = TvFrostedGlass.drawable(context, radiusDp = 20f, focusable = true)
+            divider = null
+            val pad = context.drawerPx(12)
+            setPadding(pad, pad, pad, pad)
+        }
+        root.addView(binding.logList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+            topMargin = context.drawerPx(12)
+        })
+        setTvDocumentContent(R.string.debug_logs, root, binding.startLog)
+    }
+
     override fun onDestroy() {
         client.release()
         super.onDestroy()
@@ -129,11 +176,29 @@ class DebugLogActivity : AppCompatActivity(), DebugLogService.Client.Callback {
         if (logList.isNotEmpty())
             setOptionsButtonsEnabled(true)
         this.logList = ArrayList(logList)
-        logAdapter = ArrayAdapter(this, R.layout.debug_log_item, this.logList)
+        logAdapter = if (Settings.showTvUi) TvLogAdapter(this.logList)
+            else ArrayAdapter(this, R.layout.debug_log_item, this.logList)
         binding.logList.adapter = logAdapter
         binding.logList.transcriptMode = ListView.TRANSCRIPT_MODE_NORMAL
         if (this.logList.size > 0)
             binding.logList.setSelection(this.logList.size - 1)
+    }
+
+    private inner class TvLogAdapter(lines: List<String>) :
+        ArrayAdapter<String>(binding.root.context, R.layout.debug_log_item, lines) {
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val row = convertView as? TextView ?: TextView(context).apply {
+                typeface = Typeface.MONOSPACE
+                textSize = 14f
+                setTextColor(context.getColor(R.color.tv_player_text))
+                val pad = context.drawerPx(6)
+                setPaddingRelative(pad, pad, pad, pad)
+                background = TvFrostedGlass.drawable(context, radiusDp = 8f, focusable = true)
+            }
+            row.text = getItem(position)
+            return row
+        }
     }
 
     override fun onStopped() {

@@ -55,7 +55,7 @@ class SettingsActionHandlerTest {
 
     @Before
     fun setup() {
-        handler = SettingsActionHandler(settings)
+        handler = SettingsActionHandler(settings, mockk(relaxed = true))
         mockkConstructor(Intent::class)
     }
 

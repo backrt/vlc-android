@@ -69,6 +69,22 @@ class EqualizerRepository(private val equalizerDao: EqualizerDao, private val co
         return id
     }
 
+    fun updateCustomEqualizer(
+        context: Context,
+        id: Long,
+        update: (EqualizerWithBands) -> EqualizerWithBands,
+    ) {
+        MediaDatabase.getInstance(context).runInTransaction {
+            val current = equalizerDao.getCurrentEqualizer(id) ?: return@runInTransaction
+            if (current.equalizerEntry.presetIndex != -1) return@runInTransaction
+            val changed = update(current)
+            equalizerDao.insert(changed.equalizerEntry)
+            changed.bands.forEach { band ->
+                equalizerDao.insertBands(band.copy().apply { equalizerEntry = id })
+            }
+        }
+    }
+
     fun delete(equalizerEntry: EqualizerEntry) {
         equalizerDao.delete(equalizerEntry)
     }

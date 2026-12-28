@@ -24,167 +24,241 @@
 
 package org.videolan.vlc.gui.video
 
-import android.annotation.SuppressLint
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
-import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
-import androidx.core.content.ContextCompat
+import androidx.core.view.doOnLayout
 import androidx.core.widget.NestedScrollView
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.liveplotgraph.LineGraph
+import org.videolan.liveplotgraph.PlotView
+import org.videolan.liveplotgraph.PlotViewDataChangeListener
 import org.videolan.tools.dp
 import org.videolan.tools.readableSize
-import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.PlayerHudBinding
 import org.videolan.vlc.getAllTracks
 import org.videolan.vlc.gui.helpers.UiTools.isTablet
+import org.videolan.vlc.gui.tvUiContext
+import org.videolan.vlc.gui.view.TvPlayerDrawer
+import org.videolan.vlc.gui.view.drawerFocusRing
+import org.videolan.vlc.gui.view.drawerPx
+import org.videolan.vlc.gui.view.drawerText
 import org.videolan.vlc.util.LocaleUtil
 
 class VideoStatsDelegate(private val player: VideoPlayerActivity, val scrolling: () -> Unit, val idle: () -> Unit) {
-    lateinit var container: ConstraintLayout
     private var lastMediaUri: Uri? = null
     private var started = false
-    private val plotHandler: Handler = Handler(Looper.getMainLooper())
-    private val firstTimecode = System.currentTimeMillis()
-    lateinit var binding: PlayerHudBinding
+    private val plotHandler = Handler(Looper.getMainLooper())
+    private var firstTimecode = 0L
+    private var binding: PlayerHudBinding? = null
+    private var plot: PlotView? = null
+    private var tracks: LinearLayout? = null
+    private var tvDrawer: TvPlayerDrawer? = null
     private lateinit var constraintSet: ConstraintSet
     private lateinit var constraintSetLarge: ConstraintSet
+    internal val tvVisible get() = tvDrawer != null
 
     fun stop() {
         started = false
         plotHandler.removeCallbacks(runnable)
-        container.visibility = View.GONE
-        binding.plotView.clear()
+        plot?.clear()
+        tracks?.removeAllViews()
+        lastMediaUri = null
+        binding?.statsContainer?.visibility = View.GONE
+        tvDrawer?.let {
+            it.unmount()
+            tvDrawer = null
+            plot = null
+            tracks = null
+        }
     }
 
     fun start() {
+        if (started || plot == null) return
         started = true
-        plotHandler.postDelayed(runnable, 300)
-        container.visibility = View.VISIBLE
+        firstTimecode = System.currentTimeMillis()
+        binding?.statsContainer?.visibility = View.VISIBLE
+        plotHandler.post(runnable)
+    }
+
+    internal fun showTv(onDismiss: () -> Unit) {
+        if (tvDrawer != null) return
+        val host = player.findViewById<FrameLayout>(android.R.id.content) ?: return
+        val context = player.tvUiContext()
+        val drawer = TvPlayerDrawer(context, player.getString(R.string.video_information), widthDp = 352, marginDp = 48,
+            onDismiss = onDismiss)
+        val chart = LayoutInflater.from(context).inflate(R.layout.tv_player_stats_chart, drawer.body, false) as LinearLayout
+        chart.background = context.getDrawable(R.drawable.tv_glass_card_normal)
+        val graph = chart.findViewById<PlotView>(R.id.tv_stats_plot)
+        addBitrateLines(graph, R.color.tv_player_copper, R.color.tv_player_text_muted)
+        val readouts = graph.data.associate { line ->
+            val value = context.drawerText("—", 13f)
+            chart.addView(LinearLayout(context).apply {
+                addView(context.drawerText(line.title, 13f).apply { setTextColor(line.color) }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(value)
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.drawerPx(3) })
+            line.index to value
+        }
+        graph.addListener(object : PlotViewDataChangeListener {
+            override fun onDataChanged(data: List<Pair<LineGraph, String>>) {
+                data.forEach { (line, value) ->
+                    if (line.data.isNotEmpty()) readouts[line.index]?.text = value
+                }
+            }
+        })
+        plot = graph
+        val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(chart)
+        tracks = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(tracks)
+        val scroll = ScrollView(context).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            contentDescription = context.getString(R.string.video_information)
+            drawerFocusRing()
+            setPadding(context.drawerPx(4), context.drawerPx(4), context.drawerPx(4), context.drawerPx(4))
+            addView(content)
+        }
+        drawer.body.addView(scroll, LinearLayout.LayoutParams(-1, -1))
+        tvDrawer = drawer
+        drawer.mount(host)
+        scroll.doOnLayout { if (tvVisible) scroll.requestFocus() }
+        start()
     }
 
     fun initPlotView(binding: PlayerHudBinding) {
+        if (this.binding === binding) return
         this.binding = binding
-        if (!::constraintSet.isInitialized) {
-            constraintSet = ConstraintSet()
-            constraintSetLarge = ConstraintSet()
-            constraintSet.clone(binding.statsScrollviewContent)
-            constraintSetLarge.clone(binding.statsScrollviewContent)
-            constraintSetLarge.connect(R.id.stats_graphs, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
-            constraintSetLarge.clear(R.id.info_grids, ConstraintSet.END)
-            constraintSetLarge.connect(R.id.info_grids, ConstraintSet.END, R.id.stats_graphs, ConstraintSet.START)
-            constraintSetLarge.connect(R.id.stats_graphs, ConstraintSet.START, R.id.info_grids, ConstraintSet.END)
+        plot = binding.plotView
+        tracks = binding.infoGrids
+        constraintSet = ConstraintSet().apply { clone(binding.statsScrollviewContent) }
+        constraintSetLarge = ConstraintSet().apply {
+            clone(binding.statsScrollviewContent)
+            connect(R.id.stats_graphs, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
+            clear(R.id.info_grids, ConstraintSet.END)
+            connect(R.id.info_grids, ConstraintSet.END, R.id.stats_graphs, ConstraintSet.START)
+            connect(R.id.stats_graphs, ConstraintSet.START, R.id.info_grids, ConstraintSet.END)
         }
-
         binding.statsScrollview.scrollState({ idle() }, { scrolling() })
-        binding.plotView.addLine(LineGraph(StatIndex.DEMUX_BITRATE.ordinal, player.getString(R.string.demux_bitrate), ContextCompat.getColor(player, R.color.material_blue)))
-        binding.plotView.addLine(LineGraph(StatIndex.INPUT_BITRATE.ordinal, player.getString(R.string.input_bitrate), ContextCompat.getColor(player, R.color.material_pink)))
-        setupLayout()
+        addBitrateLines(binding.plotView, R.color.material_blue, R.color.material_pink)
+        onConfigurationChanged()
     }
 
-    @SuppressLint("SetTextI18n")
-    private val runnable = Runnable {
-        val media = player.service?.mediaplayer?.media as? Media ?: return@Runnable
+    private fun addBitrateLines(view: PlotView, demuxColor: Int, inputColor: Int) {
+        val context = view.context
+        view.addLine(LineGraph(StatIndex.DEMUX_BITRATE.ordinal, context.getString(R.string.demux_bitrate), context.getColor(demuxColor)))
+        view.addLine(LineGraph(StatIndex.INPUT_BITRATE.ordinal, context.getString(R.string.input_bitrate), context.getColor(inputColor)))
+    }
 
-        val stats = media.stats
-        if (BuildConfig.DEBUG) Log.i(this::class.java.simpleName, "Stats: demuxBitrate: ${stats?.demuxBitrate} demuxCorrupted: ${stats?.demuxCorrupted} demuxDiscontinuity: ${stats?.demuxDiscontinuity} demuxReadBytes: ${stats?.demuxReadBytes}")
-        val now = System.currentTimeMillis() - firstTimecode
-        stats?.demuxBitrate?.let {
-            binding.plotView.addData(StatIndex.DEMUX_BITRATE.ordinal, Pair(now, it * 8 * 1024))
-        }
-        stats?.inputBitrate?.let {
-            binding.plotView.addData(StatIndex.INPUT_BITRATE.ordinal, Pair(now, it * 8 * 1024))
-        }
-
-        if (lastMediaUri != media.uri) {
-            lastMediaUri = media.uri
-            binding.infoGrids.removeAllViews()
-            for (track in media.getAllTracks()) {
-                val grid = GridLayout(player)
-                grid.columnCount = 2
-
-                if (track.bitrate > 0) addStreamGridView(grid, player.getString(R.string.bitrate), player.getString(R.string.bitrate_value, track.bitrate.toLong().readableSize()))
-                addStreamGridView(grid, player.getString(R.string.codec), track.codec)
-                if (track.language != null && !track.language.equals("und", ignoreCase = true))
-                    addStreamGridView(grid, player.getString(R.string.language), LocaleUtil.getLocaleName(track.language))
-
-                when (track.type) {
-                    IMedia.Track.Type.Audio -> {
-                        (track as? IMedia.AudioTrack)?.let {
-                            addStreamGridView(grid, player.getString(R.string.channels), track.channels.toString())
-                            addStreamGridView(grid, player.getString(R.string.track_samplerate), player.getString(R.string.track_samplerate_value, track.rate))
-                        }
-                    }
-                    IMedia.Track.Type.Video -> {
-                        (track as? IMedia.VideoTrack)?.let {
-                            val frameRate = track.frameRateNum / track.frameRateDen.toDouble()
-                            if (track.width != 0 && track.height != 0)
-                                addStreamGridView(grid, player.getString(R.string.resolution), player.getString(R.string.resolution_value, track.width, track.height))
-                            if (!frameRate.isNaN())
-                                addStreamGridView(grid, player.getString(R.string.framerate), player.getString(R.string.framerate_value, frameRate))
-                        }
-                    }
-                }
-
-                val trackTitle = TextView(player, null, R.style.TextAppearance_MaterialComponents_Headline2)
-                trackTitle.setTextColor(ContextCompat.getColor(player, R.color.orange500))
-                trackTitle.text = when (track.type) {
-                    IMedia.Track.Type.Video -> player.getString(R.string.video)
-                    IMedia.Track.Type.Audio -> player.getString(R.string.audio)
-                    IMedia.Track.Type.Text -> player.getString(R.string.text)
-                    else -> player.getString(R.string.unknown)
-                }
-                val layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                layoutParams.bottomMargin = 4.dp
-                layoutParams.topMargin = 8.dp
-                trackTitle.layoutParams = layoutParams
-                if (grid.childCount != 0) {
-                    binding.infoGrids.addView(trackTitle)
-                    binding.infoGrids.addView(grid)
-                }
+    private val runnable = object : Runnable {
+        override fun run() {
+            if (!started) return
+            val media = player.service?.mediaplayer?.media
+            try {
+                if (media is Media) updateMedia(media)
+            } finally {
+                media?.release()
+                if (started) plotHandler.postDelayed(this, 300)
             }
         }
+    }
 
-        if (started) {
-            start()
+    private fun updateMedia(media: Media) {
+        val stats = media.stats
+        val elapsed = System.currentTimeMillis() - firstTimecode
+        stats?.demuxBitrate?.let { plot?.addData(StatIndex.DEMUX_BITRATE.ordinal, elapsed to it * 8 * 1024) }
+        stats?.inputBitrate?.let { plot?.addData(StatIndex.INPUT_BITRATE.ordinal, elapsed to it * 8 * 1024) }
+        if (lastMediaUri == media.uri) return
+        val allTracks = media.getAllTracks()
+        if (allTracks.isEmpty()) return
+        lastMediaUri = media.uri
+        tracks?.apply {
+            removeAllViews()
+            allTracks.forEach { track ->
+                val title = player.getString(when (track.type) {
+                    IMedia.Track.Type.Video -> R.string.video
+                    IMedia.Track.Type.Audio -> R.string.audio
+                    IMedia.Track.Type.Text -> R.string.text
+                    else -> R.string.unknown
+                })
+                val details = trackDetails(track)
+                if (tvVisible) addTvTrack(this, title, details) else addPhoneTrack(this, title, details)
+            }
         }
     }
 
-    private fun addStreamGridView(grid: GridLayout, titleString: String, valueString: String) {
-        val title = TextView(player, null, R.style.TextAppearance_MaterialComponents_Subtitle1)
-        title.text = titleString
-        grid.addView(title)
+    private fun trackDetails(track: IMedia.Track): List<Pair<String, String>> = buildList {
+        if (track.bitrate > 0) add(player.getString(R.string.bitrate) to player.getString(R.string.bitrate_value, track.bitrate.toLong().readableSize()))
+        add(player.getString(R.string.codec) to track.codec.orEmpty())
+        track.language?.takeUnless { it.equals("und", ignoreCase = true) }?.let {
+            add(player.getString(R.string.language) to LocaleUtil.getLocaleName(it))
+        }
+        when (track) {
+            is IMedia.AudioTrack -> {
+                add(player.getString(R.string.channels) to track.channels.toString())
+                add(player.getString(R.string.track_samplerate) to player.getString(R.string.track_samplerate_value, track.rate))
+            }
+            is IMedia.VideoTrack -> {
+                if (track.width > 0 && track.height > 0)
+                    add(player.getString(R.string.resolution) to player.getString(R.string.resolution_value, track.width, track.height))
+                val rate = track.frameRateNum / track.frameRateDen.toDouble()
+                if (rate.isFinite()) add(player.getString(R.string.framerate) to player.getString(R.string.framerate_value, rate))
+            }
+        }
+    }
 
-        val value = TextView(player)
-        value.text = valueString
-        val layoutParams = GridLayout.LayoutParams()
-        layoutParams.leftMargin = 4.dp
-        value.layoutParams = layoutParams
-        grid.addView(value)
+    private fun addTvTrack(container: LinearLayout, heading: String, details: List<Pair<String, String>>) {
+        val context = container.context
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.tv_glass_card_normal)
+            setPaddingRelative(context.drawerPx(12), context.drawerPx(7), context.drawerPx(12), context.drawerPx(7))
+            addView(context.drawerText(heading, 16f, R.color.tv_player_copper))
+            details.forEach { (label, value) ->
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(context.drawerText(label, 13f, R.color.tv_player_text_muted), LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(context.drawerText(value, 14f).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(0, -2, 1f))
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.drawerPx(3) })
+            }
+        }
+        container.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.drawerPx(8) })
+    }
+
+    private fun addPhoneTrack(container: LinearLayout, heading: String, details: List<Pair<String, String>>) {
+        val accent = TypedValue()
+        player.theme.resolveAttribute(R.attr.colorPrimary, accent, true)
+        container.addView(TextView(player, null, R.style.TextAppearance_MaterialComponents_Headline2).apply {
+            setTextColor(accent.data)
+            text = heading
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 8.dp; bottomMargin = 4.dp })
+        container.addView(GridLayout(player).apply {
+            columnCount = 2
+            details.forEach { (label, value) ->
+                addView(TextView(player, null, R.style.TextAppearance_MaterialComponents_Subtitle1).apply { text = label })
+                addView(TextView(player).apply { text = value }, GridLayout.LayoutParams().apply { marginStart = 4.dp })
+            }
+        })
     }
 
     fun onConfigurationChanged() {
-        setupLayout()
-    }
-
-    private fun setupLayout() {
-        if (!::constraintSetLarge.isInitialized) return
-        if (player.isTablet() || player.getResources().configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            constraintSetLarge.applyTo(binding.statsScrollviewContent)
-        } else {
-            constraintSet.applyTo(binding.statsScrollviewContent)
-        }
+        val content = binding?.statsScrollviewContent ?: return
+        val wide = player.isTablet() || player.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        (if (wide) constraintSetLarge else constraintSet).applyTo(content)
     }
 }
 
@@ -195,15 +269,8 @@ enum class StatIndex {
 inline fun NestedScrollView.scrollState(crossinline idle: () -> Unit, crossinline scrolling: () -> Unit) {
     setOnTouchListener { _, event ->
         when (event.action) {
-            MotionEvent.ACTION_SCROLL,
-            MotionEvent.ACTION_MOVE,
-            MotionEvent.ACTION_DOWN -> {
-                scrolling()
-            }
-            MotionEvent.ACTION_CANCEL,
-            MotionEvent.ACTION_UP -> {
-                idle()
-            }
+            MotionEvent.ACTION_SCROLL, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_DOWN -> scrolling()
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> idle()
         }
         false
     }

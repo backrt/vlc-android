@@ -29,7 +29,6 @@ import androidx.annotation.ColorInt
 import androidx.lifecycle.ViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import kotlin.math.absoluteValue
@@ -37,47 +36,34 @@ import kotlin.math.absoluteValue
 @HiltViewModel
 class ColorPickerViewModel @Inject constructor() : ViewModel() {
 
-    private val _selectedHueIndex = MutableStateFlow(0)
-    val selectedHueIndex: StateFlow<Int> = _selectedHueIndex.asStateFlow()
+    private val _selection = MutableStateFlow(ColorPickerSelection(0, 9, Color.BLACK))
+    internal val selection = _selection.asStateFlow()
+    var colors: List<Int> = emptyList()
+        private set
 
-    private val _selectedVariantIndex = MutableStateFlow(10)
-    val selectedVariantIndex: StateFlow<Int> = _selectedVariantIndex.asStateFlow()
-
-    private val _colors = MutableStateFlow<List<Int>>(emptyList())
-    val colors: StateFlow<List<Int>> = _colors.asStateFlow()
-
-    private val _title = MutableStateFlow("")
-    val title: StateFlow<String> = _title.asStateFlow()
-
-    private val _initialColor = MutableStateFlow(Color.BLACK)
-    val initialColor: StateFlow<Int> = _initialColor.asStateFlow()
-
-    /**
-     * Initializes the state once: a recreated activity keeps the current selection
-     */
-    fun initState(title: String, previousColor: Int) {
-        if (_colors.value.isNotEmpty()) return
-        _title.value = title
-        _initialColor.value = previousColor
-        val colorsAndSelection = generateColorsAndSelection(previousColor)
-        _colors.value = colorsAndSelection.second
-        _selectedHueIndex.value = colorsAndSelection.first
-        _selectedVariantIndex.value = findClosestVariant(_colors.value, _selectedHueIndex.value, previousColor)
+    fun initState(previousColor: Int, restoredColor: Int = previousColor) {
+        if (colors.isNotEmpty()) return
+        colors = listOf(Color.GRAY) + (1 until 100).map { hue ->
+            Color.HSVToColor(floatArrayOf(3.6f * hue, 1f, 1f))
+        }
+        selectExact(restoredColor)
     }
 
     fun selectHue(index: Int) {
-        _selectedHueIndex.value = index
-        _selectedVariantIndex.value = 9
+        _selection.value = _selection.value.selectHue(index)
     }
 
     fun selectVariant(index: Int) {
-        _selectedVariantIndex.value = index
+        _selection.value = _selection.value.selectVariant(index)
     }
 
-    fun getSelectedColor(): Int {
-        if (_colors.value.isEmpty()) return _initialColor.value
-        return getVariantColor(_colors.value[_selectedHueIndex.value], _selectedVariantIndex.value)
+    fun selectExact(color: Int) {
+        val hue = colors.indices.minBy { colorHsvDistance(color, colors[it]) }
+        val variant = findClosestVariant(colors, hue, color)
+        _selection.value = ColorPickerSelection(hue, variant, color)
     }
+
+    fun getSelectedColor(): Int = _selection.value.color { hue, variant -> getVariantColor(colors[hue], variant) }
 
     /**
      * Finds the closest color variant index in the [colors]
@@ -107,32 +93,6 @@ class ColorPickerViewModel @Inject constructor() : ViewModel() {
             }
         }
         return closestVariantIndex
-    }
-
-    /**
-     * Generate the colors list by making the hue vary
-     * and also determine the closest color from the previous selected on
-     *
-     * @param previousColor the previous color used
-     * @return a pair with first being the index of the closest color from [previousColor] and the full color list
-     */
-    private fun generateColorsAndSelection(@ColorInt previousColor: Int): Pair<Int, List<Int>> {
-        var minHueDistance = colorHsvDistance(previousColor, Color.GRAY)
-        val colors = ArrayList<Int>(100)
-        colors.add(Color.GRAY)
-        var closestColorIndex = colors.size - 1
-        var hue = 1
-        while (hue < 100) {
-            val color = Color.HSVToColor(floatArrayOf(3.6F * hue, 1F, 1F))
-            colors.add(color)
-            val colorHueDistance = colorHsvDistance(previousColor, color)
-            if (colorHueDistance < minHueDistance) {
-                minHueDistance = colorHueDistance
-                closestColorIndex = colors.size - 1
-            }
-            hue++
-        }
-        return Pair(closestColorIndex, colors)
     }
 
     /**
@@ -183,4 +143,11 @@ class ColorPickerViewModel @Inject constructor() : ViewModel() {
             hsv[2] = 1F - (0.1F * (position - 9))
         return Color.HSVToColor(hsv)
     }
+}
+
+
+internal data class ColorPickerSelection(val hue: Int, val variant: Int, val exactColor: Int?) {
+    fun selectHue(index: Int) = ColorPickerSelection(index, 9, null)
+    fun selectVariant(index: Int) = copy(variant = index, exactColor = null)
+    fun color(palette: (Int, Int) -> Int): Int = exactColor ?: palette(hue, variant)
 }

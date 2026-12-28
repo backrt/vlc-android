@@ -32,9 +32,6 @@ import android.content.SharedPreferences
 import android.graphics.Color
 import android.util.Log
 import android.widget.Toast
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.fragment.app.FragmentActivity
@@ -52,7 +49,12 @@ import org.videolan.resources.VLCInstance
 import org.videolan.resources.util.restartRemoteAccess
 import org.videolan.resources.util.startRemoteAccess
 import org.videolan.resources.util.stopRemoteAccess
+import java.io.IOException
+import org.videolan.television.R as TvR
+import org.videolan.television.metadata.PosterScraperPreferences
+import org.videolan.television.metadata.PosterScraperSettings
 import org.videolan.television.di.LocalizedContext
+import org.videolan.television.ui.COLOR_PICKER_DEFAULT_COLOR
 import org.videolan.television.ui.COLOR_PICKER_SELECTED_COLOR
 import org.videolan.television.ui.COLOR_PICKER_TITLE
 import org.videolan.television.ui.ColorPickerActivity
@@ -95,7 +97,8 @@ class SettingsViewModel @Inject constructor(
     application: Application,
     @LocalizedContext private val localizedContext: Context,
     private val settings: SharedPreferences,
-    private val actionHandler: SettingsActionHandler
+    private val actionHandler: SettingsActionHandler,
+    private val posterPreferences: PosterScraperPreferences,
 ) : AndroidViewModel(application), SettingsProvider {
 
     /**
@@ -115,16 +118,17 @@ class SettingsViewModel @Inject constructor(
 
     /**
      * Incremented on every preference change, wherever it comes from (dialogs, presets, other screens).
-     * The [SharedPreferences] stay the single source of truth: the getters read this version through
-     * [readPrefs] so that Compose recomposes them when a preference changes.
+     * The [SharedPreferences] stay the single source of truth for row values.
      */
-    private var prefsVersion by mutableIntStateOf(0)
+    private var posterSettings = PosterScraperSettings()
+    private val _preferenceChanges = MutableStateFlow(0L)
+    override val preferenceChanges = _preferenceChanges.asStateFlow()
 
     // Kept in a field: SharedPreferences only keeps a weak reference to its listeners
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        prefsVersion++
         // The visibility of some settings depends on other ones
         refreshCategories()
+        _preferenceChanges.value++
     }
 
     /**
@@ -152,7 +156,7 @@ class SettingsViewModel @Inject constructor(
     /**
      * Cache for all searchable settings items.
      */
-    private var allPreferenceItems: List<PreferenceItem> = emptyList()
+    private var allPreferenceItems: List<PreferenceItem>? = null
 
     /**
      * Reactive search results based on the current query.
@@ -161,16 +165,25 @@ class SettingsViewModel @Inject constructor(
      */
     override val searchResults: StateFlow<List<PreferenceItem>> = _searchQuery
         .combine(_categories) { query, categories ->
-            if (query.length < 2) emptyList()
+            val search = query.trim()
+            if (search.length < 2) emptyList()
             else {
-                if (allPreferenceItems.isEmpty()) {
-                    allPreferenceItems = PreferenceParser.parsePreferences(localizedContext)
+                val parsed = allPreferenceItems ?: PreferenceParser.parsePreferences(localizedContext)
+                    .also { allPreferenceItems = it }
+                val items = categories.flatMap { category ->
+                    category.items.filterNot { it is SettingItem.Header }.map { category to it }
                 }
-                val tvKeys = categories.flatMap { category -> category.items.map { it.key } }.toSet()
-                allPreferenceItems.filter {
-                    it.key in tvKeys && (it.title.contains(query, ignoreCase = true) ||
-                    it.summary.contains(query, ignoreCase = true))
+                val tvKeys = items.map { it.second.key }.toSet()
+                val indexedKeys = parsed.map { it.key }.toSet()
+                val nativeOnly = items.filter { it.second.key !in indexedKeys }.map { (category, item) ->
+                    val title = localizedContext.getString(item.title)
+                    val summary = item.summary?.let(localizedContext::getString).orEmpty()
+                    val categoryName = categoryLabel(localizedContext, category.title)
+                    val parent = if (item.key.startsWith("poster_")) localizedContext.getString(TvR.string.tv_poster_group)
+                        else categoryName
+                    PreferenceItem(item.key, 0, title, summary, title, summary, parent, parent, null)
                 }
+                (parsed + nativeOnly).filter { it.key in tvKeys && it.matchesSettingsQuery(search) }.distinctBy { it.key }
             }
         }
         .flowOn(Dispatchers.Default)
@@ -185,7 +198,7 @@ class SettingsViewModel @Inject constructor(
      * a preference key or a search result (its category, focusing the preference).
      *
      * The target is kept as state (selected category + [pendingFocusKey]) so that it's applied
-     * whenever the screen is composed.
+     * when the detail grid is ready to restore focus.
      */
     override fun init(extraEndPoint: Any?) {
         if (extraEndPoint == null) return
@@ -225,20 +238,15 @@ class SettingsViewModel @Inject constructor(
         
         setCategories(populatedSettings)
         settings.registerOnSharedPreferenceChangeListener(prefsListener)
+        viewModelScope.launch {
+            posterSettings = posterPreferences.read()
+            _preferenceChanges.value++
+        }
     }
 
     override fun onCleared() {
         settings.unregisterOnSharedPreferenceChangeListener(prefsListener)
         super.onCleared()
-    }
-
-    /**
-     * Reads the preferences, registering a read of [prefsVersion] so that the Compose callers
-     * are recomposed when a preference changes.
-     */
-    private inline fun <T> readPrefs(read: SharedPreferences.() -> T): T {
-        if (prefsVersion < 0) error("Invalid preferences version")
-        return settings.read()
     }
 
     /**
@@ -427,6 +435,10 @@ class SettingsViewModel @Inject constructor(
      */
     override fun updateBooleanSetting(context: Context, item: SettingItem.Toggle, value: Boolean) {
         val key = item.getEffectiveKey()
+        if (posterSettings.posterToggle(key) != null) {
+            savePosterSettings(context) { posterPreferences.change { it.withPosterToggle(key, value) } }
+            return
+        }
 
         // Optional features with a warning are only enabled once the warning is accepted
         FeatureFlagManager.getByKey(key)?.let { flag ->
@@ -624,6 +636,23 @@ class SettingsViewModel @Inject constructor(
      * @param value The new string value.
      */
     override fun updateStringSetting(context: Context, item: SettingItem, value: String) {
+        val posterKey = item.key
+        if (posterSettings.posterInputValue(posterKey) != null) {
+            val invalid = validatePosterInput(posterKey, value)
+            if (invalid != null) {
+                android.widget.Toast.makeText(context, invalid, android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
+            savePosterSettings(context) {
+                if (posterKey == PosterSettingKey.Credentials) {
+                    val credential = value.trim()
+                    if (isPosterBearer(credential)) posterPreferences.setTmdbCredentials(bearerToken = credential)
+                    else posterPreferences.setTmdbCredentials(apiKey = credential)
+                    posterPreferences.read()
+                } else posterPreferences.change { it.withPosterMirror(posterKey, value) }
+            }
+            return
+        }
         if (item.key == "network_caching") {
             val clamped = clampNetworkCaching(context, value)
             if (clamped != value) return updateStringSetting(context, item, clamped)
@@ -710,6 +739,18 @@ class SettingsViewModel @Inject constructor(
     /**
      * Keeps the network caching in [0, 60000] ms, warning the user when the value is changed.
      */
+    private fun savePosterSettings(context: Context, change: suspend () -> PosterScraperSettings) {
+        viewModelScope.launch {
+            try {
+                posterSettings = change()
+                _preferenceChanges.value++
+                actionHandler.onPosterPreferencesChanged()
+            } catch (_: IOException) {
+                android.widget.Toast.makeText(context, TvR.string.tv_poster_save_error, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private fun clampNetworkCaching(context: Context, value: String): String {
         val parsed = value.toIntOrNull()
         val clamped = parsed?.coerceIn(0, 60000) ?: 0
@@ -822,8 +863,9 @@ class SettingsViewModel @Inject constructor(
      * @return The current boolean value.
      */
     fun getBooleanValue(key: String): Boolean {
+        posterSettings.posterToggle(key)?.let { return it }
         val defaultValue = defaultBooleanValues[key] ?: false
-        return readPrefs { getBoolean(key, defaultValue) }
+        return settings.run { getBoolean(key, defaultValue) }
     }
 
     /**
@@ -840,7 +882,7 @@ class SettingsViewModel @Inject constructor(
         return if (item.disableIfDependencyIsSet) !depValue else depValue
     }
 
-    private fun isPinSet() = readPrefs { getString(KEY_SAFE_MODE_PIN, "")?.isNotBlank() == true }
+    private fun isPinSet() = settings.run { getString(KEY_SAFE_MODE_PIN, "")?.isNotBlank() == true }
 
     /**
      * Retrieves the current integer value for a specific slider item.
@@ -850,7 +892,7 @@ class SettingsViewModel @Inject constructor(
      */
     override fun getIntValue(item: SettingItem.Slider): Int {
         val key = item.getEffectiveKey()
-        return readPrefs { getInt(key, item.defaultValue) }
+        return settings.run { getInt(key, item.defaultValue) }
     }
 
     /**
@@ -862,7 +904,7 @@ class SettingsViewModel @Inject constructor(
     override fun getStringSetValue(item: SettingItem.MultiOptions): Set<String> {
         val key = item.getEffectiveKey()
         @Suppress("UNCHECKED_CAST")
-        return readPrefs { getStringSet(key, item.defaultValues) } ?: emptySet()
+        return settings.run { getStringSet(key, item.defaultValues) } ?: emptySet()
     }
 
     /**
@@ -873,7 +915,7 @@ class SettingsViewModel @Inject constructor(
      */
     override fun getBooleanValue(item: SettingItem.Toggle): Boolean {
         val key = item.getEffectiveKey()
-        return readPrefs { getBoolean(key, item.defaultValue) }
+        return posterSettings.posterToggle(key) ?: settings.run { getBoolean(key, item.defaultValue) }
     }
 
     /**
@@ -885,6 +927,7 @@ class SettingsViewModel @Inject constructor(
      * @return The current string representation of the value.
      */
     override fun getStringValue(item: SettingItem): String? {
+        posterSettings.posterInputValue(item.key)?.let { return it }
         val key = item.getEffectiveKey()
         val defaultValue = when (item) {
             is SettingItem.Options -> item.defaultValue
@@ -892,7 +935,7 @@ class SettingsViewModel @Inject constructor(
             else -> null
         }
 
-        return readPrefs {
+        return settings.run {
             when (item.type) {
                 SettingType.INT -> getInt(key, defaultValue?.toIntOrNull() ?: 0).toString()
                 SettingType.LONG -> getLong(key, defaultValue?.toLongOrNull() ?: 0L).toString()
@@ -910,7 +953,7 @@ class SettingsViewModel @Inject constructor(
      */
     override fun getColorValue(item: SettingItem.Color): Int {
         val key = item.getEffectiveKey()
-        return readPrefs { getInt(key, item.defaultColor) }
+        return settings.run { getInt(key, item.defaultColor) }
     }
 
     /**
@@ -921,6 +964,7 @@ class SettingsViewModel @Inject constructor(
      */
     override fun getSummary(item: SettingItem): String? {
         return when (item.key) {
+            PosterSettingKey.Credentials -> localizedContext.getString(posterSettings.posterCredentialsLabel())
             KEY_AUDIO_DIGITAL_OUTPUT -> {
                 val pt = if (item is SettingItem.Toggle) getBooleanValue(item) else getBooleanValue(KEY_AUDIO_DIGITAL_OUTPUT)
                 localizedContext.getString(if (pt) R.string.audio_digital_output_enabled else R.string.audio_digital_output_disabled)
@@ -942,11 +986,11 @@ class SettingsViewModel @Inject constructor(
                 localizedContext.getString(R.string.remote_access_medialibrary_content_summary, enabled.labels(), disabled.labels())
             }
             KEY_ACTION_SLEEP_TIMER -> {
-                val interval = readPrefs { getLong(SLEEP_TIMER_DEFAULT_INTERVAL, -1L) }
+                val interval = settings.run { getLong(SLEEP_TIMER_DEFAULT_INTERVAL, -1L) }
                 if (interval == -1L) localizedContext.getString(R.string.disabled)
                 else {
-                    val wait = readPrefs { getBoolean(SLEEP_TIMER_DEFAULT_WAIT, false) }
-                    val reset = readPrefs { getBoolean(SLEEP_TIMER_DEFAULT_RESET_INTERACTION, false) }
+                    val wait = settings.run { getBoolean(SLEEP_TIMER_DEFAULT_WAIT, false) }
+                    val reset = settings.run { getBoolean(SLEEP_TIMER_DEFAULT_RESET_INTERACTION, false) }
                     localizedContext.getString(R.string.default_sleep_timer_summary, Tools.millisToString(interval), wait.toString(), reset.toString())
                 }
             }
@@ -996,6 +1040,7 @@ class SettingsViewModel @Inject constructor(
         val intent = Intent(context, ColorPickerActivity::class.java).apply {
             putExtra(COLOR_PICKER_SELECTED_COLOR, currentColor)
             putExtra(COLOR_PICKER_TITLE, context.getString(item.title))
+            putExtra(COLOR_PICKER_DEFAULT_COLOR, item.defaultColor)
         }
         val requestCode = when (item.key) {
             KEY_SUBTITLES_COLOR -> REQUEST_CODE_COLOR_SUBTITLES
@@ -1021,3 +1066,8 @@ internal fun normalizeReplayGain(value: String, default: String): String {
     val number = value.trim().toDoubleOrNull()?.takeIf { it.isFinite() } ?: return default
     return DecimalFormat("###0.0###", DecimalFormatSymbols(Locale.ENGLISH)).format(number)
 }
+
+
+internal fun PreferenceItem.matchesSettingsQuery(query: String): Boolean =
+    title.contains(query, ignoreCase = true) || summary.contains(query, ignoreCase = true) ||
+        key.startsWith("poster_") && category.contains(query, ignoreCase = true)

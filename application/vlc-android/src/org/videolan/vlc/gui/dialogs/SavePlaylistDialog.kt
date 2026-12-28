@@ -28,6 +28,7 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.view.inputmethod.EditorInfo
 import android.widget.TextView
 import androidx.lifecycle.Lifecycle
@@ -55,6 +56,14 @@ import org.videolan.tools.setGone
 import org.videolan.tools.setVisible
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.DialogPlaylistBinding
+import org.videolan.vlc.gui.TvModalAction
+import org.videolan.vlc.gui.addTvModalSection
+import org.videolan.vlc.gui.applyTvModalBody
+import org.videolan.vlc.gui.applyTvModalButton
+import org.videolan.vlc.gui.applyTvModalHeading
+import org.videolan.vlc.gui.styleTvModalControls
+import org.videolan.vlc.gui.tvModalActions
+import org.videolan.vlc.gui.tvModalButton
 import org.videolan.vlc.gui.SimpleAdapter
 import org.videolan.vlc.gui.dialogs.DuplicationWarningDialog.Companion.ADD_ALL
 import org.videolan.vlc.gui.dialogs.DuplicationWarningDialog.Companion.ADD_NEW
@@ -74,6 +83,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
         TextView.OnEditorActionListener, SimpleAdapter.ClickHandler {
+    override val tvModalWidth = 680
     override fun getDefaultState(): Int = STATE_EXPANDED
 
     override fun needToManageOrientation(): Boolean = false
@@ -96,6 +106,8 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
             if (::binding.isInitialized) binding.filesText = value
         }
     private lateinit var binding: DialogPlaylistBinding
+    private val saveActions: View
+        get() = if (useTvModal) binding.dialogPlaylistSave.parent as View else binding.dialogPlaylistSave
     private lateinit var adapter: SimpleAdapter
     private lateinit var newTracks: Array<MediaWrapper>
     private lateinit var medialibrary: Medialibrary
@@ -118,7 +130,7 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
         super.onCreate(savedInstanceState)
         lifecycleScope.launch { if (requireActivity().showPinIfNeeded()) dismiss() }
         medialibrary = Medialibrary.getInstance()
-        adapter = SimpleAdapter(this)
+        adapter = SimpleAdapter(this, tvModalRows = useTvModal)
         dataObserver = adapter.onAnyChange {
             updateEmptyView()
             if (lastAddedPlaylist != null) {
@@ -174,6 +186,22 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
         binding.isLoading = isLoading
         binding.filesText = filesText
         binding.dialogPlaylistName.editText?.setText(requireArguments().getString(KEY_DEFAULT_TITLE) ?: "")
+        if (useTvModal) {
+            val root = binding.root as LinearLayout
+            root.styleTvModalControls()
+            binding.textView9.applyTvModalHeading()
+            binding.selectedPlaylistCount.applyTvModalBody()
+            binding.medias.applyTvModalBody()
+            binding.empty.applyTvModalBody()
+            binding.replacePlaylistText.applyTvModalBody()
+            binding.dialogPlaylistCreate.applyTvModalButton(TvModalAction.PRIMARY)
+            binding.replacePlaylistConfirm.applyTvModalButton(TvModalAction.DANGER)
+            binding.playlistReplaceContainer.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            root.removeView(binding.dialogPlaylistSave)
+            val cancel = root.context.tvModalButton(R.string.cancel) { dismiss() }
+            root.addTvModalSection(root.context.tvModalActions(cancel, binding.dialogPlaylistSave), 12)
+            binding.dialogPlaylistSave.applyTvModalButton(TvModalAction.PRIMARY)
+        }
         return binding.root
     }
 
@@ -186,9 +214,9 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
         binding.replacePlaylistCancel.setOnClickListener(this)
 
         binding.dialogPlaylistName.editText!!.setOnEditorActionListener(this)
-        binding.dialogPlaylistName.editText!!.setOnKeyListener { _, keyCode, _ ->
+        binding.dialogPlaylistName.editText!!.setOnKeyListener { _, keyCode, event ->
             if (keyCode == KeyEvent.KEYCODE_ENTER) {
-                addNewPlaylist()
+                if (!useTvModal || event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) addNewPlaylist()
                 true
             } else false
         }
@@ -248,10 +276,11 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
 
             R.id.dialog_playlist_create -> addNewPlaylist()
             R.id.replace_playlist_cancel -> {
-                binding.dialogPlaylistSave.setVisible()
+                saveActions.setVisible()
                 binding.playlistReplaceContainer.setGone()
                 binding.dialogListContainer.setVisible()
                 binding.replaceSwitch.setVisible()
+                if (useTvModal) binding.dialogPlaylistSave.requestFocus()
             }
             R.id.replace_playlist_confirm -> savePlaylist(currentPlaylist, currentTracks, true)
 
@@ -331,12 +360,13 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
                     resume = false
                     withContext(coroutineContextProvider.Main) {
                         binding.playlistReplaceContainer.setVisible()
-                        binding.dialogPlaylistSave.setGone()
+                        saveActions.setGone()
                         binding.replacePlaylistText.text = getString(R.string.confirm_replace_playlist, playlist.title)
                         binding.dialogListContainer.setGone()
                         binding.replaceSwitch.setGone()
                         currentPlaylist = playlist
                         currentTracks = tracks
+                        if (useTvModal) binding.replacePlaylistCancel.requestFocus()
                     }
                 }
             } else playlist.append(ids)

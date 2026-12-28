@@ -12,8 +12,12 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.os.bundleOf
 import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.ViewModelProvider
@@ -35,9 +39,20 @@ import org.videolan.resources.util.parcelable
 import org.videolan.tools.Settings
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.SubtitleDownloaderDialogBinding
+import org.videolan.vlc.gui.TvModalAction
+import org.videolan.vlc.gui.addTvModalSection
+import org.videolan.vlc.gui.applyTvModalBody
+import org.videolan.vlc.gui.applyTvModalButton
+import org.videolan.vlc.gui.applyTvModalHeading
+import org.videolan.vlc.gui.applyTvModalIconAction
 import org.videolan.vlc.gui.helpers.UiTools
 import org.videolan.vlc.gui.helpers.UiTools.deleteSubtitleDialog
+import org.videolan.vlc.gui.styleTvModalControls
+import org.videolan.vlc.gui.tvModalActions
+import org.videolan.vlc.gui.tvModalButton
+import org.videolan.vlc.gui.tvModalColumn
 import org.videolan.vlc.gui.view.OnItemSelectListener
+import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.util.VLCDownloadManager
 import org.videolan.vlc.util.openLinkIfPossible
 import org.videolan.vlc.viewmodels.SubtitlesModel
@@ -48,13 +63,15 @@ private const val MEDIA_NAMES = "MEDIA_NAMES"
 private const val DOWNLOAD_LINK_TIMEOUT_MS = 15_000L
 
 class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
+    override val tvModalWidth = 760
 
     override fun getDefaultState(): Int = BottomSheetBehavior.STATE_EXPANDED
 
     override fun needToManageOrientation(): Boolean = true
 
-    override fun initialFocusedView(): View = binding.movieName
+    override fun initialFocusedView(): View = if (useTvModal) tvManualSearch else binding.movieName
 
+    private lateinit var tvManualSearch: Button
     private lateinit var settings: SharedPreferences
     private lateinit var downloadAdapter: SubtitlesAdapter
     private lateinit var historyAdapter: SubtitlesAdapter
@@ -109,10 +126,7 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
                         }
                     }
                 }
-                State.Downloaded -> deleteSubtitleDialog(requireActivity(), DialogInterface.OnClickListener { _, _ ->
-                    subtitleEvent.item.mediaUri.path?.let { viewModel.deleteSubtitle(it, subtitleEvent.item.idSubtitle) }
-                }
-                        , DialogInterface.OnClickListener { _, _ -> })
+                State.Downloaded -> confirmSubtitleDeletion(subtitleEvent.item)
                 else -> return@actor
             }
             is SubtitleLongClick -> {
@@ -128,6 +142,25 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
                 toast.show()
             }
         } else channel.close()
+    }
+
+    private fun confirmSubtitleDeletion(item: SubtitleItem) {
+        val delete: () -> Unit = {
+            item.mediaUri.path?.let { viewModel.deleteSubtitle(it, item.idSubtitle) }
+        }
+        if (useTvModal) {
+            ConfirmDeleteDialog.newInstance(
+                title = getString(R.string.delete_sub_title),
+                description = getString(R.string.delete_sub_message),
+                buttonText = getString(R.string.delete),
+            ).apply {
+                setListener(delete)
+                show(childFragmentManager, "delete_subtitle")
+            }
+        } else {
+            deleteSubtitleDialog(requireActivity(), DialogInterface.OnClickListener { _, _ -> delete() },
+                DialogInterface.OnClickListener { _, _ -> })
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -183,11 +216,11 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
 
         state = SubDownloadDialogState.Download
 
-        downloadAdapter = SubtitlesAdapter(listEventActor)
+        downloadAdapter = SubtitlesAdapter(listEventActor, tvModalRows = useTvModal)
         binding.subsDownloadList.adapter = downloadAdapter
         binding.subsDownloadList.layoutManager = LinearLayoutManager(activity)
 
-        historyAdapter = SubtitlesAdapter(listEventActor)
+        historyAdapter = SubtitlesAdapter(listEventActor, tvModalRows = useTvModal)
         val recyclerView = binding.subsHistoryList
         recyclerView.adapter = historyAdapter
         recyclerView.layoutManager = LinearLayoutManager(activity)
@@ -199,32 +232,19 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
             viewModel.search(false)
             focusOnView(binding.scrollView)
             state = SubDownloadDialogState.Download
-            viewModel.observableInEditMode.set(false)
+            setManualSearch(false)
 
         }
         binding.cancelButton.setOnClickListener {
-            viewModel.observableInEditMode.set(false)
+            setManualSearch(false)
         }
 
         binding.resetButton.setOnClickListener {
-            viewModel.observableInEditMode.set(false)
+            setManualSearch(false)
             viewModel.search(true)
         }
 
-        binding.openSubEdit.setOnClickListener {
-            if (viewModel.observableInEditMode.get() == false) {
-                //fill form
-                val name = when {
-                    viewModel.observableSearchName.get().isNullOrBlank() -> names
-                    else -> viewModel.observableSearchName.get()
-                }
-                binding.name.setText(name)
-                binding.season.setText(viewModel.observableSearchSeason.get())
-                binding.episode.setText(viewModel.observableSearchEpisode.get())
-                binding.checkBox.isChecked = viewModel.observableSearchHearingImpaired.get() == true
-            }
-        viewModel.observableInEditMode.set(viewModel.observableInEditMode.get()?.not())
-    }
+        binding.openSubEdit.setOnClickListener { toggleManualSearch() }
 
         binding.subDownloadHistory.setOnClickListener {
             state = if (state == SubDownloadDialogState.History) SubDownloadDialogState.Download else SubDownloadDialogState.History
@@ -232,9 +252,7 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
 
         binding.languageListSpinner.setOnItemsSelectListener(object : OnItemSelectListener {
             override fun onItemSelect(selectedItems: List<Int>) {
-                val selectedLanguages = if (selectedItems.size == binding.languageListSpinner.allValuesOfLanguages.size) listOf()
-                else selectedItems.filter { it in binding.languageListSpinner.allValuesOfLanguages.indices }.map { binding.languageListSpinner.allValuesOfLanguages[it] }
-                viewModel.observableSearchLanguage.set(selectedLanguages)
+                updateSearchLanguages(selectedItems)
             }
         })
         viewModel.observableInEditMode.set(false)
@@ -249,26 +267,134 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
         binding.languageListSpinner.setSelection(viewModel.getLastUsedLanguage().map { binding.languageListSpinner.allValuesOfLanguages.indexOf(it) })
 
         binding.episode.setOnEditorActionListener { _, actionId, event ->
-            if (actionId == EditorInfo.IME_ACTION_DONE || event.keyCode == KeyEvent.KEYCODE_ENTER) {
+            if (actionId == EditorInfo.IME_ACTION_DONE ||
+                event?.let { it.keyCode == KeyEvent.KEYCODE_ENTER && it.action == KeyEvent.ACTION_DOWN } == true) {
                 binding.searchButton.callOnClick()
                  true
             } else false
         }
 
-        return binding.root
+        return if (useTvModal) createTvSearchView() else binding.root
+    }
+
+    private fun updateSearchLanguages(selectedItems: List<Int>) {
+        val languages = binding.languageListSpinner.allValuesOfLanguages
+        viewModel.observableSearchLanguage.set(
+            if (selectedItems.size == languages.size) emptyList() else selectedItems.mapNotNull { languages.getOrNull(it) },
+        )
+    }
+
+    private fun toggleManualSearch() {
+        val editing = viewModel.observableInEditMode.get() != true
+        if (editing) {
+            binding.name.setText(viewModel.observableSearchName.get().takeUnless { it.isNullOrBlank() } ?: names)
+            binding.season.setText(viewModel.observableSearchSeason.get())
+            binding.episode.setText(viewModel.observableSearchEpisode.get())
+            binding.checkBox.isChecked = viewModel.observableSearchHearingImpaired.get() == true
+        }
+        setManualSearch(editing)
+    }
+
+    private fun setManualSearch(editing: Boolean) {
+        viewModel.observableInEditMode.set(editing)
+        if (useTvModal) {
+            binding.executePendingBindings()
+            tvManualSearch.isSelected = editing
+            if (editing) binding.name.requestFocus() else tvManualSearch.requestFocus()
+        }
+    }
+
+    private fun createTvSearchView(): View {
+        val context = binding.root.context
+        binding.root.styleTvModalControls()
+        binding.movieName.applyTvModalHeading()
+        binding.limit.applyTvModalBody()
+        binding.message.applyTvModalBody()
+        binding.noHistory.applyTvModalBody()
+        binding.loginDescription.applyTvModalBody()
+        binding.vipDescription.applyTvModalBody()
+        binding.textView38.applyTvModalBody()
+        binding.error.setTextColor(context.getColor(R.color.tv_player_danger))
+        binding.error.background = context.getDrawable(R.drawable.tv_glass_pill_destructive)
+        binding.subDownloadHistory.applyTvModalIconAction()
+        binding.subLogin.applyTvModalIconAction()
+        ConstraintSet().apply {
+            clone(binding.constraintLayout)
+            connect(binding.movieName.id, ConstraintSet.END, binding.subDownloadHistory.id,
+                ConstraintSet.START, context.drawerPx(12))
+            applyTo(binding.constraintLayout)
+        }
+
+        binding.resultDescription.removeAllViews()
+        binding.resultDescription.background = context.getDrawable(R.drawable.tv_glass_card_normal)
+        val inset = context.drawerPx(12)
+        binding.resultDescription.setPadding(inset, inset, inset, inset)
+        tvManualSearch = context.tvModalButton(R.string.manual_search) { toggleManualSearch() }.apply {
+            id = View.generateViewId()
+            applyTvModalButton()
+        }
+        val languageButton = context.tvModalButton(R.string.language) { button ->
+            binding.languageListSpinner.showTvLanguagePicker(requireActivity()) {
+                updateTvLanguageLabel(button as Button)
+                button.requestFocus()
+                if (viewModel.observableInEditMode.get() != true) viewModel.onRefresh()
+            }
+        }
+        updateTvLanguageLabel(languageButton)
+        languageButton.applyTvModalButton()
+        val form = context.tvModalColumn().apply {
+            addTvModalSection(binding.textView38)
+            addTvModalSection(LinearLayout(context).apply {
+                addView(tvManualSearch, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(languageButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = context.drawerPx(10)
+                })
+            }, 10)
+            addTvModalSection(binding.nameContainer, 10)
+            addTvModalSection(LinearLayout(context).apply {
+                addView(binding.seasonContainer, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(binding.episodeContainer, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = context.drawerPx(10)
+                })
+            })
+            addTvModalSection(binding.checkBox)
+            addTvModalSection(context.tvModalActions(binding.cancelButton, binding.resetButton, binding.searchButton))
+            binding.searchButton.applyTvModalButton(TvModalAction.PRIMARY)
+        }
+        binding.resultDescription.addView(form, ConstraintLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topToTop = ConstraintSet.PARENT_ID })
+
+        binding.episode.nextFocusForwardId = binding.checkBox.id
+        binding.episode.nextFocusRightId = View.NO_ID
+        binding.episode.nextFocusDownId = binding.checkBox.id
+        val close = context.tvModalButton(R.string.close) { dismiss() }
+        close.applyTvModalButton()
+        return context.tvModalColumn().apply {
+            addView(binding.root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addTvModalSection(close, 12)
+        }
+    }
+
+    private fun updateTvLanguageLabel(button: Button) {
+        val label = getString(R.string.language)
+        val codes = binding.languageListSpinner.selectedLanguageCodes()
+        button.text = if (codes.isEmpty()) label else "$label · $codes"
+        button.maxLines = 1
+        button.ellipsize = android.text.TextUtils.TruncateAt.END
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         viewModel.result.observe(viewLifecycleOwner) {
             downloadAdapter.setList(it)
-            if (it.isNotEmpty()) focusOnView(binding.scrollView)
+            if (!useTvModal && it.isNotEmpty()) focusOnView(binding.scrollView)
         }
         viewModel.isApiLoading.observe(viewLifecycleOwner) {
             binding.subDownloadLoading.visibility = if (it) View.VISIBLE else View.GONE
         }
 
-        viewModel.history.observe(this) {
+        viewModel.history.observe(viewLifecycleOwner) {
             historyAdapter.setList(it)
             viewModel.observableHistoryEmpty.set(if (it.isEmpty()) getString(R.string.no_sub_history) else "")
         }

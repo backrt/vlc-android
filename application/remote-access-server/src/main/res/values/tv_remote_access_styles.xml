@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="VlcTvRemoteAccessCard">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:background">@drawable/tv_drawer_surface</item>
+        <item name="android:padding">16dp</item>
+    </style>
+
+    <style name="VlcTvRemoteAccessTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/tv_player_text</item>
+        <item name="android:textSize">20sp</item>
+    </style>
+
+    <style name="VlcTvRemoteAccessAction">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:minWidth">76dp</item>
+        <item name="android:paddingHorizontal">16dp</item>
+        <item name="android:background">@drawable/tv_player_glass_pill</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/tv_player_control_text</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+
+    <string name="tv_remote_access_qr_title">Connection QR code</string>
+</resources>

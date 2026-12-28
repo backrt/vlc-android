@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_remote_onboarding_back">返回</string>
+    <string name="tv_remote_onboarding_step">第 %1$d 步，共 %2$d 步</string>
+</resources>

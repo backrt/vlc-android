@@ -93,7 +93,15 @@ internal class TvPlayerHudDelegate(
     private val endFormatter = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val progressObserver = Observer<Progress> { refresh() }
     private val refreshTracks = Runnable { refresh(includeTracks = true) }
-    private val restartTimeout = View.OnFocusChangeListener { _, focused ->
+    private val restartTimeout = View.OnFocusChangeListener { view, focused ->
+        val label = when (view) {
+            rewind -> R.id.tv_hud_rewind_label
+            forward -> R.id.tv_hud_forward_label
+            else -> View.NO_ID
+        }
+        if (label != View.NO_ID) root.findViewById<TextView>(label).setTextColor(
+            root.context.getColor(if (focused) R.color.tv_player_ink else R.color.tv_player_text),
+        )
         if (focused && isVisible && !isPanelVisible)
             player.overlayDelegate.scheduleTvHudTimeout()
     }

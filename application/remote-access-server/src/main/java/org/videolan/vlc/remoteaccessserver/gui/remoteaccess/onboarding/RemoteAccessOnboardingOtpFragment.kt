@@ -24,7 +24,6 @@
 
 package org.videolan.vlc.remoteaccessserver.gui.remoteaccess.onboarding
 
-import android.animation.Animator
 import android.animation.AnimatorSet
 import android.animation.ArgbEvaluator
 import android.animation.ObjectAnimator
@@ -36,12 +35,13 @@ import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
-import androidx.core.animation.doOnEnd
 import androidx.core.content.ContextCompat
+import com.google.android.material.color.MaterialColors
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.videolan.tools.Settings
 import org.videolan.tools.dp
@@ -55,9 +55,6 @@ class RemoteAccessOnboardingOtpFragment : RemoteAccessOnboardingFragment() {
     private lateinit var titleView: TextView
     private lateinit var deviceOTP: TextView
     private lateinit var browserOTP: TextView
-
-    private val animSet = AnimatorSet()
-    private lateinit var anims: List<Animator>
 
     override fun getDefaultViewForTalkback() = titleView
 
@@ -95,71 +92,58 @@ class RemoteAccessOnboardingOtpFragment : RemoteAccessOnboardingFragment() {
         accessTransAnimator.duration = 500
 
 
-        val orange = ContextCompat.getColor(requireActivity(), R.color.orange500)
-        val red = ContextCompat.getColor(requireActivity(), R.color.red)
-        val green = ContextCompat.getColor(requireActivity(), R.color.green400)
-        val colorAnimation = ValueAnimator.ofObject(ArgbEvaluator(), orange, red)
+        val accent = MaterialColors.getColor(browserLink, R.attr.remoteAccessArtworkAccent)
+        val failure = view.context.getColor(if (Settings.showTvUi) R.color.tv_player_danger else R.color.red)
+        val success = if (Settings.showTvUi) accent else view.context.getColor(R.color.green400)
+        if (Settings.showTvUi) {
+            listOf(deviceOTP, browserOTP).forEach { code ->
+                code.setTextColor(accent)
+                code.typeface = android.graphics.Typeface.MONOSPACE
+            }
+        }
+        val colorAnimation = ValueAnimator.ofObject(ArgbEvaluator(), accent, failure)
         colorAnimation.duration = 500
 
         colorAnimation.addUpdateListener { animator -> browserLink.setBackgroundColor(animator.animatedValue as Int) }
 
-        val accessAnims = AnimatorSet()
-        accessAnims.playTogether(accessAnimator, accessTransAnimator, colorAnimation)
-        var iteration = 0
+        val accessAnims = AnimatorSet().apply { playTogether(accessAnimator, accessTransAnimator, colorAnimation) }
+        val reveal = AnimatorSet().apply { playSequentially(slideHorizontalAnimator, deviceOTPAnimator) }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                try {
+                    var accepted = true
+                    while (isActive) {
+                        access.alpha = 0f
+                        browserLink.setBackgroundColor(accent)
+                        browserOTP.text = ""
+                        reveal.start()
+                        delay(reveal.totalDuration)
+                        val sample = if (accepted) deviceOTP.text else RemoteAccessOTP.generateCode()
+                        for (index in sample.indices) {
+                            delay(400)
+                            browserOTP.text = "*".repeat(index) + sample[index] + " ".repeat(sample.length - index - 1)
+                        }
+                        delay(400)
+                        browserOTP.text = "*".repeat(sample.length)
+                        delay(400)
+                        browserOTP.text = ""
 
-        accessAnimator.doOnEnd {
-            lifecycleScope.launch {
-                viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    delay(2000)
-                    access.alpha = 0F
-                    browserLink.setBackgroundColor(orange)
-                    iteration++
-                    animSet.start()
+                        val icon = if (accepted) R.drawable.ic_remote_access_onboarding_verified
+                            else R.drawable.ic_remote_access_onboarding_denied
+                        access.setImageResource(icon)
+                        val resultColor = if (accepted) success else failure
+                        if (Settings.showTvUi) access.setColorFilter(resultColor)
+                        colorAnimation.setObjectValues(accent, resultColor)
+                        accessAnims.start()
+                        delay(accessAnims.totalDuration + 2_000)
+                        accepted = !accepted
+                    }
+                } finally {
+                    reveal.cancel()
+                    accessAnims.cancel()
                 }
             }
-
         }
-
-
-        animSet.doOnEnd {
-            lifecycleScope.launch {
-                viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    delay(400)
-                    val text = if (iteration % 2 == 0) deviceOTP.text else RemoteAccessOTP.generateCode()
-                    browserOTP.text = "${text.subSequence(0, 1)}   "
-                    delay(400)
-                    browserOTP.text = "*${text.subSequence(1, 2)}  "
-                    delay(400)
-                    browserOTP.text = "**${text.subSequence(2, 3)} "
-                    delay(400)
-                    browserOTP.text = "***${text.subSequence(3, 4)}"
-                    delay(400)
-                    browserOTP.text = "****"
-                    delay(400)
-                    browserOTP.text = ""
-
-                    access.setImageDrawable(ContextCompat.getDrawable(requireActivity(), if (iteration % 2 == 0) R.drawable.ic_remote_access_onboarding_verified else R.drawable.ic_remote_access_onboarding_denied))
-                    colorAnimation.setIntValues(orange, if (iteration % 2 == 0) green else red)
-                    accessAnims.start()
-                }
-            }
-
-        }
-        anims = listOf(animSet, accessAnims)
-
-        animSet.playSequentially(slideHorizontalAnimator, deviceOTPAnimator)
-
-
-    }
-
-    override fun onResume() {
-        super.onResume()
-         animSet.start()
-   }
-
-    override fun onPause() {
-        super.onPause()
-        anims.forEach { it.cancel() }
     }
 
     companion object {

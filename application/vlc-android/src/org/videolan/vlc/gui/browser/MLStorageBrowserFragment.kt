@@ -28,6 +28,7 @@ import android.content.DialogInterface
 import android.os.Bundle
 import android.text.InputType
 import android.view.*
+import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.ActionMode
 import androidx.appcompat.widget.AppCompatEditText
@@ -44,9 +45,11 @@ import org.videolan.tools.NetworkMonitor
 import org.videolan.tools.setGone
 import org.videolan.tools.stripTrailingSlash
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
 import org.videolan.vlc.databinding.BrowserItemBinding
 import org.videolan.vlc.gui.AudioPlayerContainerActivity
 import org.videolan.vlc.gui.BaseFragment
+import org.videolan.vlc.gui.SecondaryActivity
 import org.videolan.vlc.gui.dialogs.CtxActionReceiver
 import org.videolan.vlc.gui.dialogs.showContext
 import org.videolan.vlc.gui.helpers.ThreeStatesCheckbox
@@ -108,11 +111,15 @@ class MLStorageBrowserFragment : BaseFragment(), IStorageFragmentDelegate by Sto
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val tvStorage = (activity as? SecondaryActivity)?.tvLibraryFolders == true
+        if (tvStorage) view.background = null
 
         val favoritesEntry = view.findViewById<View>(R.id.fav_browser_entry)
         favoritesEntry.setGone()
 
         localEntry = view.findViewById(R.id.local_browser_entry)
+        localEntry.displayInCards = false
+        if (tvStorage) applyTvStorageSection(localEntry)
         storageBrowserAdapter = StorageBrowserAdapter(getBrowserContainer(false))
         localEntry.list.adapter = storageBrowserAdapter
         localViewModel = getBrowserModel(category = TYPE_STORAGE, url = null)
@@ -135,6 +142,8 @@ class MLStorageBrowserFragment : BaseFragment(), IStorageFragmentDelegate by Sto
         }
 
         networkEntry = view.findViewById(R.id.network_browser_entry)
+        networkEntry.displayInCards = false
+        if (tvStorage) applyTvStorageSection(networkEntry)
         networkEntry.loading.showNoMedia = false
         networkEntry.loading.emptyText = getString(R.string.nomedia)
         val networkAdapter = StorageBrowserAdapter(getBrowserContainer(true))
@@ -154,9 +163,16 @@ class MLStorageBrowserFragment : BaseFragment(), IStorageFragmentDelegate by Sto
         }
         networkViewModel.browseRoot()
 
-        localEntry.displayInCards = false
-        networkEntry.displayInCards = false
         withAdapters(arrayOf(storageBrowserAdapter, networkAdapter))
+    }
+
+    private fun applyTvStorageSection(entry: TitleListView) {
+        entry.findViewById<View>(R.id.title_content).background = TvFrostedGlass.drawable(entry.context)
+        entry.findViewById<TextView>(R.id.title).apply {
+            setTextColor(context.getColor(R.color.tv_player_text_muted))
+            textSize = 16f
+        }
+        entry.list.applyTvStorageList()
     }
 
     private fun updateNetworkEmptyView(emptyLoading: EmptyLoadingStateView) {
@@ -202,7 +218,7 @@ class MLStorageBrowserFragment : BaseFragment(), IStorageFragmentDelegate by Sto
         return false
     }
 
-    private fun showAddDirectoryDialog() {
+    internal fun showAddDirectoryDialog() {
         val context = activity
         val builder = AlertDialog.Builder(context!!)
         val input = AppCompatEditText(context)

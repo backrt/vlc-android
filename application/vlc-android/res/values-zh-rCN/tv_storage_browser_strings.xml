@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_storage_browser_keys">按确认键进入目录，或按方向右键、长按确认键进行勾选。</string>
+    <string name="tv_storage_include_folder">将此目录纳入媒体库</string>
+    <string name="tv_storage_select_folder">为媒体库选择此目录</string>
+    <string name="tv_storage_partly_selected">已选择部分子目录</string>
+</resources>

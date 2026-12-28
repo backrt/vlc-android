@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_player_screen_locked">播放控件已锁定</string>
+    <string name="tv_player_viewpoint">360° 视角</string>
+</resources>

@@ -147,6 +147,7 @@ import org.videolan.vlc.MediaParsingService
 import org.videolan.vlc.R
 import org.videolan.vlc.StartActivity
 import org.videolan.vlc.VlcMigrationHelper
+import org.videolan.vlc.gui.showTvModalMessage
 import org.videolan.vlc.gui.AuthorsActivity
 import org.videolan.vlc.gui.BaseActivity
 import org.videolan.vlc.gui.InfoActivity
@@ -483,6 +484,10 @@ object UiTools {
 
         val logo = v.findViewById<ImageView>(R.id.logo)
         val konfettiView = v.findViewById<KonfettiView>(R.id.konfetti)
+        val confettiColors = if (Settings.showTvUi) {
+            listOf(R.color.tv_player_copper_light, R.color.tv_player_copper, R.color.tv_player_text)
+        } else listOf(R.color.orange200, R.color.orange800, R.color.orange500)
+        val partyColors = confettiColors.map { ContextCompat.getColor(activity, it) }
         logo.setOnClickListener {
             if (logoAnimationRunning) return@setOnClickListener
             logoAnimationRunning = true
@@ -492,7 +497,7 @@ object UiTools {
                     logoAnimationRunning = false
                 }
                 val partyRight = Party(
-                    colors = listOf(ContextCompat.getColor(activity, R.color.orange200), ContextCompat.getColor(activity, R.color.orange800), ContextCompat.getColor(activity, R.color.orange500)),
+                    colors = partyColors,
                     angle = 0,
                     spread = 60,
                     speed = 3f,
@@ -508,7 +513,7 @@ object UiTools {
                 )
                 konfettiView.start(partyRight)
                 val partyLeft = Party(
-                    colors = listOf(ContextCompat.getColor(activity, R.color.orange200), ContextCompat.getColor(activity, R.color.orange800), ContextCompat.getColor(activity, R.color.orange500)),
+                    colors = partyColors,
                     angle = 180,
                     spread = 60,
                     speed = 3f,
@@ -928,12 +933,18 @@ object UiTools {
         onPositiveClick: (() -> Unit)? = null
     ) {
 
+        val restart = onPositiveClick ?: { android.os.Process.killProcess(android.os.Process.myPid()) }
+        if (Settings.showTvUi) {
+            activity.showTvModalMessage(R.string.restart_vlc, R.string.restart_message,
+                R.string.restart_message_OK, R.string.restart_message_Later, onConfirm = restart)
+            return
+        }
+
         AlertDialog.Builder(activity)
                 .setTitle(activity.resources.getString(R.string.restart_vlc))
                 .setMessage(activity.resources.getString(R.string.restart_message))
                 .setPositiveButton(R.string.restart_message_OK) { _, _ ->
-                    if (onPositiveClick != null) onPositiveClick.invoke()
-                    else android.os.Process.killProcess(android.os.Process.myPid())
+                    restart()
                 }
                 .setNegativeButton(R.string.restart_message_Later, null)
                 .create()

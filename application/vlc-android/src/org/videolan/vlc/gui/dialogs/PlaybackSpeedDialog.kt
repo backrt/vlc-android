@@ -21,282 +21,185 @@
  */
 package org.videolan.vlc.gui.dialogs
 
-import org.videolan.vlc.gui.applyTvActionChrome
-import org.videolan.vlc.gui.applyTvSliderChrome
-import androidx.core.content.ContextCompat
 import android.annotation.SuppressLint
-import android.content.SharedPreferences
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.SeekBar
-import androidx.core.content.edit
+import androidx.core.view.isInvisible
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
-import org.videolan.tools.KEY_INCOGNITO
-import org.videolan.tools.KEY_INCOGNITO_PLAYBACK_SPEED_AUDIO_GLOBAL_VALUE
-import org.videolan.tools.KEY_INCOGNITO_PLAYBACK_SPEED_VIDEO_GLOBAL_VALUE
-import org.videolan.tools.KEY_PLAYBACK_SPEED_AUDIO_GLOBAL
-import org.videolan.tools.KEY_PLAYBACK_SPEED_AUDIO_GLOBAL_VALUE
-import org.videolan.tools.KEY_PLAYBACK_SPEED_VIDEO_GLOBAL
-import org.videolan.tools.KEY_PLAYBACK_SPEED_VIDEO_GLOBAL_VALUE
 import org.videolan.tools.Settings
 import org.videolan.tools.formatRateString
-import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.DialogPlaybackSpeedBinding
 import org.videolan.vlc.gui.helpers.OnRepeatListenerKey
 import org.videolan.vlc.gui.helpers.OnRepeatListenerTouch
+import org.videolan.vlc.gui.video.VideoPlayerActivity
 import org.videolan.vlc.media.PlaylistManager
 import org.videolan.vlc.util.isSchemeStreaming
-import kotlin.math.ln
-import kotlin.math.pow
 
+class PlaybackSpeedDialog : PlaybackBottomSheetDialogFragment() {
 
-class PlaybackSpeedDialog : PlaybackBottomSheetDialogFragment(), PlaybackService.Callback {
-
-    private lateinit var settings: SharedPreferences
-    private val forVideo: Boolean
-        get() {
-            return PlaylistManager.showAudioPlayer.value == false
-        }
-    private lateinit var binding: DialogPlaybackSpeedBinding
-
-    private var textColor: Int = 0
+    private lateinit var speedPreferences: PlaybackSpeedPreferences
+    private var forVideo = false
+    private var phoneView: DialogPlaybackSpeedBinding? = null
+    private var tvView: TvPlaybackSpeedView? = null
+    private var phoneTextColor = 0
 
     override val cinemaTvDialog = true
+    override val floatingTvPanel = true
 
     private val valueAccentColor: Int
-        get() {
-                if (useCinemaTvDialog) return ContextCompat.getColor(requireContext(), R.color.tv_player_copper)
-                val typedValue = TypedValue()
-                val theme = requireActivity().theme
-                theme.resolveAttribute(R.attr.colorPrimary, typedValue, true)
-                return typedValue.data
-        }
+        get() = TypedValue().also {
+            requireActivity().theme.resolveAttribute(R.attr.colorPrimary, it, true)
+        }.data
 
     private val seekBarListener = object : SeekBar.OnSeekBarChangeListener {
         override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-            if (playbackService == null || playbackService!!.currentMediaWrapper == null)
-                return
-            if (fromUser) {
-                val coef = if (progress < 100) 4.0 else 8.0
-                val rate = (coef).pow(progress.toDouble() / 100.0 - 1).toFloat()
-                changeSpeedTo(rate, true)
-            }
+            if (!fromUser || playbackService?.currentMediaWrapper == null) return
+            val rate = if (tvView != null) tvPlaybackSpeedAtProgress(progress) else mobilePlaybackSpeedAtProgress(progress)
+            changeSpeedTo(rate, fromSlider = true)
         }
 
-        override fun onStartTrackingTouch(seekBar: SeekBar) {}
-
-        override fun onStopTrackingTouch(seekBar: SeekBar) {}
+        override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+        override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
     }
 
-    private val resetListener = View.OnClickListener {
-        if (playbackService == null || playbackService!!.rate.toDouble() == 1.0 || playbackService!!.currentMediaWrapper == null)
-            return@OnClickListener
-
-        playbackService!!.setRate(1f, true)
-        setRateProgress()
-    }
-
-    private val speedUpListener = View.OnClickListener {
-        if (playbackService == null)
-            return@OnClickListener
-        changeSpeedTo(playbackService!!.rate + 0.01f)
-    }
-
-    private val speedDownListener = View.OnClickListener {
-        if (playbackService == null)
-            return@OnClickListener
-        changeSpeedTo(playbackService!!.rate - 0.01f)
-    }
-
-    override fun initialFocusedView(): View {
-        return binding.playbackSpeedValue
-    }
+    override fun initialFocusedView(): View = tvView?.initialControl ?: requireNotNull(phoneView).playbackSpeedValue
 
     @SuppressLint("ClickableViewAccessibility")
-    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?,
-                              savedInstanceState: Bundle?): View {
-        binding = DialogPlaybackSpeedBinding.inflate(inflater, container, false)
-        settings = Settings.getInstance(requireActivity())
-        if (useCinemaTvDialog) with(binding) {
-            playbackSpeedSeek.applyTvSliderChrome()
-            listOf(playbackSpeedValue, buttonSpeedMinus, buttonSpeedPlus, buttonSpeed08, buttonSpeed1,
-                buttonSpeed125, buttonSpeed15, buttonSpeed2, thisMedia, allMedia).forEach { it.applyTvActionChrome() }
-            streamWarning.setBackgroundResource(R.drawable.tv_player_glass_panel)
-            streamWarning.setTextColor(ContextCompat.getColor(requireContext(), R.color.tv_player_copper_light))
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+        forVideo = if (useCinemaTvDialog) requireActivity() is VideoPlayerActivity else PlaylistManager.showAudioPlayer.value == false
+        speedPreferences = PlaybackSpeedPreferences(Settings.getInstance(requireActivity()), forVideo)
+
+        if (useCinemaTvDialog) {
+            val drawer = TvPlaybackSpeedView(
+                inflater.context,
+                forVideo,
+                onDismiss = ::dismiss,
+                onScope = ::setSpeedScope,
+                onAdjust = { step ->
+                    playbackService?.rate?.let {
+                        changeSpeedTo(tvPlaybackSpeedAtProgress(progressForTvPlaybackSpeed(it) + step))
+                    }
+                },
+                onSpeed = { changeSpeedTo(it) },
+            )
+            tvView = drawer
+            drawer.slider.setOnSeekBarChangeListener(seekBarListener)
+            renderSpeed()
+            return drawer
         }
 
+        val binding = DialogPlaybackSpeedBinding.inflate(inflater, container, false)
+        phoneView = binding
         binding.playbackSpeedSeek.setOnSeekBarChangeListener(seekBarListener)
-        binding.playbackSpeedValue.setOnClickListener(resetListener)
-        binding.buttonSpeedMinus.setOnTouchListener(OnRepeatListenerTouch(clickListener = speedDownListener, listenerLifecycle = lifecycle))
-        binding.buttonSpeedPlus.setOnTouchListener(OnRepeatListenerTouch(clickListener = speedUpListener, listenerLifecycle = lifecycle))
-        binding.buttonSpeedMinus.setOnKeyListener(OnRepeatListenerKey(clickListener = speedDownListener, listenerLifecycle = lifecycle))
-        binding.buttonSpeedPlus.setOnKeyListener(OnRepeatListenerKey(clickListener = speedUpListener, listenerLifecycle = lifecycle))
-        binding.buttonSpeed1.setOnClickListener {
-            changeSpeedTo(1F)
-        }
-        binding.buttonSpeed08.setOnClickListener {
-            changeSpeedTo(0.8F)
-        }
-        binding.buttonSpeed125.setOnClickListener {
-            changeSpeedTo(1.25F)
-        }
-        binding.buttonSpeed15.setOnClickListener {
-            changeSpeedTo(1.5F)
-        }
-        binding.buttonSpeed2.setOnClickListener {
-            changeSpeedTo(2F)
-        }
-        binding.buttonSpeedMinus.setOnClickListener {
-            changeSpeedTo(playbackService!!.rate - 0.01f)
-        }
-        binding.buttonSpeedPlus.setOnClickListener {
-            changeSpeedTo(playbackService!!.rate + 0.01f)
-        }
-        binding.toggleButton.addOnButtonCheckedListener { toggleButton, checkedId, isChecked ->
-            if (isChecked) when (checkedId) {
-                R.id.this_media -> {
-                    settings.edit(commit = true) {
-                        putBoolean(if(forVideo) KEY_PLAYBACK_SPEED_VIDEO_GLOBAL else KEY_PLAYBACK_SPEED_AUDIO_GLOBAL, false)
-                    }
-                    val newValue = getCurrentMedia()?.getMetaString(MediaWrapper.META_SPEED)?.toFloat() ?: 1F
-                    changeSpeedTo(newValue)
-                }
-                R.id.all_media -> {
-                    settings.edit(commit = true) {
-                        putBoolean(if (forVideo) KEY_PLAYBACK_SPEED_VIDEO_GLOBAL else KEY_PLAYBACK_SPEED_AUDIO_GLOBAL, true)
-                    }
-                    val newValue = when {
-                        settings.getBoolean(KEY_INCOGNITO, false) -> settings.getFloat(if (forVideo) KEY_INCOGNITO_PLAYBACK_SPEED_VIDEO_GLOBAL_VALUE else KEY_INCOGNITO_PLAYBACK_SPEED_AUDIO_GLOBAL_VALUE, 1F)
-                        else -> settings.getFloat(if (forVideo) KEY_PLAYBACK_SPEED_VIDEO_GLOBAL_VALUE else KEY_PLAYBACK_SPEED_AUDIO_GLOBAL_VALUE, 1F)
-                    }
-                    changeSpeedTo(newValue)
-                }
+        binding.playbackSpeedValue.setOnClickListener {
+            val service = playbackService ?: return@setOnClickListener
+            if (service.rate != 1f && service.currentMediaWrapper != null) {
+                service.setRate(1f, true)
+                renderSpeed()
             }
-            updateExplanation()
         }
+        val speedDown = View.OnClickListener { playbackService?.rate?.let { changeSpeedTo(it - 0.01f) } }
+        val speedUp = View.OnClickListener { playbackService?.rate?.let { changeSpeedTo(it + 0.01f) } }
+        binding.buttonSpeedMinus.setOnTouchListener(OnRepeatListenerTouch(clickListener = speedDown, listenerLifecycle = lifecycle))
+        binding.buttonSpeedPlus.setOnTouchListener(OnRepeatListenerTouch(clickListener = speedUp, listenerLifecycle = lifecycle))
+        binding.buttonSpeedMinus.setOnKeyListener(OnRepeatListenerKey(clickListener = speedDown, listenerLifecycle = lifecycle))
+        binding.buttonSpeedPlus.setOnKeyListener(OnRepeatListenerKey(clickListener = speedUp, listenerLifecycle = lifecycle))
+        binding.buttonSpeedMinus.setOnClickListener(speedDown)
+        binding.buttonSpeedPlus.setOnClickListener(speedUp)
+        binding.buttonSpeed08.setOnClickListener { changeSpeedTo(0.8f) }
+        binding.buttonSpeed1.setOnClickListener { changeSpeedTo(1f) }
+        binding.buttonSpeed125.setOnClickListener { changeSpeedTo(1.25f) }
+        binding.buttonSpeed15.setOnClickListener { changeSpeedTo(1.5f) }
+        binding.buttonSpeed2.setOnClickListener { changeSpeedTo(2f) }
 
-        val initialCheckedId = if (
-            forVideo && settings.getBoolean(KEY_PLAYBACK_SPEED_VIDEO_GLOBAL, false) ||
-            !forVideo && settings.getBoolean(KEY_PLAYBACK_SPEED_AUDIO_GLOBAL, false)
-        )
-            R.id.all_media
-        else
-            R.id.this_media
-
-        binding.toggleButton.check(initialCheckedId)
-        binding.thisMedia.text = if (forVideo) getString(R.string.playback_speed_this_video) else getString(R.string.playback_speed_this_track)
-        binding.allMedia.text = if (forVideo) getString(R.string.playback_speed_all_videos) else getString(R.string.playback_speed_all_tracks)
-        updateExplanation()
-
-        textColor = binding.playbackSpeedValue.currentTextColor
-
+        binding.toggleButton.check(if (speedPreferences.isGlobal) R.id.all_media else R.id.this_media)
+        binding.toggleButton.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (isChecked) setSpeedScope(checkedId == R.id.all_media)
+        }
+        binding.thisMedia.setText(if (forVideo) R.string.playback_speed_this_video else R.string.playback_speed_this_track)
+        binding.allMedia.setText(if (forVideo) R.string.playback_speed_all_videos else R.string.playback_speed_all_tracks)
+        binding.speedModeExplanation.text = speedExplanation()
+        phoneTextColor = binding.playbackSpeedValue.currentTextColor
 
         dialog?.setCancelable(true)
         dialog?.setCanceledOnTouchOutside(true)
         return binding.root
     }
 
-    /**
-     * Update the explanation text based on the current playback speed mode.
-     *
-     */
-    private fun updateExplanation() {
-        binding.speedModeExplanation.text = when {
-            binding.toggleButton.checkedButtonId == R.id.all_media && settings.getBoolean(KEY_INCOGNITO, false) -> buildString {
-                append(if (forVideo) getString(R.string.playback_speed_explanation_all_videos) else getString(R.string.playback_speed_explanation_all_tracks) )
-                append("\n\n")
-                append(getString(R.string.playback_speed_explanation_all_incognito))
-            }
-            binding.toggleButton.checkedButtonId == R.id.all_media -> if (forVideo) getString(R.string.playback_speed_explanation_all_videos) else getString(R.string.playback_speed_explanation_all_tracks)
-            else -> if (forVideo) getString(R.string.playback_speed_explanation_one_video) else getString(R.string.playback_speed_explanation_one_track)
+    private fun setSpeedScope(global: Boolean) {
+        if (speedPreferences.isGlobal == global) return
+        speedPreferences.isGlobal = global
+        playbackService?.setRate(speedPreferences.loadRate { currentMedia()?.getMetaString(MediaWrapper.META_SPEED) }, true)
+        renderSpeed()
+    }
+
+    private fun speedExplanation(): String {
+        val global = speedPreferences.isGlobal
+        val message = when {
+            global && tvView != null && forVideo -> R.string.tv_speed_all_videos
+            global && tvView != null -> R.string.tv_speed_all_tracks
+            global && forVideo -> R.string.playback_speed_explanation_all_videos
+            global -> R.string.playback_speed_explanation_all_tracks
+            forVideo -> R.string.playback_speed_explanation_one_video
+            else -> R.string.playback_speed_explanation_one_track
+        }
+        if (!global || !speedPreferences.isIncognito) return getString(message)
+        val gap = if (tvView != null) "\n" else "\n\n"
+        return getString(message) + gap + getString(R.string.playback_speed_explanation_all_incognito)
+    }
+
+    override fun onServiceAvailable() = renderSpeed()
+
+    override fun onMediaChanged() = renderSpeed()
+
+    private fun changeSpeedTo(rate: Float, fromSlider: Boolean = false) {
+        val service = playbackService ?: return
+        if (rate !in MinimumPlaybackSpeed..MaximumPlaybackSpeed || service.currentMediaWrapper == null) return
+        speedPreferences.saveRate(rate) { currentMedia()?.setStringMeta(MediaWrapper.META_SPEED, it) }
+        service.setRate(rate, true)
+        renderSpeed(fromSlider)
+    }
+
+    private fun currentMedia(): MediaWrapper? {
+        val media = PlaylistManager.currentPlayedMedia.value ?: return null
+        return if (media.id > 0) media else playbackService?.medialibrary?.getMedia(media.uri)
+    }
+
+    private fun renderSpeed(fromSlider: Boolean = false) {
+        val rate = playbackService?.rate?.takeIf { it in MinimumPlaybackSpeed..MaximumPlaybackSpeed } ?: 1f
+        val warning = rate > 1f && isSchemeStreaming(playbackService?.currentMediaLocation)
+        tvView?.let { drawer ->
+            if (!fromSlider) drawer.slider.progress = progressForTvPlaybackSpeed(rate)
+            drawer.render(rate, speedPreferences.isGlobal, speedExplanation(), warning)
+        }
+        phoneView?.let { binding ->
+            if (!fromSlider) binding.playbackSpeedSeek.progress = progressForMobilePlaybackSpeed(rate)
+            binding.playbackSpeedValue.text = rate.formatRateString()
+            binding.playbackSpeedValue.setTextColor(if (rate == 1f) phoneTextColor else valueAccentColor)
+            binding.speedModeExplanation.text = speedExplanation()
+            binding.streamWarning.isInvisible = !warning
         }
     }
 
-    override fun onServiceAvailable() {
-        setRateProgress()
+    override fun onDestroyView() {
+        tvView = null
+        phoneView = null
+        super.onDestroyView()
     }
 
-    override fun onMediaChanged() {
-        setRateProgress()
-    }
-
-    private fun setRateProgress() {
-        var speed = playbackService!!.rate.toDouble()
-        val coef = if (speed < 1.0) 4.0 else 8.0
-        speed = 100 * (1 + ln(speed) / ln(coef))
-        binding.playbackSpeedSeek.progress = speed.toInt()
-        updateInterface()
-    }
-
-    /**
-     * Change the playback speed of the current media to the [newValue] and save it in the settings or the media metadata.
-     *
-     * @param newValue the new playback speed
-     * @param preventChangeProgressbar if true, the progress bar will not be updated
-     */
-    private fun changeSpeedTo(newValue: Float, preventChangeProgressbar:Boolean = false) {
-        if (playbackService == null)
-            return
-        if (newValue > 8.0F || newValue < 0.25F) return
-        if (binding.toggleButton.checkedButtonId == R.id.this_media) {
-            getCurrentMedia()?.setStringMeta(MediaWrapper.META_SPEED, newValue.toString())
-        } else {
-            if (settings.getBoolean(KEY_INCOGNITO, false)) {
-                settings.edit {
-                    putFloat(if (forVideo) KEY_INCOGNITO_PLAYBACK_SPEED_VIDEO_GLOBAL_VALUE else KEY_INCOGNITO_PLAYBACK_SPEED_AUDIO_GLOBAL_VALUE, newValue)
-                }
-            } else
-                settings.edit {
-                    putFloat(if (forVideo) KEY_PLAYBACK_SPEED_VIDEO_GLOBAL_VALUE else KEY_PLAYBACK_SPEED_AUDIO_GLOBAL_VALUE, newValue)
-                }
-        }
-        playbackService!!.setRate(newValue, true)
-       if (!preventChangeProgressbar)
-           setRateProgress()
-        else
-            updateInterface()
-    }
-
-    private fun getCurrentMedia():MediaWrapper? {
-        PlaylistManager.currentPlayedMedia.value?.let {
-            if (it.id > 0) return it
-             return  playbackService?.medialibrary?.getMedia(it.uri)
-        }
-        return null
-    }
-
-    private fun updateInterface() {
-        val rate = playbackService!!.rate
-        binding.playbackSpeedValue.text = rate.formatRateString()
-        if (rate != 1.0f) {
-            binding.playbackSpeedValue.setTextColor(valueAccentColor)
-        } else {
-            binding.playbackSpeedValue.setTextColor(textColor)
-        }
-        binding.streamWarning.visibility = if (isSchemeStreaming(playbackService?.currentMediaLocation) && rate > 1) View.VISIBLE else View.INVISIBLE
-
-    }
-
-    override fun getDefaultState(): Int {
-        return com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
-    }
-
+    override fun getDefaultState(): Int = BottomSheetBehavior.STATE_EXPANDED
     override fun allowRemote() = true
-
-    override fun needToManageOrientation(): Boolean {
-        return true
-    }
+    override fun needToManageOrientation() = true
 
     companion object {
-
         const val TAG = "VLC/PlaybackSpeedDialog"
 
-        fun newInstance(): PlaybackSpeedDialog {
-            return PlaybackSpeedDialog()
-        }
+        fun newInstance(): PlaybackSpeedDialog = PlaybackSpeedDialog()
     }
 }

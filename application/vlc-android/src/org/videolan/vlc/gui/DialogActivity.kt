@@ -68,9 +68,10 @@ class DialogActivity : BaseActivity() {
 
     private fun setupDeviceDialog() {
         window.decorView.alpha = 0f
+        if (supportFragmentManager.findFragmentByTag("device_dialog") != null) return
         val dialog = DeviceDialog()
         val intent = intent
-        dialog.setDevice(intent.getStringExtra(EXTRA_PATH)!!, intent.getStringExtra(EXTRA_UUID)!!, intent.getBooleanExtra(EXTRA_SCAN, false))
+        dialog.setDevice(intent.getStringExtra(EXTRA_PATH)!!, intent.getBooleanExtra(EXTRA_SCAN, false))
         dialog.show(supportFragmentManager, "device_dialog")
     }
 

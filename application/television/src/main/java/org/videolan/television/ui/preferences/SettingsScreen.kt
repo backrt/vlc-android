@@ -24,408 +24,305 @@
 
 package org.videolan.television.ui.preferences
 
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.saveable.rememberSaveable
-import org.videolan.television.ui.compose.composable.components.cinemaEdgeBoundary
-import org.videolan.television.ui.compose.composable.lists.CinemaCatalogEntry
-import org.videolan.television.ui.compose.composable.lists.CinemaCatalogEntryEffect
-import org.videolan.television.ui.compose.composable.lists.CinemaVerticalSelection
-import org.videolan.television.ui.compose.composable.lists.LocalCinemaCatalogEntry
-import org.videolan.television.ui.compose.composable.lists.LeanbackNativeRows
-import org.videolan.television.ui.compose.composable.lists.onShelfDpad
-import org.videolan.television.ui.compose.composable.lists.tryCinemaFocus
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.platform.LocalInspectionMode
-import kotlinx.coroutines.CancellationException
-import org.videolan.television.update.AppUpdater
+import android.content.Context
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.LinearLayout
+import androidx.core.widget.doAfterTextChanged
 import org.videolan.television.R as TvR
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import kotlinx.coroutines.flow.first
-import org.videolan.television.ui.compose.composable.components.cinemaTabKeys
-import org.videolan.television.ui.compose.composable.components.rememberCinemaTabSelection
-import org.videolan.television.ui.compose.composable.components.CinemaSubpageBar
-import org.videolan.television.ui.compose.composable.components.CinemaSubpageInset
-import org.videolan.television.ui.compose.composable.components.cinemaAtmosphere
-import org.videolan.television.ui.compose.theme.CinemaTextMuted
-import org.videolan.television.ui.compose.theme.CinemaTextPrimary
-import org.videolan.television.ui.compose.theme.VlcTVTheme
+import org.videolan.television.ui.nativeview.CinemaFocusAttempt
+import org.videolan.television.ui.nativeview.CinemaNativeRow
+import org.videolan.television.ui.nativeview.CinemaNativeRowsView
+import org.videolan.television.ui.nativeview.CinemaStyle
+import org.videolan.television.ui.nativeview.CinemaToolPage
+import org.videolan.television.ui.nativeview.CinemaVerticalSelection
+import org.videolan.television.ui.nativeview.cinemaEditText
+import org.videolan.television.ui.nativeview.cinemaText
+import org.videolan.television.ui.nativeview.dp
+import org.videolan.television.ui.nativeview.routeToolDirections
+import org.videolan.television.update.UpdateStatus
 import org.videolan.vlc.R
-
-/**
- * CompositionLocal to provide a [SettingsProvider] down the UI tree.
- */
-val LocalSettingsProvider = staticCompositionLocalOf<SettingsProvider> {
-    error("No SettingsProvider provided")
-}
-
-/**
- * Main screen for TV settings, implementing a two-pane layout (Sidebar + Detail).
- *
- * @param viewModel The [SettingsViewModel] managing the settings state.
- */
-@Composable
-fun SettingsScreen(
-    viewModel: SettingsViewModel = hiltViewModel(),
-    onBack: () -> Unit,
-) {
-    CompositionLocalProvider(LocalSettingsProvider provides viewModel) {
-        SettingsScreenContent(onBack)
-    }
-}
-
-/**
- * Internal content for the settings screen.
- */
-@Composable
-private fun SettingsScreenContent(onBack: () -> Unit) {
-    val current = LocalSettingsProvider.current.selectedCategory.collectAsStateWithLifecycle().value
-    val detail = remember { CinemaCatalogEntry() }
-    val selectedCategoryFocusRequester = remember { FocusRequester() }
-    val backFocusRequester = remember { FocusRequester() }
-    val memory = rememberSaveable(saver = listSaver(save = { it.save() }, restore = SettingsCategoryMemory::restore)) {
-        SettingsCategoryMemory()
-    }
-    val detailSelection = current?.let { memory.selection(it.title) }
-    var searchFocused by remember(current?.title) { mutableStateOf(false) }
-
-    CompositionLocalProvider(LocalContentColor provides CinemaTextPrimary) {
-        Column(Modifier.fillMaxSize().cinemaAtmosphere().padding(top = VlcTVTheme.dimens.overscanVertical)) {
-            CinemaSubpageBar(
-                onBack = onBack,
-                backModifier = Modifier.focusRequester(backFocusRequester)
-                    .onShelfDpad(Key.DirectionRight, detail::requestFocus),
-                backDown = selectedCategoryFocusRequester.takeIf { current != null },
-            ) {
-                val title = stringResource(org.videolan.television.R.string.preferences)
-                Row(
-                    Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (current == null) {
-                        Text(title, style = MaterialTheme.typography.titleLarge)
-                    } else {
-                        Text(title, color = CinemaTextMuted, style = MaterialTheme.typography.bodyLarge)
-                        Text("/", color = CinemaTextMuted, style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            settingCategoryLabel(current.title), style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-
-            Row(
-                Modifier.weight(1f).padding(top = 12.dp, start = CinemaSubpageInset, end = CinemaSubpageInset),
-                horizontalArrangement = Arrangement.spacedBy(28.dp),
-            ) {
-                SettingsSidebar(
-                    onCategoryAction = detail::requestFocus,
-                    selectedCategoryFocusRequester = selectedCategoryFocusRequester,
-                    topFocusRequester = backFocusRequester,
-                    modifier = Modifier.width(220.dp).fillMaxHeight().padding(bottom = 20.dp),
-                    detailHasFocus = { searchFocused || detailSelection?.hasFocus == true },
-                    onBack = onBack,
-                )
-                if (current != null && detailSelection != null) {
-                    SettingsDetail(
-                        current = current,
-                        selection = detailSelection,
-                        onSearchFocusChanged = { searchFocused = it },
-                        entry = detail,
-                        sidebarRecallFocusRequester = selectedCategoryFocusRequester,
-                        topFocusRequester = backFocusRequester,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsSidebar(
-    onCategoryAction: () -> Boolean,
-    modifier: Modifier,
-    selectedCategoryFocusRequester: FocusRequester,
-    topFocusRequester: FocusRequester,
-    detailHasFocus: () -> Boolean,
-    onBack: () -> Unit,
-) {
-    val provider = LocalSettingsProvider.current
-    val categories by provider.categories.collectAsStateWithLifecycle()
-    val selectedCategory by provider.selectedCategory.collectAsStateWithLifecycle()
-
-    val selection = rememberCinemaTabSelection(
-        selectedCategory?.title,
-        onSelect = { title -> categories.firstOrNull { it.title == title }?.let(provider::selectCategory) },
-        onEnterContent = onCategoryAction,
-    )
-    val listState = rememberLazyListState()
-    val categoryRequesters = remember { mutableMapOf<Int, FocusRequester>() }
-    var restoreCategory by remember { mutableStateOf<Int?>(null) }
-    var initialFocusDone by remember { mutableStateOf(false) }
-    // Only the user moving in the sidebar selects the focused category. The other focus moves
-    // (initial focus, focused item removed during a navigation, back from the detail) must not.
-    var userNavigation by remember { mutableStateOf(false) }
-
-    fun restoreSelectedCategory(): Boolean {
-        val title = provider.selectedCategory.value?.title ?: return false
-        userNavigation = false
-        val visible = listState.layoutInfo.visibleItemsInfo.any { it.key == title }
-        if (visible && categoryRequesters[title]?.tryCinemaFocus() == true) return true
-        restoreCategory = title
-        return false
-    }
-
-    BackHandler {
-        // A native row can lose focus without its grid receiving clearChildFocus.
-        if (detailHasFocus()) restoreSelectedCategory() else onBack()
-    }
-
-    LaunchedEffect(restoreCategory, selectedCategory?.title, categories) {
-        val title = restoreCategory ?: return@LaunchedEffect
-        if (title == selectedCategory?.title) {
-            val index = categories.indexOfFirst { it.title == title }
-            if (index >= 0) {
-                if (listState.layoutInfo.visibleItemsInfo.none { it.key == title }) listState.scrollToItem(index)
-                snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.key == title } }.first { it }
-                withFrameNanos { }
-                categoryRequesters[title]?.tryCinemaFocus()
-            }
-        }
-        if (restoreCategory == title) restoreCategory = null
-    }
-
-    // Sync scroll when the selected category changes externally (e.g., via search or a deep link)
-    LaunchedEffect(selectedCategory?.title) {
-        selectedCategory?.let { sel ->
-            val index = categories.indexOfFirst { it.title == sel.title }
-            if (index != -1) {
-                if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
-                    listState.scrollToItem(index)
-                }
-                if (!initialFocusDone) {
-                    // The requester is only attached once the item is composed
-                    snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.index == index } }.first { it }
-                    // A pending item focus means the detail pane takes the focus
-                    if (provider.pendingFocusKey.value == null) {
-                        withFrameNanos { }
-                        restoreSelectedCategory()
-                    }
-                    initialFocusDone = true
-                }
-            }
-        }
-    }
-
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .focusRequester(selectedCategoryFocusRequester)
-            .onPreviewKeyEvent {
-                if (it.type == KeyEventType.KeyDown && (it.key == Key.DirectionUp || it.key == Key.DirectionDown)) userNavigation = true
-                false
-            }
-            .onFocusChanged { if (!it.hasFocus) userNavigation = false }
-            .focusProperties {
-                onEnter = {
-                    if (!restoreSelectedCategory()) cancelFocusChange()
-                }
-            }
-            .selectableGroup()
-            .focusGroup(),
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        items(categories, key = { it.title }, contentType = { "category" }) { category ->
-            val isSelected = category.title == selectedCategory?.title
-            val itemFocusRequester = remember(category.title) { categoryRequesters.getOrPut(category.title) { FocusRequester() } }
-
-            CategoryItem(
-                category = category,
-                isSelected = isSelected,
-                onFocus = { focused ->
-                    selection.onFocus(category.title, focused, autoSelect = userNavigation)
-                    if (focused) userNavigation = false
-                },
-                onAction = { selection.commit(category.title, enterContent = true) },
-                focusRequester = itemFocusRequester,
-                modifier = Modifier.cinemaEdgeBoundary(
-                    blockLeft = true, blockDown = category.title == categories.lastOrNull()?.title,
-                ).focusProperties {
-                    if (category.title == categories.firstOrNull()?.title) up = topFocusRequester
-                }.cinemaTabKeys(selection, category.title, Key.DirectionRight, onCategoryAction),
-            )
-        }
-    }
-}
+import org.videolan.vlc.gui.view.TvEdgeDirection
 
 internal class SettingsCategoryMemory {
     private val selections = mutableMapOf<Int, CinemaVerticalSelection>()
 
-    fun selection(category: Int): CinemaVerticalSelection =
-        selections.getOrPut(category) { CinemaVerticalSelection() }
+    fun selection(category: Int): CinemaVerticalSelection = selections.getOrPut(category) { CinemaVerticalSelection() }
 
-    fun save(): List<Any> = buildList {
+    fun save(): ArrayList<String> = arrayListOf<String>().apply {
         selections.forEach { (category, selection) ->
-            add(category)
+            add(category.toString())
             add(selection.memory.key.orEmpty())
-            add(selection.memory.position)
-            add(selection.memory.scrollOffset)
+            add(selection.memory.position.toString())
+            add("0") // Keep the saved-state slot for the legacy scroll offset.
         }
     }
 
     companion object {
-        fun restore(values: List<Any>) = SettingsCategoryMemory().apply {
+        fun restore(values: List<String>) = SettingsCategoryMemory().apply {
             for (index in values.indices step 4) {
-                selection(values[index] as Int).memory.apply {
-                    key = (values[index + 1] as String).ifEmpty { null }
-                    position = values[index + 2] as Int
-                    scrollOffset = values[index + 3] as Int
+                selection(values[index].toInt()).memory.apply {
+                    key = values[index + 1].ifEmpty { null }
+                    position = values[index + 2].toInt()
                 }
             }
         }
     }
 }
 
-@Composable
-private fun SettingsDetail(
-    current: SettingCategory,
-    selection: CinemaVerticalSelection,
-    modifier: Modifier = Modifier,
-    onSearchFocusChanged: (Boolean) -> Unit,
-    entry: CinemaCatalogEntry,
-    sidebarRecallFocusRequester: FocusRequester,
-    topFocusRequester: FocusRequester,
+internal class NativeSettingsScreen(
+    private val activity: PreferencesActivity,
+    private val provider: SettingsProvider,
+    val memory: SettingsCategoryMemory,
+    restoreDetail: Boolean,
 ) {
-    val provider = LocalSettingsProvider.current
-    val searchQuery by provider.searchQuery.collectAsStateWithLifecycle()
-    val searchResults by provider.searchResults.collectAsStateWithLifecycle()
-    val pendingFocusKey by provider.pendingFocusKey.collectAsStateWithLifecycle()
-    val search = remember { FocusRequester() }
-    val context = LocalContext.current
-    val isSearch = current.title == R.string.search
-    val sidebar = sidebarRecallFocusRequester::tryCinemaFocus
-
-    CompositionLocalProvider(LocalCinemaCatalogEntry provides entry) {
-        CinemaCatalogEntryEffect { if (isSearch) search.tryCinemaFocus() else selection.enter() }
+    private val title = activity.getText(TvR.string.preferences)
+    val view = CinemaToolPage(activity, title, clock = true)
+    private val sidebar = CinemaNativeRowsView(activity)
+    private val detail = CinemaNativeRowsView(activity)
+    private val results = CinemaNativeRowsView(activity)
+    private val searchField = activity.cinemaEditText().apply {
+        hint = activity.getText(R.string.search)
+        inputType = InputType.TYPE_CLASS_TEXT
+        imeOptions = EditorInfo.IME_ACTION_SEARCH
+        setText(provider.searchQuery.value)
+        doAfterTextChanged { provider.setSearchQuery(it.toString()) }
     }
-    key(current.title) {
-        Box(modifier) {
-            if (isSearch) {
-                SearchPane(
-                    query = searchQuery, results = searchResults, onQueryChanged = provider::setSearchQuery,
-                    onResultClick = provider::init, focusRequester = search, resultFocus = selection,
-                    left = sidebarRecallFocusRequester, up = topFocusRequester, onFieldFocus = onSearchFocusChanged,
-                )
-            } else {
-                val inspection = LocalInspectionMode.current
-                val hasUpdateRow = current.items.any { it.key == KEY_ACTION_APP_UPDATE }
-                val updater = remember(context, inspection, hasUpdateRow) {
-                    if (!inspection && hasUpdateRow) AppUpdater.session(context) else null
-                }
-                val update = updater?.status?.collectAsStateWithLifecycle()?.value
-                LaunchedEffect(updater) {
-                    try {
-                        updater?.initialize()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        // Keep the installed-version label if persisted update state is unavailable.
-                    }
-                }
-                val rows = current.items.map { item ->
-                    val row = nativeSettingRow(item, provider)
-                    if (item.key != KEY_ACTION_APP_UPDATE) row else {
-                        val offered = update?.offer
-                        row.copy(subtitle = if (offered != null)
-                            stringResource(TvR.string.tv_update_found_version, offered.versionName)
-                        else stringResource(TvR.string.tv_update_current,
-                            update?.installedVersion?.ifBlank { null } ?: org.videolan.vlc.BuildConfig.VLC_VERSION_NAME))
-                    }
-                }
-                val items = current.items.associateBy { it.key }
-                var openDialog by remember { mutableStateOf<String?>(null) }
-                var nativeDetailFocused by remember { mutableStateOf(false) }
-                LaunchedEffect(nativeDetailFocused) {
-                    if (nativeDetailFocused && selection.hasFocus) provider.onDetailFocused(context)
-                }
-                LeanbackNativeRows(
-                    rows, selection, modifier = Modifier.fillMaxSize(), rowHeight = 64.dp,
-                    rememberScrollOffset = true,
-                    bottom = VlcTVTheme.dimens.overscanVertical,
-                    up = topFocusRequester::tryCinemaFocus, left = sidebar, fallback = sidebar,
-                    onFocus = { nativeDetailFocused = it },
-                    onClick = { key ->
-                        val item = items[key]
-                        if (item != null && provider.isEnabled(item)) {
-                            when (item) {
-                                is SettingItem.Toggle -> provider.updateBooleanSetting(context, item, !provider.getBooleanValue(item))
-                                is SettingItem.Action -> provider.executeAction(context, item)
-                                is SettingItem.Color -> provider.pickColor(context, item)
-                                is SettingItem.Header -> Unit
-                                else -> openDialog = item.key
-                            }
-                        }
-                    },
-                )
-                openDialog?.let(items::get)?.let { SettingItemDialog(it, provider) { openDialog = null } }
-                LaunchedEffect(pendingFocusKey) {
-                    val target = pendingFocusKey ?: return@LaunchedEffect
-                    val index = rows.indexOfFirst { it.key == target && it.enabled && !it.heading }
-                    if (index >= 0) {
-                        selection.select(target, index)
-                        withFrameNanos { }
-                        selection.enter()
-                    }
-                    provider.consumeFocusKey()
-                }
+    private val empty = activity.cinemaText(activity.getText(R.string.no_result), color = CinemaStyle.Muted)
+    private val searchPane = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    private val categorySelection = CinemaVerticalSelection()
+    private val searchSelection = memory.selection(R.string.search)
+    private var category: SettingCategory? = null
+    private var focusedDetailCategory: Int? = null
+    private var initialFocusPending = true
+    private var enterDetailPending = restoreDetail
+    private var settingUpSidebar = false
+    private var updater: UpdateStatus? = null
+
+    init {
+        view.back.requestCinemaFocusWhenReady()
+        view.back.routeToolDirections { direction ->
+            when {
+                direction == TvEdgeDirection.Down -> focusSidebar()
+                direction == endDirection() -> enterDetail()
+                else -> false
             }
         }
+        sidebar.onTop = view.back::requestFocus
+        sidebar.onEnd = {
+            categorySelection.memory.key?.let(::selectCategory)
+            enterDetail()
+        }
+        sidebar.onClick = { key ->
+            selectCategory(key)
+            enterDetail()
+        }
+        sidebar.onRowFocus = { key ->
+            if (!settingUpSidebar) sidebar.post {
+                if (sidebar.hasFocus() && categorySelection.memory.key == key) selectCategory(key)
+            }
+        }
+        detail.onTop = view.back::requestFocus
+        detail.onStart = ::focusSidebar
+        detail.fallback = ::focusSidebar
+        detail.onGridFocus = { focused ->
+            val title = category?.title?.takeIf { focused && it == provider.selectedCategory.value?.title }
+            if (focusedDetailCategory != title) {
+                focusedDetailCategory = title
+                if (title != null) provider.onDetailFocused(activity)
+            }
+        }
+        detail.onClick = click@{ key ->
+            val item = category?.items?.firstOrNull { it.key == key } ?: return@click
+            if (!provider.isEnabled(item)) return@click
+            when (item) {
+                is SettingItem.Header -> Unit
+                is SettingItem.Action -> provider.executeAction(activity, item)
+                is SettingItem.Color -> provider.pickColor(activity, item)
+                is SettingItem.Toggle, is SettingItem.Options, is SettingItem.MultiOptions,
+                is SettingItem.Input, is SettingItem.Slider ->
+                    activity.editSettingsItem(item, provider) { restoreEditorFocus(item.key) }
+            }
+        }
+        results.onTop = searchField::requestFocus
+        results.onStart = ::focusSidebar
+        results.fallback = searchField::requestFocus
+        results.onClick = click@{ key ->
+            val result = provider.searchResults.value.firstOrNull { it.key == key } ?: return@click
+            hideKeyboard()
+            view.back.requestFocus()
+            provider.init(result)
+            enterDetailPending = true
+            render()
+        }
+        searchField.routeToolDirections { direction ->
+            when (direction) {
+                TvEdgeDirection.Up -> view.back.requestFocus()
+                TvEdgeDirection.Down -> searchSelection.enter()
+                startDirection() -> if (searchField.selectionStart <= 0) {
+                    hideKeyboard()
+                    focusSidebar()
+                } else false
+                else -> false
+            }
+        }
+        searchField.setOnEditorActionListener { _, action, _ ->
+            if (action != EditorInfo.IME_ACTION_SEARCH) false
+            else {
+                hideKeyboard()
+                searchSelection.enter()
+                true
+            }
+        }
+
+        searchPane.addView(searchField, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            setMargins(activity.dp(6), activity.dp(4), activity.dp(6), activity.dp(6))
+        })
+        searchPane.addView(empty, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = activity.dp(12) })
+        searchPane.addView(results, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+
+        val body = LinearLayout(activity).apply { clipChildren = false }
+        val content = android.widget.FrameLayout(activity)
+        content.addView(detail, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        content.addView(searchPane, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        sidebar.background = CinemaStyle.trough(activity, 18f)
+        body.addView(sidebar, LinearLayout.LayoutParams(activity.dp(188), MATCH_PARENT))
+        body.addView(content, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = activity.dp(18) })
+        view.addView(body, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+
+        sizeRows(sidebar, 36, 3)
+        sizeRows(detail, 62, 6)
+        sizeRows(results, 54, 6)
+    }
+
+    private fun sizeRows(grid: CinemaNativeRowsView, rowHeight: Int, gap: Int) {
+        val inset = activity.dp(6)
+        grid.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) {
+                val cell = (right - left - inset * 2).coerceAtLeast(1)
+                grid.configure(1, cell, 0, activity.dp(gap), inset, inset)
+                grid.sizeCells(cell, activity.dp(rowHeight), focusableBounds = true)
+            }
+        }
+        grid.sizeCells(MATCH_PARENT, activity.dp(rowHeight), focusableBounds = true)
+    }
+
+    fun render(update: UpdateStatus? = updater) {
+        updater = update
+        val categories = provider.categories.value
+        val next = provider.selectedCategory.value
+        val oldTitle = category?.title
+        category = next
+        val index = categories.indexOfFirst { it.title == next?.title }
+        val search = next?.title == R.string.search
+        view.setSection(title, next?.let { categoryLabel(activity, it.title) })
+
+        settingUpSidebar = true
+        if (oldTitle != next?.title && index >= 0) categorySelection.select(next?.title.toString(), index)
+        sidebar.update(categories.map {
+            CinemaNativeRow(it.title.toString(), categoryLabel(activity, it.title), icon = it.icon ?: 0,
+                category = true, highlighted = it.title == next?.title)
+        }, categorySelection)
+        settingUpSidebar = false
+
+        searchPane.visibility = if (search) View.VISIBLE else View.GONE
+        detail.visibility = if (next != null && !search) View.VISIBLE else View.GONE
+        if (search) {
+            detail.disarmFocus()
+            val query = provider.searchQuery.value.trim()
+            val matches = provider.searchResults.value.filter { it.matchesSettingsQuery(query) }
+            empty.visibility = if (query.length >= 2 && matches.isEmpty()) View.VISIBLE else View.GONE
+            val rows = if (query.length < 2) emptyList() else matches.map {
+                CinemaNativeRow(it.key, it.title, subtitle = it.summary.ifBlank { it.category })
+            }
+            results.update(rows, searchSelection)
+        } else if (next != null) {
+            results.disarmFocus()
+            val rows = next.items.map { item ->
+                val row = activity.nativeSettingsRow(item, provider)
+                if (item.key == KEY_ACTION_APP_UPDATE) {
+                    row.copy(subtitle = update?.offer?.let { activity.getString(TvR.string.tv_update_found_version, it.versionName) }
+                        ?: activity.getString(TvR.string.tv_update_current,
+                            update?.installedVersion?.ifBlank { null } ?: org.videolan.vlc.BuildConfig.VLC_VERSION_NAME))
+                } else row
+            }
+            val selection = memory.selection(next.title)
+            val target = provider.pendingFocusKey.value
+            val targetIndex = rows.indexOfFirst { it.key == target && it.enabled && !it.heading }
+            if (targetIndex >= 0) selection.select(target, targetIndex)
+            detail.update(rows, selection, enabled = rows.any { it.enabled && !it.heading })
+            if (targetIndex >= 0) enterDetailPending = true
+        }
+        dispatchPendingFocus()
+    }
+
+    fun dispatchPendingFocus() {
+        if (!view.hasWindowFocus() || !view.isShown) return
+        if (enterDetailPending && enterDetail()) {
+            enterDetailPending = false
+            initialFocusPending = false
+            provider.consumeFocusKey()
+        } else if (initialFocusPending && focusSidebar()) {
+            initialFocusPending = false
+        }
+    }
+
+    private fun selectCategory(key: String) {
+        val selected = provider.categories.value.firstOrNull { it.title.toString() == key } ?: return
+        if (provider.selectedCategory.value?.title == selected.title) return
+        provider.consumeFocusKey()
+        enterDetailPending = false
+        provider.selectCategory(selected)
+        render()
+    }
+
+    fun isDetailFocused(): Boolean = detail.hasFocus() || searchPane.hasFocus()
+
+    fun back(): Boolean {
+        if (!isDetailFocused()) return false
+        hideKeyboard()
+        return focusSidebar() || view.back.requestFocus()
+    }
+
+    private fun restoreEditorFocus(key: String) {
+        val shown = category ?: return
+        val index = shown.items.indexOfFirst { it.key == key }
+        if (index < 0) return
+        memory.selection(shown.title).select(key, index)
+        enterDetailPending = true
+        dispatchPendingFocus()
+    }
+
+    fun release() {
+        sidebar.release()
+        detail.release()
+        results.release()
+    }
+
+    private fun focusSidebar() = categorySelection.enter()
+    private fun enterDetail(): Boolean = when (category?.title) {
+        null -> false
+        R.string.search -> searchField.requestFocus()
+        else -> detail.enterRememberedResult(firstItem = false, onUnavailable = { focusSidebar() }) !=
+            CinemaFocusAttempt.Unavailable
+    }
+    private fun hideKeyboard() {
+        activity.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(searchField.windowToken, 0)
+    }
+    private fun startDirection() =
+        if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) TvEdgeDirection.Right else TvEdgeDirection.Left
+    private fun endDirection() =
+        if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) TvEdgeDirection.Left else TvEdgeDirection.Right
+
+    private fun View.requestCinemaFocusWhenReady() {
+        isFocusableInTouchMode = true
+        requestFocus()
     }
 }
 
-@Preview(device = "id:tv_1080p")
-@Composable
-private fun SettingsScreenPreview() {
-    val categories = listOf(
-        SettingCategory(R.string.video_prefs_category, listOf(
-            SettingItem.Toggle("video_toggle", R.string.auto_rescan, R.string.auto_rescan_summary),
-            SettingItem.Action("video_action", R.string.medialibrary_directories, R.string.directories_summary)
-        ), R.drawable.ic_pref_video),
-        SettingCategory(R.string.audio_prefs_category, emptyList(), R.drawable.ic_pref_audio)
-    )
-    
-    VlcTVTheme(cinema = true) {
-        CompositionLocalProvider(LocalSettingsProvider provides MockSettingsProvider(categories)) {
-            SettingsScreenContent(onBack = {})
-        }
-    }
-}
+internal fun categoryLabel(context: Context, title: Int): String =
+    context.getString(if (title == R.string.general) TvR.string.tv_settings_general else title)

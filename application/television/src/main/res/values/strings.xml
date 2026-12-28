@@ -90,4 +90,12 @@
     <string name="tv_brand_material_unavailable">This media is no longer available.</string>
     <string name="tv_brand_about_title">About VLC Community Edition</string>
     <string name="tv_brand_whats_new">What’s new in VLC Community</string>
+    <string name="tv_browser_sort">Sort</string>
+    <string name="tv_browser_local">Local storage</string>
+    <string name="tv_browser_inspector">Folder preview</string>
+    <string name="tv_browser_progress">%1$d%% watched</string>
+    <string name="tv_browser_folder_keys">OK open folder · Hold for more · Back to parent</string>
+    <string name="tv_browser_media_keys">OK play · Hold for more</string>
+    <string name="tv_browser_file_keys">OK or Menu for file actions</string>
+    <plurals name="tv_browser_item_count"><item quantity="one">%d item</item><item quantity="other">%d items</item></plurals>
 </resources>

@@ -47,10 +47,12 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.children
 import androidx.core.view.isEmpty
 import androidx.core.view.isNotEmpty
+import androidx.core.view.updatePaddingRelative
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
 import com.google.android.material.chip.Chip
+import org.videolan.vlc.gui.view.TvGlassChip
 import com.google.android.material.slider.Slider
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +73,7 @@ import org.videolan.vlc.gui.EqualizerSettingsActivity
 import org.videolan.vlc.gui.helpers.UiTools
 import org.videolan.vlc.gui.video.VideoPlayerActivity
 import org.videolan.vlc.gui.view.EqualizerBar
+import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.interfaces.OnEqualizerBarChangeListener
 import org.videolan.vlc.mediadb.models.EqualizerBand
 import org.videolan.vlc.mediadb.models.EqualizerWithBands
@@ -137,6 +140,8 @@ class EqualizerFragmentDialog : VLCBottomSheetDialogFragment(), Slider.OnChangeL
         if (useCinemaTvDialog) with(binding) {
             listOf(equalizerSettings, equalizerAdd, edit, undo, delete).forEach { it.applyTvActionChrome() }
             equalizerButton.applyTvFocusRing()
+            val switchInset = equalizerButton.context.drawerPx(16)
+            equalizerButton.updatePaddingRelative(start = switchInset, end = switchInset)
             snapBands.applyTvFocusRing()
             equalizerPreamp.applyTvSliderChrome()
         }
@@ -282,7 +287,7 @@ class EqualizerFragmentDialog : VLCBottomSheetDialogFragment(), Slider.OnChangeL
         }
         binding.equalizerPresets.removeAllViews()
         viewModel.equalizerEntries.value?.forEachIndexed { index, item ->
-            val chip = Chip(if (useCinemaTvDialog) binding.root.context else requireActivity())
+            val chip = if (useCinemaTvDialog) TvGlassChip(binding.root.context) else Chip(requireActivity())
             chip.text = item.equalizerEntry.name
             chip.tag = item.equalizerEntry.id
             chip.isCheckable = true

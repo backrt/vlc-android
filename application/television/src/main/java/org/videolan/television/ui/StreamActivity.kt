@@ -24,40 +24,49 @@
 
 package org.videolan.television.ui
 
+import org.videolan.television.ui.nativeview.installCinemaAmbient
 import android.os.Bundle
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Modifier
-import androidx.core.view.WindowCompat
+import android.view.WindowManager
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.viewModels
 import dagger.hilt.android.AndroidEntryPoint
 import org.videolan.resources.BROWSER_TYPE
 import org.videolan.resources.HEADER_STREAM
-import org.videolan.television.ui.compose.composable.screens.StreamScreen
-import org.videolan.television.ui.compose.theme.VlcTVTheme
+import org.videolan.television.ui.nativeview.StreamPaneView
+import org.videolan.television.ui.nativeview.dp
+import org.videolan.vlc.viewmodels.StreamsModel
 
 @AndroidEntryPoint
 class StreamActivity : DefaultTvActivity() {
+    private val streams by viewModels<StreamsModel> { StreamsModel.Factory(this) }
+    private var streamPane: StreamPaneView? = null
 
-    public override fun onCreate(savedInstanceState: Bundle?) {
+    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val type = intent.getLongExtra(BROWSER_TYPE, -1)
-        if (type != HEADER_STREAM) {
+        if (intent.getLongExtra(BROWSER_TYPE, -1) != HEADER_STREAM) {
             finish()
             return
         }
-
-        enableEdgeToEdge()
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-        }
-        setContent {
-            VlcTVTheme(cinema = true) {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    StreamScreen()
-                }
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        val pane = StreamPaneView(this).apply { setPaddingRelative(dp(48), dp(40), dp(48), dp(24)) }
+        streamPane = pane
+        savedInstanceState?.getBundle(StreamPaneState)?.let(pane::restoreState)
+        setContentView(pane)
+        installCinemaAmbient()
+        pane.bind(this, this, streams)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!pane.dismissEditor()) finish()
             }
-        }
+        })
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        streamPane?.let { outState.putBundle(StreamPaneState, it.saveState()) }
+        super.onSaveInstanceState(outState)
+    }
+
+    private companion object {
+        const val StreamPaneState = "stream_pane_state"
     }
 }

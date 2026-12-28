@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_device_ignore">Ignore</string>
+    <string name="tv_video_resume_continue">Resume from last position</string>
+    <string name="tv_server_protocol">Protocol</string>
+    <string name="tv_server_protocol_value">Protocol · %1$s</string>
+    <string name="tv_tracks_panel_title">Audio and subtitles</string>
+    <string name="tv_tracks_empty">No tracks available</string>
+    <string name="tv_delay_less">−50 ms</string>
+    <string name="tv_delay_more">+50 ms</string>
+    <string name="tv_delay_apply">Apply</string>
+</resources>

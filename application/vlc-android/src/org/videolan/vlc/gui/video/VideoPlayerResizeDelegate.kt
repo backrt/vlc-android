@@ -24,22 +24,19 @@
 
 package org.videolan.vlc.gui.video
 
+import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.CheckBox
-import android.widget.FrameLayout
 import androidx.appcompat.widget.ViewStubCompat
 import androidx.core.content.edit
 import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.tools.ALLOW_FOLD_AUTO_LAYOUT
-import org.videolan.tools.AppScope
 import org.videolan.tools.DISPLAY_UNDER_NOTCH
 import org.videolan.tools.Settings
 import org.videolan.tools.VIDEO_RATIO
@@ -62,6 +59,8 @@ class VideoPlayerResizeDelegate(private val player: VideoPlayerActivity) {
     private lateinit var scrollView: NestedScrollView
     private lateinit var sizeList: RecyclerView
     private lateinit var sizeAdapter: SizeAdapter
+    private var tvDrawer: TvAspectRatioDrawer? = null
+    private var tvOrigin: View? = null
 
     /**
      * Check if the resize overlay is currently shown
@@ -69,16 +68,34 @@ class VideoPlayerResizeDelegate(private val player: VideoPlayerActivity) {
      */
     fun isShowing() = ::resizeMainView.isInitialized && resizeMainView.visibility == View.VISIBLE
 
+    internal fun isTvDrawerShowing() = tvDrawer != null && isShowing()
+
     /**
      * Show the resize overlay. Inflate it if it's not yet
      */
     fun showResizeOverlay() {
+        val origin = player.currentFocus
         player.findViewById<ViewStubCompat?>(R.id.player_resize_stub)?.let {
             it.setVisible()
         }
-        player.findViewById<FrameLayout>(R.id.resize_background)?.let {
-            resizeMainView = it
-            val browseFrameLayout = resizeMainView.findViewById<TvFocusFrameLayout>(R.id.resize_background)
+        player.findViewById<TvFocusFrameLayout>(R.id.resize_background)?.let { browseFrameLayout ->
+            resizeMainView = browseFrameLayout
+            if (Settings.showTvUi) {
+                if (tvDrawer == null) {
+                    tvOrigin = origin
+                    if (::scrollView.isInitialized) scrollView.setGone()
+                    tvDrawer = TvAspectRatioDrawer(player, browseFrameLayout, ::setVideoScale)
+                    resizeMainView.setOnClickListener { dismissTvDrawer() }
+                }
+                resizeMainView.setVisible()
+                tvDrawer?.showCurrentScale()
+                return
+            }
+            if (!::scrollView.isInitialized) {
+                scrollView = player.layoutInflater.inflate(R.layout.player_resize_phone, browseFrameLayout, false) as NestedScrollView
+                browseFrameLayout.addView(scrollView)
+            }
+            scrollView.setVisible()
             browseFrameLayout.onFocusSearchListener = object : TvFocusFrameLayout.OnFocusSearchListener {
                 override fun onFocusSearch(focused: View, direction: Int): View? {
                     return if (sizeList.hasFocus()) focused // keep focus on recyclerview! DO NOT return recyclerview, but focused, which is a child of the recyclerview
@@ -88,7 +105,6 @@ class VideoPlayerResizeDelegate(private val player: VideoPlayerActivity) {
             notchCheckbox = resizeMainView.findViewById(R.id.notch)
             val notchTitle = resizeMainView.findViewById<View>(R.id.notch_title)
             sizeList = resizeMainView.findViewById(R.id.size_list)
-            scrollView = resizeMainView.findViewById(R.id.resize_scrollview)
 
             foldCheckbox = resizeMainView.findViewById(R.id.foldable)
             val foldTitle = resizeMainView.findViewById<View>(R.id.foldable_title)
@@ -138,20 +154,27 @@ class VideoPlayerResizeDelegate(private val player: VideoPlayerActivity) {
             resizeMainView.setOnClickListener { hideResizeOverlay() }
             sizeAdapter.selectedSize = MediaPlayer.ScaleType.entries.indexOf(player.service?.mediaplayer?.videoScale ?: MediaPlayer.ScaleType.SURFACE_BEST_FIT)
             scrollView.scrollTo(0, 0)
-            resizeMainView.visibility = View.VISIBLE
-            if (Settings.showTvUi) AppScope.launch {
-                delay(100L)
-                val position = (sizeList.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition()
-                (sizeList.layoutManager as LinearLayoutManager).findViewByPosition(position)?.requestFocus()
-            }
+            resizeMainView.setVisible()
         }
+    }
+
+    internal fun dismissTvDrawer(): Boolean {
+        if (!isTvDrawerShowing()) return false
+        hideResizeOverlay()
+        if (overlayDelegate.canUseTvHud()) overlayDelegate.showOverlay()
+        return true
     }
 
     /**
      * Hide the overlay
      */
     fun hideResizeOverlay() {
+        if (!::resizeMainView.isInitialized) return
         resizeMainView.setGone()
+        tvDrawer?.detach()
+        tvDrawer = null
+        tvOrigin?.takeIf { it.isAttachedToWindow && it.isShown }?.requestFocus()
+        tvOrigin = null
     }
 
     /**
@@ -170,6 +193,7 @@ class VideoPlayerResizeDelegate(private val player: VideoPlayerActivity) {
      */
     fun setVideoScale(scale: MediaPlayer.ScaleType) = player.service?.run {
         mediaplayer.videoScale = scale
+        tvDrawer?.renderSelection(mediaplayer.videoScale)
         when (scale) {
             MediaPlayer.ScaleType.SURFACE_BEST_FIT -> overlayDelegate.showInfo(R.string.surface_best_fit, 1000, R.string.resize_tip)
             MediaPlayer.ScaleType.SURFACE_FIT_SCREEN -> overlayDelegate.showInfo(R.string.surface_fit_screen, 1000, R.string.resize_tip)
@@ -251,22 +275,24 @@ class SizeAdapter : RecyclerView.Adapter<SizeAdapter.ViewHolder>() {
         }
 
         fun bind(scaleType: MediaPlayer.ScaleType, selected: Boolean) {
-            binding.scaleName = when (scaleType){
-                MediaPlayer.ScaleType.SURFACE_BEST_FIT -> binding.trackTitle.context.getString(R.string.surface_best_fit)
-                MediaPlayer.ScaleType.SURFACE_FIT_SCREEN -> binding.trackTitle.context.getString(R.string.surface_fit_screen)
-                MediaPlayer.ScaleType.SURFACE_FILL -> binding.trackTitle.context.getString(R.string.surface_fill)
-                MediaPlayer.ScaleType.SURFACE_ORIGINAL -> binding.trackTitle.context.getString(R.string.surface_original)
-                MediaPlayer.ScaleType.SURFACE_16_9 -> "16:9"
-                MediaPlayer.ScaleType.SURFACE_4_3 -> "4:3"
-                MediaPlayer.ScaleType.SURFACE_16_10 -> "16:10"
-                MediaPlayer.ScaleType.SURFACE_2_1 -> "2:1"
-                MediaPlayer.ScaleType.SURFACE_221_1 -> "2.21:1"
-                MediaPlayer.ScaleType.SURFACE_235_1 -> "2.35:1"
-                MediaPlayer.ScaleType.SURFACE_239_1 -> "2.39:1"
-                MediaPlayer.ScaleType.SURFACE_5_4 -> "5:4"
-            }
+            binding.scaleName = scaleType.aspectRatioLabel(binding.trackTitle.context)
             binding.selected = selected
             binding.executePendingBindings()
         }
     }
+}
+
+internal fun MediaPlayer.ScaleType.aspectRatioLabel(context: Context): String = when (this) {
+    MediaPlayer.ScaleType.SURFACE_BEST_FIT -> context.getString(R.string.surface_best_fit)
+    MediaPlayer.ScaleType.SURFACE_FIT_SCREEN -> context.getString(R.string.surface_fit_screen)
+    MediaPlayer.ScaleType.SURFACE_FILL -> context.getString(R.string.surface_fill)
+    MediaPlayer.ScaleType.SURFACE_ORIGINAL -> context.getString(R.string.surface_original)
+    MediaPlayer.ScaleType.SURFACE_16_9 -> "16:9"
+    MediaPlayer.ScaleType.SURFACE_4_3 -> "4:3"
+    MediaPlayer.ScaleType.SURFACE_16_10 -> "16:10"
+    MediaPlayer.ScaleType.SURFACE_2_1 -> "2:1"
+    MediaPlayer.ScaleType.SURFACE_221_1 -> "2.21:1"
+    MediaPlayer.ScaleType.SURFACE_235_1 -> "2.35:1"
+    MediaPlayer.ScaleType.SURFACE_239_1 -> "2.39:1"
+    MediaPlayer.ScaleType.SURFACE_5_4 -> "5:4"
 }

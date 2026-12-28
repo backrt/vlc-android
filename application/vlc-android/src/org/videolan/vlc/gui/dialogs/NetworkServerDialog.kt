@@ -1,7 +1,5 @@
 package org.videolan.vlc.gui.dialogs
 
-import org.videolan.vlc.gui.applyTvActionChrome
-import org.videolan.vlc.gui.applyTvFocusRing
 import android.content.DialogInterface
 import android.net.Uri
 import android.os.Bundle
@@ -14,6 +12,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.core.net.toUri
@@ -26,6 +25,18 @@ import org.videolan.tools.AppScope
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.DialogActivity
 import org.videolan.vlc.gui.MainActivity
+import org.videolan.vlc.gui.TvModalAction
+import org.videolan.vlc.gui.addTvModalSection
+import org.videolan.vlc.gui.applyTvModalBody
+import org.videolan.vlc.gui.applyTvModalButton
+import org.videolan.vlc.gui.showTvModalChoice
+import org.videolan.vlc.gui.styleTvModalControls
+import org.videolan.vlc.gui.tvModalActions
+import org.videolan.vlc.gui.tvModalButton
+import org.videolan.vlc.gui.tvModalColumn
+import org.videolan.vlc.gui.tvModalScroll
+import org.videolan.vlc.gui.tvModalTitle
+import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.gui.helpers.UiTools.showPinIfNeeded
 import org.videolan.vlc.repository.BrowserFavRepository
 import java.util.Locale
@@ -42,6 +53,8 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
     private lateinit var editUsername: TextInputLayout
     private lateinit var editServername: EditText
     private lateinit var spinnerProtocol: Spinner
+    private lateinit var protocolButton: Button
+    private lateinit var tvPortField: TextInputLayout
     private lateinit var url: TextView
     private lateinit var portTitle: TextView
     private lateinit var cancel: Button
@@ -56,13 +69,14 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
         (activity as? MainActivity)?.forceRefresh()
     }
 
-    override val cinemaTvDialog = true
+    override val tvModalWidth = 720
+    override val blurTvModal = true
 
     override fun getDefaultState(): Int = BottomSheetBehavior.STATE_EXPANDED
 
     override fun needToManageOrientation(): Boolean = false
 
-    override fun initialFocusedView(): View = spinnerProtocol
+    override fun initialFocusedView(): View = if (useTvModal) protocolButton else spinnerProtocol
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,7 +101,50 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
         cancel = v.findViewById(R.id.server_cancel)
         portTitle = v.findViewById(R.id.server_port_text)
 
-        return v
+        return if (useTvModal) createTvForm(v) else v
+    }
+
+    private fun createTvForm(shared: View): View {
+        val context = shared.context
+        val folder = shared.findViewById<TextInputLayout>(R.id.server_folder)
+        val serverName = shared.findViewById<TextInputLayout>(R.id.server_name)
+        listOf(editAddressLayout, editUsername, folder, serverName, editPort, url, cancel, save).forEach {
+            (it.parent as ViewGroup).removeView(it)
+        }
+        protocolButton = context.tvModalButton(R.string.tv_server_protocol) {
+            requireActivity().showTvModalChoice(
+                getText(R.string.tv_server_protocol), protocols.toList(), selectedProtocolPosition, protocolButton,
+            ) { position ->
+                if (position != selectedProtocolPosition) configureProtocol(position)
+            }
+        }.apply { id = R.id.server_protocol }
+        tvPortField = TextInputLayout(context).apply {
+            hint = getText(R.string.server_port).trimEnd(':', ' ')
+            // TextInputLayout also uses these params for its internal FrameLayout child.
+            addView(editPort, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        url.applyTvModalBody()
+        url.background = context.getDrawable(R.drawable.tv_glass_card_normal)
+        val inset = context.drawerPx(12)
+        url.setPadding(inset, inset, inset, inset)
+        return context.tvModalColumn().apply {
+            addTvModalSection(context.tvModalTitle(getText(R.string.server_add_title)))
+            addTvModalSection(url, 10)
+            addTvModalSection(LinearLayout(context).apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(protocolButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
+                addView(tvPortField, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = context.drawerPx(10)
+                })
+            }, 10)
+            addTvModalSection(editAddressLayout, 8)
+            addTvModalSection(editUsername, 8)
+            addTvModalSection(folder, 8)
+            addTvModalSection(serverName, 8)
+            addTvModalSection(context.tvModalActions(cancel, save), 14)
+            styleTvModalControls()
+            save.applyTvModalButton(TvModalAction.PRIMARY)
+        }.tvModalScroll()
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -96,7 +153,7 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
         protocols = resources.getStringArray(R.array.server_protocols)
         val existingScheme = if (::networkUri.isInitialized) networkUri.scheme?.uppercase(Locale.ROOT) else null
         if (existingScheme != null && existingScheme !in protocols) protocols += existingScheme
-        spinnerProtocol.adapter = ArrayAdapter(view.context, R.layout.dropdown_item, protocols)
+        if (!useTvModal) spinnerProtocol.adapter = ArrayAdapter(view.context, R.layout.dropdown_item, protocols)
 
         if (::networkUri.isInitialized) {
             editAddress.setText(networkUri.host)
@@ -108,10 +165,10 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
                 editServername.setText(networkName)
         }
         val position = protocols.indexOf(existingScheme).coerceAtLeast(0)
-        spinnerProtocol.setSelection(position)
+        if (!useTvModal) spinnerProtocol.setSelection(position)
         val port = if (::networkUri.isInitialized) networkUri.port.takeIf { it != -1 } else null
         configureProtocol(position, port)
-        spinnerProtocol.onItemSelectedListener = this
+        if (!useTvModal) spinnerProtocol.onItemSelectedListener = this
         save.setOnClickListener(this)
         cancel.setOnClickListener(this)
 
@@ -121,11 +178,7 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
         editUsername.editText!!.addTextChangedListener(this)
 
         updateUrl()
-        if (useCinemaTvDialog) {
-            listOf(spinnerProtocol, editAddress, editFolder, editUsername.editText, editServername, editPort)
-                .filterNotNull().forEach { it.applyTvFocusRing() }
-            listOf(save, cancel).forEach { it.applyTvActionChrome() }
-        }
+
     }
 
     private fun saveServer() {
@@ -163,7 +216,7 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
     }
 
     override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-        if (position != selectedProtocolPosition) configureProtocol(position)
+        if (position in protocols.indices && position != selectedProtocolPosition) configureProtocol(position)
     }
 
     private fun configureProtocol(position: Int, explicitPort: Int? = null) {
@@ -184,7 +237,12 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
             }
         }
         editAddressLayout.hint = getString(addressHint)
-        portTitle.visibility = if (portEnabled) View.VISIBLE else View.INVISIBLE
+        if (useTvModal) {
+            protocolButton.text = getString(R.string.tv_server_protocol_value, protocol)
+            tvPortField.visibility = if (portEnabled) View.VISIBLE else View.GONE
+        } else {
+            portTitle.visibility = if (portEnabled) View.VISIBLE else View.INVISIBLE
+        }
         editPort.visibility = if (portEnabled) View.VISIBLE else View.INVISIBLE
         editPort.isEnabled = portEnabled
         editPort.setText((explicitPort ?: defaultNetworkServerPort(protocol))?.toString().orEmpty())
@@ -198,7 +256,7 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
     override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
 
     override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
-        if (editUsername.hasFocus() && spinnerProtocol.selectedItem.toString() == "SFTP") {
+        if (editUsername.hasFocus() && protocols.getOrNull(selectedProtocolPosition) == "SFTP") {
             editFolder.removeTextChangedListener(this)
             editFolder.setText("/home/" + editUsername.editText!!.text.toString())
             editFolder.addTextChangedListener(this)

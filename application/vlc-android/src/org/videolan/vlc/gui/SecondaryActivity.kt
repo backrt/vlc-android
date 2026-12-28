@@ -23,18 +23,19 @@
 
 package org.videolan.vlc.gui
 
+import org.videolan.vlc.gui.tv.glass.TvAmbientBackdropView
 import android.content.Intent
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import android.view.ViewGroup
 import androidx.activity.enableEdgeToEdge
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.os.bundleOf
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.doOnLayout
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
@@ -62,6 +63,10 @@ import org.videolan.vlc.gui.browser.KEY_JUMP_TO
 import org.videolan.vlc.gui.browser.KEY_MEDIA
 import org.videolan.vlc.gui.browser.MLStorageBrowserFragment
 import org.videolan.vlc.gui.browser.NetworkBrowserFragment
+import org.videolan.vlc.gui.browser.StorageBrowserFragment
+import org.videolan.vlc.gui.browser.TvStorageNavigation
+import org.videolan.vlc.gui.browser.TvStorageSafeInset
+import org.videolan.vlc.gui.browser.storagePx
 import org.videolan.vlc.gui.helpers.UiTools
 import org.videolan.vlc.gui.network.MRLPanelFragment
 import org.videolan.vlc.gui.video.VideoGridFragment
@@ -82,9 +87,14 @@ class SecondaryActivity : ContentActivity(), IDialogManager {
     }
 
 
-    override fun forcedTheme() =
-        if (intent.getStringExtra(KEY_FRAGMENT) == STORAGE_BROWSER_ONBOARDING) R.style.Theme_VLC_Onboarding
-        else null
+    internal val tvLibraryFolders
+        get() = Settings.showTvUi && intent.getStringExtra(KEY_FRAGMENT) in setOf(STORAGE_BROWSER, STORAGE_BROWSER_ONBOARDING)
+
+    override fun forcedTheme() = when {
+        tvLibraryFolders -> R.style.Theme_CineVault_Tv
+        isOnboarding -> R.style.Theme_VLC_Onboarding
+        else -> null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -110,14 +120,16 @@ class SecondaryActivity : ContentActivity(), IDialogManager {
         val fph = findViewById<View>(R.id.fragment_placeholder)
         val params = fph.layoutParams as CoordinatorLayout.LayoutParams
 
-        if (AndroidDevices.isTv) {
+        if (tvLibraryFolders) {
+            installTvStorageNavigation(fph)
+        } else if (AndroidDevices.isTv) {
             applyOverscanMargin(this)
             params.topMargin = resources.getDimensionPixelSize(UiTools.getResourceFromAttribute(this, R.attr.actionBarSize))
         } else
             params.behavior = AppBarLayout.ScrollingViewBehavior()
         fph.requestLayout()
 
-        supportActionBar!!.setDisplayHomeAsUpEnabled(true)
+        if (!tvLibraryFolders) supportActionBar!!.setDisplayHomeAsUpEnabled(true)
 
         if (supportFragmentManager.findFragmentById(R.id.fragment_placeholder) == null) {
             val fragmentId = intent.getStringExtra(KEY_FRAGMENT)
@@ -131,7 +143,37 @@ class SecondaryActivity : ContentActivity(), IDialogManager {
                 .commit()
         }
         dialogsDelegate.observeDialogs(this, this)
-        if (intent.getBooleanExtra(KEY_ANIMATED, false)) supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_close_up)
+        if (!tvLibraryFolders && intent.getBooleanExtra(KEY_ANIMATED, false)) supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_close_up)
+    }
+
+    private fun installTvStorageNavigation(content: View) {
+        TvAmbientBackdropView.install(this)
+        findViewById<View>(R.id.coordinator).apply {
+            background = null
+            setPaddingRelative(storagePx(TvStorageSafeInset), storagePx(28), storagePx(TvStorageSafeInset), 0)
+        }
+        val appBar = findViewById<AppBarLayout>(R.id.appbar)
+        appBar.background = null
+        findViewById<View>(R.id.main_toolbar).visibility = View.GONE
+        val rootTitle = getString(R.string.medialibrary_directories)
+        val addDirectory: (() -> Unit)? = if (isOnboarding) null else {
+            {
+                when (val page = currentFragment) {
+                    is MLStorageBrowserFragment -> page.showAddDirectoryDialog()
+                    is StorageBrowserFragment -> page.showAddDirectoryDialog()
+                }
+            }
+        }
+        val navigation = TvStorageNavigation(this, supportFragmentManager, rootTitle, addDirectory) {
+            onBackPressedDispatcher.onBackPressed()
+        }
+        appBar.addView(navigation, AppBarLayout.LayoutParams(AppBarLayout.LayoutParams.MATCH_PARENT, AppBarLayout.LayoutParams.WRAP_CONTENT).apply {
+            scrollFlags = 0
+        })
+        appBar.doOnLayout { content.updateLayoutParams<CoordinatorLayout.LayoutParams> { topMargin = it.height } }
+        fun updatePath() = navigation.showPath((currentFragment as? StorageBrowserFragment)?.getTitle() ?: rootTitle)
+        supportFragmentManager.addOnBackStackChangedListener { updatePath() }
+        updatePath()
     }
 
     override fun fireDialog(dialog: Dialog) {

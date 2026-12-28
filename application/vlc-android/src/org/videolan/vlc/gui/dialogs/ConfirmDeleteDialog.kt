@@ -42,7 +42,10 @@ import org.videolan.medialibrary.interfaces.media.Playlist
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.resources.util.parcelableList
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.TvModalAction
+import org.videolan.vlc.gui.applyTvModalButton
 import org.videolan.vlc.gui.helpers.UiTools.showPinIfNeeded
+import org.videolan.vlc.gui.tvModalScroll
 
 const val CONFIRM_DELETE_DIALOG_RESULT_DEFAULT_VALUE = 0
 const val CONFIRM_DELETE_DIALOG_RESULT_BAN_FOLDER = 1
@@ -54,6 +57,8 @@ const val CONFIRM_DELETE_DIALOG_DESCRIPTION = "CONFIRM_DELETE_DIALOG_DESCRIPTION
 const val CONFIRM_DELETE_DIALOG_BUTTON_TEXT = "CONFIRM_DELETE_DIALOG_BUTTON_TEXT"
 
 class ConfirmDeleteDialog : VLCBottomSheetDialogFragment() {
+    override val tvModalWidth = 580
+    override val blurTvModal = true
 
     private var resultType: Int = CONFIRM_DELETE_DIALOG_RESULT_DEFAULT_VALUE
     private lateinit var listener: () -> Unit
@@ -61,6 +66,7 @@ class ConfirmDeleteDialog : VLCBottomSheetDialogFragment() {
     private lateinit var title: TextView
     private lateinit var description: TextView
     private lateinit var deleteButton: Button
+    private lateinit var cancelButton: Button
     private lateinit var mediaList: List<MediaLibraryItem>
     private var titleString: String? = null
     private var descriptionString: String? = null
@@ -111,7 +117,8 @@ class ConfirmDeleteDialog : VLCBottomSheetDialogFragment() {
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
-        val view = inflater.inflate(R.layout.dialog_confirm_delete, container)
+        val layout = if (useTvModal) R.layout.tv_dialog_confirm_delete else R.layout.dialog_confirm_delete
+        val view = inflater.inflate(layout, container, false)
         deleteAnimation = view.findViewById(R.id.delete_animation)
         title = view.findViewById(R.id.title)
         description = view.findViewById(R.id.message)
@@ -126,7 +133,8 @@ class ConfirmDeleteDialog : VLCBottomSheetDialogFragment() {
             }
             dismiss()
         }
-        view.findViewById<Button>(R.id.cancel_button).setOnClickListener {
+        cancelButton = view.findViewById(R.id.cancel_button)
+        cancelButton.setOnClickListener {
             dismiss()
         }
 
@@ -153,7 +161,12 @@ class ConfirmDeleteDialog : VLCBottomSheetDialogFragment() {
         if (buttonText?.isNotEmpty() == true) deleteButton.text = buttonText
 
 
-        if (resultType != CONFIRM_DELETE_DIALOG_RESULT_BAN_FOLDER) {
+        if (useTvModal) {
+            deleteAnimation.setBackgroundResource(R.drawable.tv_glass_pill_destructive)
+            cancelButton.applyTvModalButton()
+            deleteButton.applyTvModalButton(TvModalAction.DANGER)
+            return view.tvModalScroll().also { cancelButton.requestFocus() }
+        } else if (resultType != CONFIRM_DELETE_DIALOG_RESULT_BAN_FOLDER) {
             val anim = AnimatedVectorDrawableCompat.create(requireActivity(), R.drawable.anim_delete)!!
             deleteAnimation.setImageDrawable(anim)
             anim.registerAnimationCallback(object : Animatable2Compat.AnimationCallback() {
@@ -173,7 +186,7 @@ class ConfirmDeleteDialog : VLCBottomSheetDialogFragment() {
         return STATE_EXPANDED
     }
 
-    override fun initialFocusedView(): View = deleteAnimation
+    override fun initialFocusedView(): View = if (useTvModal) cancelButton else deleteAnimation
 
     override fun needToManageOrientation(): Boolean {
         return true

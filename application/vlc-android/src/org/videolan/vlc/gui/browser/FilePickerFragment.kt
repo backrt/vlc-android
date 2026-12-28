@@ -27,6 +27,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import androidx.core.net.toUri
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
@@ -60,16 +61,10 @@ class FilePickerFragment : FileBrowserFragment(), BrowserContainer<MediaLibraryI
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        requireActivity().intent?.parcelable<MediaWrapper>(KEY_MEDIA)?.let { media ->
-            if (media.uri == null || media.uri.scheme == "http" || media.uri.scheme == "content" || media.uri.scheme == "fd") {
-                activity?.intent = null
-            }
-        }
-        requireActivity().intent?.getIntExtra(KEY_PICKER_TYPE, 0)?.let { pickerIndex ->
-            pickerType = PickerType.entries.toTypedArray()[pickerIndex]
-        } ?: PickerType.SUBTITLE
+        val pickerIndex = requireActivity().intent?.getIntExtra(KEY_PICKER_TYPE, 0) ?: 0
+        pickerType = PickerType.entries.getOrElse(pickerIndex) { PickerType.SUBTITLE }
         super.onCreate(savedInstanceState)
-        adapter = FilePickerAdapter(this)
+        adapter = FilePickerAdapter(this, tvPicker != null)
     }
 
     override fun setupBrowser() {
@@ -79,6 +74,35 @@ class FilePickerFragment : FileBrowserFragment(), BrowserContainer<MediaLibraryI
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         binding.emptyLoading.emptyText = getString(R.string.no_subs_found)
+        if (tvPicker != null) {
+            binding.networkList.applyTvStorageList()
+            binding.networkList.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            binding.networkList.isFocusable = false
+            binding.browserFastScroller.visibility = View.GONE
+            binding.swipeLayout.setColorSchemeColors(view.context.getColor(R.color.tv_player_copper))
+        }
+    }
+
+    private val tvPicker get() = (activity as? FilePickerActivity)?.takeIf { it.usesTvChrome }
+
+    override fun setBreadcrumb() {
+        val host = tvPicker
+        if (host == null) {
+            super.setBreadcrumb()
+            return
+        }
+        binding.ariane.visibility = View.GONE
+        val title = when {
+            isRootDirectory -> getString(when (pickerType) {
+                PickerType.SUBTITLE -> R.string.subtitle_select
+                PickerType.SETTINGS -> R.string.restore_settings
+                PickerType.SOUNDFONT -> R.string.soundfont
+                PickerType.EQUALIZER -> R.string.equalizer
+            })
+            mrl?.removeFileScheme() == AndroidDevices.EXTERNAL_PUBLIC_DIRECTORY -> getString(R.string.internal_memory)
+            else -> mrl?.toUri()?.lastPathSegment.orEmpty()
+        }
+        host.showTvPath(title)
     }
 
     override fun onStart() {
@@ -123,7 +147,11 @@ class FilePickerFragment : FileBrowserFragment(), BrowserContainer<MediaLibraryI
             mrl?.removeFileScheme() == AndroidDevices.EXTERNAL_PUBLIC_DIRECTORY -> {
                 mrl = null
                 isRootDirectory = true
-                viewModel.refresh()
+                if (tvPicker != null) {
+                    requireActivity().supportFragmentManager.beginTransaction()
+                        .replace(R.id.fragment_placeholder, FilePickerFragment(), "picker")
+                        .commit()
+                } else viewModel.refresh()
             }
             mrl != null -> {
                 val mw = MLServiceLocator.getAbstractMediaWrapper(FileUtils.getParent(mrl)?.toUri())

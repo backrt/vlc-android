@@ -37,6 +37,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.content.getSystemService
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleService
@@ -104,6 +105,7 @@ import org.videolan.vlc.util.cleanupWatchNextList
 import org.videolan.vlc.util.scanAllowed
 
 private const val TAG = "VLC/MediaParsingService"
+const val KEY_TV_INITIAL_SCAN_PENDING = "tv_initial_scan_pending"
 
 class MediaParsingService : LifecycleService(), DevicesDiscoveryCb {
 
@@ -228,7 +230,7 @@ class MediaParsingService : LifecycleService(), DevicesDiscoveryCb {
                 val upgrade = intent.getBooleanExtra(EXTRA_UPGRADE, false)
                 val parse = intent.getBooleanExtra(EXTRA_PARSE, true)
                 val removeDevices = intent.getBooleanExtra(EXTRA_REMOVE_DEVICE, false)
-                setupMedialibrary(upgrade, parse, removeDevices)
+                actions.trySend(Init(upgrade, parse, removeDevices))
             }
             ACTION_RELOAD -> actions.trySend(Reload(intent.getStringExtra(EXTRA_PATH)))
             ACTION_FORCE_RELOAD -> actions.trySend(ForceReload)
@@ -312,15 +314,8 @@ class MediaParsingService : LifecycleService(), DevicesDiscoveryCb {
         }
     }
 
-    private fun setupMedialibrary(upgrade: Boolean, parse: Boolean, removeDevices:Boolean) {
-        if (medialibrary.isInitiated) {
-            medialibrary.resumeBackgroundOperations()
-            if (parse && !scanActivated) actions.trySend(StartScan(upgrade))
-        } else actions.trySend(Init(upgrade, parse, removeDevices))
-    }
-
     private suspend fun initMedialib(parse: Boolean, context: Context, shouldInit: Boolean, upgrade: Boolean, removeDevices: Boolean) {
-        checkNewDevicesForDialog(context, parse, removeDevices)
+        checkNewDevicesForDialog(context, parse && !Settings.showTvUi, removeDevices)
         if (upgrade) medialibrary.forceParserRetry()
         medialibrary.start()
         if (parse) startScan(shouldInit, upgrade)
@@ -352,11 +347,12 @@ class MediaParsingService : LifecycleService(), DevicesDiscoveryCb {
 
     private fun startScan(shouldInit: Boolean, upgrade: Boolean) {
         scanActivated = true
+        val initialTvScan = Settings.showTvUi && settings.getBoolean(KEY_TV_INITIAL_SCAN_PENDING, false)
         if (MLServiceLocator.getLocatorMode() == MLServiceLocator.LocatorMode.TESTS) {
             (medialibrary as StubMedialibrary).loadJsonData(Util.readAsset("basic_stub.json", ""))
         }
         when {
-            shouldInit -> {
+            shouldInit || initialTvScan -> {
                 for (folder in Medialibrary.getBanList())
                     medialibrary.banFolder(AndroidDevices.EXTERNAL_PUBLIC_DIRECTORY + folder)
                 if (preselectedStorages.isEmpty()) {
@@ -368,6 +364,7 @@ class MediaParsingService : LifecycleService(), DevicesDiscoveryCb {
                     }
                     preselectedStorages.clear()
                 }
+                if (initialTvScan) settings.edit { remove(KEY_TV_INITIAL_SCAN_PENDING) }
             }
             upgrade -> {
                 //refresh has already be done in [MediaParsingService.initMedialib]
@@ -540,7 +537,12 @@ class MediaParsingService : LifecycleService(), DevicesDiscoveryCb {
             }
             is Init -> {
                 if (medialibrary.isInitiated) {
-                    exitCommand()
+                    medialibrary.resumeBackgroundOperations()
+                    // A permission grant can queue a scan while an earlier request initializes the DB.
+                    if (action.parse && !scanActivated) {
+                        addDevices(this@MediaParsingService, removeDevices = false)
+                        startScan(shouldInit = false, upgrade = action.upgrade)
+                    } else exitCommand()
                 } else {
                     val context = this@MediaParsingService
                     var shouldInit = !dbExists()
@@ -561,11 +563,6 @@ class MediaParsingService : LifecycleService(), DevicesDiscoveryCb {
                         else exitCommand()
                     } else exitCommand()
                 }
-            }
-            is StartScan -> {
-                scanActivated = true
-                addDevices(this@MediaParsingService, removeDevices = false)
-                startScan(false, action.upgrade)
             }
             UpdateStorages -> updateStorages()
             is Reload -> reload(action.path)
@@ -614,7 +611,6 @@ private sealed class MLAction
 private class DiscoverStorage(val path: String) : MLAction()
 private class DiscoverFolder(val path: String) : MLAction()
 private class Init(val upgrade: Boolean, val parse: Boolean, val removeDevices:Boolean) : MLAction()
-private class StartScan(val upgrade: Boolean) : MLAction()
 private object UpdateStorages : MLAction()
 private class Reload(val path: String?) : MLAction()
 private object ForceReload : MLAction()

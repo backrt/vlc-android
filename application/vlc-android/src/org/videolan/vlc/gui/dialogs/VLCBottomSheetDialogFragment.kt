@@ -23,6 +23,8 @@ import kotlinx.coroutines.launch
 import org.videolan.resources.AndroidDevices
 import org.videolan.tools.Settings
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.TvModalDialog
+import org.videolan.vlc.gui.video.VideoPlayerActivity
 import org.videolan.vlc.gui.applyTvDialogChrome
 import org.videolan.vlc.gui.tvUiConfiguration
 import org.videolan.vlc.gui.video.VideoPlayerActivity.Companion.videoRemoteFlow
@@ -31,6 +33,10 @@ import org.videolan.vlc.util.isTalkbackIsEnabled
 abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
 
     protected open val cinemaTvDialog = false
+    protected open val floatingTvPanel = false
+    protected open val tvModalWidth: Int? = null
+    protected open val blurTvModal = false
+    protected val useTvModal get() = Settings.showTvUi && tvModalWidth != null
     protected val useCinemaTvDialog get() = cinemaTvDialog && Settings.showTvUi
     private var tvDialogOrigin: View? = null
 
@@ -38,7 +44,7 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
         if (Settings.showTvUi) inflater else layoutInflater
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (useCinemaTvDialog) tvDialogOrigin = requireActivity().currentFocus
+        if (useCinemaTvDialog || useTvModal) tvDialogOrigin = requireActivity().currentFocus
         super.onCreate(savedInstanceState)
     }
 
@@ -89,8 +95,9 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        if (useTvModal) return
         lifecycleScope.launchWhenStarted {
-            if (useCinemaTvDialog) dialog?.applyTvDialogChrome(requireActivity())
+            if (useCinemaTvDialog) dialog?.applyTvDialogChrome(requireActivity(), floatingTvPanel)
             else dialog?.window?.setLayout(resources.getDimensionPixelSize(R.dimen.default_context_width), ViewGroup.LayoutParams.MATCH_PARENT)
             dialog?.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let {
                 val bsb = BottomSheetBehavior.from(it)
@@ -105,6 +112,11 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
     }
 
     final override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
+        tvModalWidth?.let { width ->
+            if (Settings.showTvUi) return TvModalDialog(requireActivity(), width).apply {
+                if (blurTvModal && requireActivity() !is VideoPlayerActivity) useFrostedGlass()
+            }
+        }
         val bottomSheetDialog = if (Settings.showTvUi) {
             BottomSheetDialog(requireActivity(), R.style.Theme_CineVault_Tv_BottomSheet)
         } else super.onCreateDialog(savedInstanceState) as BottomSheetDialog
@@ -119,6 +131,7 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
 
     override fun onGetLayoutInflater(savedInstanceState: Bundle?): LayoutInflater {
         val inflater = super.onGetLayoutInflater(savedInstanceState)
+        (dialog as? TvModalDialog)?.let { return it.contentInflater }
         if (!useCinemaTvDialog || dialog == null) return inflater
 
         // The dialog window needs the host Activity's WindowManager. Scale only its content.
@@ -163,7 +176,7 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
 
 
     override fun onConfigurationChanged(newConfig: Configuration) {
-        if (!needToManageOrientation()) {
+        if (useTvModal || !needToManageOrientation()) {
             super.onConfigurationChanged(newConfig)
             return
         }

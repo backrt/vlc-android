@@ -49,7 +49,7 @@ enum class SliderValueDisplay {
  * Kind of value typed in a [SettingItem.Input], to show the matching keyboard.
  */
 enum class InputKind {
-    TEXT, NUMBER, SIGNED_DECIMAL
+    TEXT, NUMBER, SIGNED_DECIMAL, PASSWORD, URL
 }
 
 /**

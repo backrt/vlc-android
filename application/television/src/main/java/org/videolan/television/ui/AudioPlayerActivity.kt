@@ -23,8 +23,7 @@
  */
 package org.videolan.television.ui
 
-import org.videolan.vlc.BuildConfig
-import org.videolan.television.showcase.TvShowcaseCatalogProvider
+import org.videolan.television.ui.nativeview.installCinemaAmbient
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -32,13 +31,8 @@ import android.os.Bundle
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineStart
@@ -54,10 +48,10 @@ import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.resources.AndroidDevices
 import org.videolan.resources.util.parcelable
 import org.videolan.resources.util.parcelableList
-import org.videolan.television.ui.compose.composable.screens.ShowcaseAudioPlayer
-import org.videolan.television.ui.compose.composable.screens.TVAudioPlayer
-import org.videolan.television.ui.compose.theme.VlcTVTheme
-import org.videolan.television.viewmodel.MainActivityViewModel
+import org.videolan.television.showcase.TvShowcaseCatalogProvider
+import org.videolan.television.ui.nativeview.AudioPlaybackUi
+import org.videolan.television.ui.preferences.SettingsViewModel
+import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.dialogs.CONFIRM_BOOKMARK_RENAME_DIALOG_RESULT
@@ -72,10 +66,7 @@ import org.videolan.vlc.gui.video.VideoPlayerActivity
 import org.videolan.vlc.media.MediaUtils
 import org.videolan.vlc.media.PlaylistManager
 import org.videolan.vlc.media.PlaylistManager.Companion.hasMedia
-import org.videolan.vlc.repository.EqualizerRepository
 import org.videolan.vlc.viewmodels.BookmarkModel
-import org.videolan.vlc.viewmodels.EqualizerViewModel
-import org.videolan.vlc.viewmodels.EqualizerViewModelFactory
 import org.videolan.vlc.viewmodels.PlaylistModel
 import kotlin.math.absoluteValue
 
@@ -85,34 +76,27 @@ class AudioPlayerActivity : DefaultTvActivity(), KeycodeListener, PlaybackServic
 
     private var lastMove = 0L
     private val model: PlaylistModel by viewModels()
-    private val mainActivityViewModel: MainActivityViewModel by viewModels()
-    private val equalizerViewModel: EqualizerViewModel by viewModels {
-        EqualizerViewModelFactory(this, EqualizerRepository.getInstance(application))
-    }
+    private val settingsModel: SettingsViewModel by viewModels()
+    private lateinit var player: AudioPlaybackUi
     private val bookmarkModel by lazy(LazyThreadSafetyMode.NONE) { BookmarkModel.get(this) }
     private val playerKeyListenerDelegate by lazy(LazyThreadSafetyMode.NONE) { PlayerKeyListenerDelegate(this) }
     private var playbackStarted = false
     private var service: PlaybackService? = null
-    private var showcaseId by mutableStateOf<String?>(null)
+    private var showcaseId: String? = null
     private var observesPlayback = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
-
+        player = AudioPlaybackUi(this, model, bookmarkModel, { settingsModel },
+            onFinalQueueRemoval = { playbackStarted = false }, onDemoFile = ::openDemoFile)
+        setContentView(player.view)
+        installCinemaAmbient()
         applyPlaybackIntent(intent, startRequestedMedia = savedInstanceState == null)
-        setContent {
-            VlcTVTheme(cinema = true) {
-                val demo = showcaseId
-                if (demo != null) {
-                    ShowcaseAudioPlayer(demo, onBack = ::finish, onPlayFile = ::openDemoFile)
-                } else TVAudioPlayer(
-                    mainActivityViewModel, model, bookmarkModel, equalizerViewModel, onBack = ::finish,
-                    onFinalQueueRemoval = { playbackStarted = false },
-                )
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!player.back()) finish()
             }
-        }
+        })
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -127,6 +111,7 @@ class AudioPlayerActivity : DefaultTvActivity(), KeycodeListener, PlaybackServic
         } else null
         if (demo != null || showcaseId != null) playbackStarted = false
         showcaseId = demo
+        player.show(demo)
         if (demo != null) return
 
         observePlayback()
@@ -194,7 +179,7 @@ class AudioPlayerActivity : DefaultTvActivity(), KeycodeListener, PlaybackServic
     override fun isReady() = showcaseId == null
     override fun isReadyForDirectional() = showcaseId == null
 
-    override fun showAdvancedOptions() { mainActivityViewModel.setShowAudioOptions(true) }
+    override fun showAdvancedOptions() { player.showOptions() }
     override fun previous() { model.previous(false) }
     override fun next() { model.next() }
     override fun togglePlayPause() { model.togglePlayPause() }
@@ -210,7 +195,7 @@ class AudioPlayerActivity : DefaultTvActivity(), KeycodeListener, PlaybackServic
     override fun bookmark() {
         bookmarkModel.addBookmark(this)
         UiTools.snackerConfirm(this, getString(R.string.bookmark_added), confirmMessage = R.string.show) {
-            model.showBookmarks.value = true
+            player.openBookmarks()
         }
     }
 
@@ -233,7 +218,7 @@ class AudioPlayerActivity : DefaultTvActivity(), KeycodeListener, PlaybackServic
     override fun update() {}
     override fun onMediaEvent(event: IMedia.Event) {}
     override fun onMediaPlayerEvent(event: MediaPlayer.Event) {
-        if (showcaseId == null && event.type == MediaPlayer.Event.Playing) playbackStarted = true
+        if (showcaseId == null && event.type == MediaPlayer.Event.Playing && model.hasMedia) playbackStarted = true
     }
 
     override fun onResumeToVideoClick() {

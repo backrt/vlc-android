@@ -24,36 +24,43 @@
 
 package org.videolan.television.ui
 
+import org.videolan.television.ui.nativeview.installCinemaAmbient
 import android.os.Bundle
 import android.util.Log
+import android.view.Gravity
 import android.view.KeyEvent
-import androidx.activity.compose.setContent
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.activity.viewModels
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.livedata.observeAsState
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import dagger.hilt.android.AndroidEntryPoint
-import org.videolan.television.ui.compose.composable.screens.PIN_LENGTH
-import org.videolan.television.ui.compose.composable.screens.PinCodeScreen
-import org.videolan.television.ui.compose.theme.VlcTVSettingsTheme
+import org.videolan.television.ui.nativeview.CinemaNativeRow
+import org.videolan.television.ui.nativeview.CinemaNativeRowsView
+import org.videolan.television.ui.nativeview.CinemaStyle
+import org.videolan.television.ui.nativeview.CinemaVerticalSelection
+import org.videolan.television.ui.nativeview.cinemaButton
+import org.videolan.television.ui.nativeview.cinemaText
+import org.videolan.television.ui.nativeview.dp
+import org.videolan.vlc.R
 import org.videolan.vlc.gui.PIN_CODE_REASON
 import org.videolan.vlc.gui.PinCodeReason
 import org.videolan.vlc.gui.PinStep
 import org.videolan.vlc.gui.SafeModeModel
 
 private const val TAG = "VLC/PinCodeTvActivity"
+internal const val TV_PIN_LENGTH = 4
 
-/**
- * TV version of PinCodeActivity: same intent, same result, same PIN storage ([SafeModeModel])
- */
+/** Uses the same Intent, results and SafeModeModel as the shared PIN Activity. */
 @AndroidEntryPoint
 class PinCodeTvActivity : DefaultTvActivity() {
-
     private lateinit var reason: PinCodeReason
     private val model: SafeModeModel by viewModels { SafeModeModel.Factory(this, reason) }
-    private var pin by mutableStateOf("")
-    private var unlocked by mutableStateOf(false)
+    private val input = TvPinInput()
+    private lateinit var screen: PinPadView
+    private var unlocked = false
+    private var initialFocus = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,77 +70,198 @@ class PinCodeTvActivity : DefaultTvActivity() {
             finish()
             return
         }
-
+        screen = PinPadView(this, reason)
+        screen.onDigit = ::addDigit
+        screen.onDelete = ::deleteDigit
+        setContentView(screen)
+        installCinemaAmbient()
         model.step.observe(this) { step ->
+            input.ready()
             when {
                 step == PinStep.EXIT -> finish()
-                step in arrayOf(PinStep.INVALID, PinStep.ENTER_EXISTING) -> {}
-                reason == PinCodeReason.CHECK -> {
+                step == PinStep.LOGIN_SUCCESS && reason == PinCodeReason.CHECK -> {
                     setResult(RESULT_OK)
                     finish()
                 }
-                reason == PinCodeReason.UNLOCK -> {
-                    setResult(RESULT_OK)
+                step == PinStep.LOGIN_SUCCESS && reason == PinCodeReason.UNLOCK -> {
                     unlocked = true
+                    setResult(RESULT_OK)
+                    screen.showUnlocked()
                 }
+                step == PinStep.ENTER_NEW && reason in listOf(PinCodeReason.CHECK, PinCodeReason.UNLOCK) -> finish()
+                else -> screen.render(step, input.length)
             }
         }
+    }
 
-        setContent {
-            VlcTVSettingsTheme {
-                val step by model.step.observeAsState(PinStep.ENTER_EXISTING)
-                PinCodeScreen(
-                    reason = reason,
-                    step = step,
-                    pin = pin,
-                    unlocked = unlocked,
-                    onDigit = ::addDigit,
-                    onDelete = ::deleteDigit,
-                    onNext = ::next,
-                    onCancel = ::finish,
-                    onDone = ::finish
-                )
-            }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || !::screen.isInitialized) return
+        screen.post {
+            if (unlocked) screen.showUnlocked()
+            else if (initialFocus && screen.focusKeypad()) initialFocus = false
         }
+    }
+
+    override fun onDestroy() {
+        if (::screen.isInitialized) screen.release()
+        super.onDestroy()
     }
 
     private fun addDigit(digit: Int) {
-        if (unlocked || pin.length >= PIN_LENGTH) return
-        pin += digit
-        if (pin.length == PIN_LENGTH) next()
+        if (unlocked || isFinishing) return
+        val code = input.add(digit)
+        if (code != null) {
+            val step = model.step.value
+            if (step == PinStep.RE_ENTER || step == PinStep.NO_MATCH) {
+                if (model.checkMatch(code)) {
+                    model.savePin(code)
+                    setResult(RESULT_OK)
+                    finish()
+                }
+            } else model.nextStep(code)
+        }
+        screen.render(model.step.value ?: PinStep.ENTER_EXISTING, input.length)
     }
 
     private fun deleteDigit() {
-        if (!unlocked) pin = pin.dropLast(1)
+        if (unlocked) return
+        input.delete()
+        screen.render(model.step.value ?: PinStep.ENTER_EXISTING, input.length)
     }
 
-    /**
-     * Send the typed PIN to the model and clear it
-     */
-    private fun next() {
-        val code = pin
-        pin = ""
-        if (model.step.value == PinStep.RE_ENTER || model.step.value == PinStep.NO_MATCH) {
-            if (model.checkMatch(code)) {
-                model.savePin(code)
-                setResult(RESULT_OK)
-                finish()
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!::screen.isInitialized || !event.hasNoModifiers()) return super.dispatchKeyEvent(event)
+        val digit = pinDigitForKey(event.keyCode)
+        if (digit != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) addDigit(digit)
+            return true
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_DEL || event.keyCode == KeyEvent.KEYCODE_FORWARD_DEL) {
+            if (event.action == KeyEvent.ACTION_DOWN) deleteDigit()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+}
+
+internal fun pinDigitForKey(keyCode: Int): Int? = when (keyCode) {
+    in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_0
+    in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> keyCode - KeyEvent.KEYCODE_NUMPAD_0
+    else -> null
+}
+
+internal class TvPinInput {
+    private var digits = ""
+    private var submitting = false
+    val length get() = digits.length
+
+    fun add(digit: Int): String? {
+        if (submitting || digit !in 0..9) return null
+        digits += digit
+        if (digits.length < TV_PIN_LENGTH) return null
+        val result = digits
+        digits = ""
+        submitting = true
+        return result
+    }
+
+    fun delete() {
+        if (!submitting) digits = digits.dropLast(1)
+    }
+
+    fun ready() { submitting = false }
+}
+
+private class PinPadView(activity: PinCodeTvActivity, reason: PinCodeReason) : FrameLayout(activity) {
+    var onDigit: (Int) -> Unit = {}
+    var onDelete: () -> Unit = {}
+    private val keypad = CinemaNativeRowsView(context)
+    private val focus = CinemaVerticalSelection()
+    private val panel = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        background = CinemaStyle.trough(context)
+        val padding = context.dp(18)
+        setPadding(padding, padding, padding, padding)
+    }
+    private val stepLabel = context.cinemaText(size = 21f).apply {
+        gravity = Gravity.CENTER
+        accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    private val indicators = LinearLayout(context).apply { gravity = Gravity.CENTER }
+    private val dots = List(TV_PIN_LENGTH) { View(context).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO } }
+    private val done = context.cinemaButton(context.getText(R.string.done), accent = true, onClick = activity::finish).apply {
+        isFocusableInTouchMode = true
+        visibility = GONE
+    }
+
+    init {
+        val safeInset = context.dp(48)
+        setPadding(safeInset, safeInset, safeInset, safeInset)
+        val reasonTitle = when (reason) {
+            PinCodeReason.FIRST_CREATION -> R.string.pin_code_reason_create
+            PinCodeReason.MODIFY -> R.string.pin_code_reason_modify
+            else -> R.string.pin_code_reason_check
+        }
+        panel.addView(context.cinemaText(context.getText(reasonTitle), 15f, CinemaStyle.Muted).apply {
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        panel.addView(stepLabel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(8) })
+        dots.forEach { dot ->
+            indicators.addView(dot, LinearLayout.LayoutParams(context.dp(14), context.dp(14)).apply {
+                setMargins(context.dp(6), 0, context.dp(6), 0)
+            })
+        }
+        panel.addView(indicators, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(40)))
+        panel.addView(keypad, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(178) + keypad.paddingBottom))
+        panel.addView(done, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = context.dp(16) })
+        addView(panel, LayoutParams(context.dp(356), WRAP_CONTENT, Gravity.CENTER))
+
+        val gap = context.dp(6)
+        val cell = (context.dp(356) - context.dp(18) * 2 - gap * 2) / 3
+        keypad.configure(3, cell, gap, gap, 0, 0)
+        keypad.sizeCells(cell, context.dp(40), focusableBounds = false)
+        keypad.onClick = { key ->
+            when (key) {
+                "delete" -> onDelete()
+                "cancel" -> activity.finish()
+                else -> onDigit(key.toInt())
             }
-            return
         }
-        model.nextStep(code)
+        keypad.update((1..9).map { CinemaNativeRow(it.toString(), it.toString(), centered = true) } + listOf(
+            CinemaNativeRow("cancel", context.getString(R.string.cancel), centered = true),
+            CinemaNativeRow("0", "0", centered = true),
+            CinemaNativeRow("delete", context.getString(R.string.delete), centered = true),
+        ), focus)
+        render(PinStep.ENTER_EXISTING, 0)
     }
 
-    /**
-     * Type the PIN with the remote / keyboard digits
-     */
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        when (keyCode) {
-            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> addDigit(keyCode - KeyEvent.KEYCODE_0)
-            in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> addDigit(keyCode - KeyEvent.KEYCODE_NUMPAD_0)
-            KeyEvent.KEYCODE_DEL -> deleteDigit()
-            else -> return super.onKeyDown(keyCode, event)
+    fun focusKeypad() = focus.enter()
+
+    fun render(step: PinStep, length: Int) {
+        stepLabel.setText(when (step) {
+            PinStep.ENTER_NEW -> R.string.safe_mode_new_pin
+            PinStep.RE_ENTER -> R.string.safe_mode_re_pin
+            PinStep.NO_MATCH -> R.string.safe_mode_no_match
+            PinStep.INVALID -> R.string.safe_mode_invalid_pin
+            else -> R.string.safe_mode_pin
+        })
+        stepLabel.setTextColor(if (step == PinStep.INVALID || step == PinStep.NO_MATCH) CinemaStyle.Danger else CinemaStyle.Text)
+        dots.forEachIndexed { index, view ->
+            view.background = CinemaStyle.button(context, 10f, accent = index <= length)
         }
-        return true
     }
+
+    fun showUnlocked() {
+        stepLabel.setText(R.string.pin_unlock_success)
+        stepLabel.setTextColor(CinemaStyle.Text)
+        indicators.visibility = GONE
+        keypad.visibility = GONE
+        done.visibility = VISIBLE
+        keypad.disarmFocus()
+        done.requestFocus()
+    }
+
+    fun release() = keypad.release()
 }

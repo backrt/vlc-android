@@ -17,8 +17,14 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDE
 import com.google.android.material.color.MaterialColors
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.DialogDuplicationWarningBinding
+import org.videolan.vlc.gui.TvModalAction
+import org.videolan.vlc.gui.applyTvModalBody
+import org.videolan.vlc.gui.applyTvModalButton
+import org.videolan.vlc.gui.applyTvModalHeading
+import org.videolan.vlc.gui.tvModalScroll
 
 class DuplicationWarningDialog : VLCBottomSheetDialogFragment(), View.OnClickListener {
+    override val tvModalWidth = 680
 
     override fun getDefaultState(): Int = STATE_EXPANDED
 
@@ -46,8 +52,14 @@ class DuplicationWarningDialog : VLCBottomSheetDialogFragment(), View.OnClickLis
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        binding = DialogDuplicationWarningBinding.inflate(layoutInflater, container, false)
-        return binding.root
+        binding = DialogDuplicationWarningBinding.inflate(contentInflater(inflater), container, false)
+        if (!useTvModal) return binding.root
+        binding.primaryTextview.applyTvModalHeading()
+        binding.secondaryTextview.applyTvModalBody()
+        binding.cancelButton.applyTvModalButton()
+        binding.addNewButton.applyTvModalButton(TvModalAction.PRIMARY)
+        binding.addAllButton.applyTvModalButton()
+        return binding.root.tvModalScroll()
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {

@@ -243,4 +243,11 @@
             android:layout="@layout/player_screenshot" />
 
 
+    <include
+            layout="@layout/tv_player_unlock"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="48dp" />
+
 </FrameLayout>

@@ -27,12 +27,17 @@
         <provider android:name="me.jessyan.autosize.InitProvider" tools:node="remove" />
         <activity
                 android:name=".ui.MainActivity"
-                android:exported="false"
+                android:exported="true"
                 android:label="@string/app_name"
                 android:launchMode="singleTask"
                 android:screenOrientation="landscape"
-                android:theme="@style/Theme.VLC.TV.Copper"
-                tools:ignore="LockedOrientationActivity" />
+                android:theme="@style/Theme.VLC.TV.Copper.Home"
+                tools:ignore="LockedOrientationActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
         <activity
                 android:name=".ui.MediaInfoActivity"
                 android:exported="false"
@@ -54,12 +59,6 @@
                 android:name=".ui.AudioCategoryActivity"
                 android:label="@string/app_name"
                 android:theme="@style/Theme.VLC.TV.Copper"
-                tools:ignore="LockedOrientationActivity" />
-        <activity
-                android:name=".ui.OnboardingActivity"
-                android:label="@string/app_name"
-                android:screenOrientation="landscape"
-                android:theme="@style/Theme.VLC.TV.Copper.Onboarding"
                 tools:ignore="LockedOrientationActivity" />
         <activity
                 android:name=".ui.StreamActivity"

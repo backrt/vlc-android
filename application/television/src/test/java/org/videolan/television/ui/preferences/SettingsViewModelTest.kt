@@ -34,12 +34,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.test.runCurrent
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.videolan.tools.LocaleUtils
+import org.videolan.television.R as TvR
+import org.videolan.television.metadata.PosterScraperPreferences
+import org.videolan.television.metadata.PosterScraperSettings
 import org.videolan.vlc.gui.preferences.PreferenceVisibilityManager
 import org.videolan.vlc.gui.preferences.search.PreferenceItem
 import org.videolan.vlc.gui.preferences.search.PreferenceParser
@@ -61,6 +65,8 @@ class SettingsViewModelTest {
     private val resources: Resources = mockk(relaxed = true)
     private val actionHandler: SettingsActionHandler = mockk(relaxed = true)
 
+    private val posterPreferences = mockk<PosterScraperPreferences>()
+    private var posterValues = PosterScraperSettings()
     private lateinit var viewModel: SettingsViewModel
 
     /**
@@ -104,7 +110,15 @@ class SettingsViewModelTest {
         // Mock visibility manager to show everything by default
         every { PreferenceVisibilityManager.isPreferenceVisible(any(), any(), any()) } returns true
 
-        viewModel = SettingsViewModel(application, localizedContext, settings, actionHandler)
+        coEvery { posterPreferences.read() } answers { posterValues }
+        coEvery { posterPreferences.change(any()) } answers {
+            posterValues = firstArg<(PosterScraperSettings) -> PosterScraperSettings>()(posterValues)
+            posterValues
+        }
+        coEvery { posterPreferences.setTmdbCredentials(any(), any()) } answers {
+            posterValues = posterValues.copy(hasTmdbCredentials = args.any { !it?.toString().isNullOrBlank() })
+        }
+        viewModel = SettingsViewModel(application, localizedContext, settings, actionHandler, posterPreferences)
     }
 
     /**
@@ -155,6 +169,88 @@ class SettingsViewModelTest {
         
         assertEquals(1, results.size)
         assertEquals("auto_rescan", results[0].key)
+    }
+
+    @Test
+    fun nativeOnlySettingsCanBeSearchedAndOpenedAtTheirRow() = runTest {
+        val update = SettingItem.Action(KEY_ACTION_APP_UPDATE, org.videolan.television.R.string.tv_update_title)
+        every { localizedContext.getString(update.title) } returns "App update"
+        val general = SettingCategory(org.videolan.vlc.R.string.general, listOf(update))
+        val search = SettingCategory(org.videolan.vlc.R.string.search, emptyList())
+        viewModel.setCategories(listOf(search, general))
+        viewModel.selectCategory(search)
+        viewModel.setSearchQuery(" update ")
+
+        val result = viewModel.searchResults.first { it.isNotEmpty() }.single()
+        viewModel.init(result)
+
+        assertEquals(general.title, viewModel.selectedCategory.value?.title)
+        assertEquals(KEY_ACTION_APP_UPDATE, viewModel.pendingFocusKey.value)
+        viewModel.consumeFocusKey()
+        assertEquals(null, viewModel.pendingFocusKey.value)
+    }
+
+    @Test
+    fun posterSettingsWriteThroughAndKeepWifiDependencyAndCredentialsMasked() = runTest {
+        val items = posterSettingsItems().associateBy { it.key }
+        val wifi = items.getValue(PosterSettingKey.WifiOnly) as SettingItem.Toggle
+        val online = items.getValue(PosterSettingKey.Online) as SettingItem.Toggle
+        val credential = items.getValue(PosterSettingKey.Credentials) as SettingItem.Input
+        val mirror = items.getValue(PosterSettingKey.ApiMirror)
+        every { localizedContext.getString(TvR.string.tv_poster_tmdb_configured) } returns "••••••••"
+        every { localizedContext.getString(TvR.string.tv_poster_tmdb_unconfigured) } returns "未配置"
+        runCurrent()
+        assertTrue(viewModel.isEnabled(wifi))
+        assertTrue(viewModel.getBooleanValue(wifi))
+        viewModel.updateBooleanSetting(localizedContext, online, false)
+        runCurrent()
+        assertEquals(false, viewModel.isEnabled(wifi))
+        assertEquals(false, posterValues.onlineAutomatic)
+
+        assertEquals("未配置", viewModel.getSummary(credential))
+        viewModel.updateStringSetting(localizedContext, credential, "test-private-key")
+        runCurrent()
+        assertEquals("••••••••", viewModel.getSummary(credential))
+        assertEquals("", viewModel.getStringValue(credential))
+        assertTrue(settings.all.values.none { it == "test-private-key" })
+        coVerify { posterPreferences.setTmdbCredentials(apiKey = "test-private-key") }
+
+        viewModel.updateStringSetting(localizedContext, mirror, "https://mirror.example")
+        runCurrent()
+        assertEquals("https://mirror.example", viewModel.getStringValue(mirror))
+        viewModel.updateStringSetting(localizedContext, mirror, "")
+        runCurrent()
+        assertEquals(PosterScraperSettings.DEFAULT_TMDB_API, viewModel.getStringValue(mirror))
+        assertEquals(TvR.string.tv_poster_https_required, validatePosterInput(mirror.key, "http://mirror.example"))
+    }
+
+    @Test
+    fun posterAndTmdbSearchLocateGeneralMediaLibraryRows() = runTest {
+        val items = posterSettingsItems()
+        every { localizedContext.getString(TvR.string.tv_poster_group) } returns "海报与影片刮削"
+        every { localizedContext.getString(TvR.string.tv_poster_tmdb_credentials) } returns "TMDB API Key"
+        val general = SettingCategory(org.videolan.vlc.R.string.general, items)
+        viewModel.setCategories(listOf(general))
+        for (query in listOf("海报", "刮削", "TMDB")) {
+            viewModel.setSearchQuery(query)
+            val row = viewModel.searchResults.first { results ->
+                results.any { it.key == PosterSettingKey.Credentials && it.matchesSettingsQuery(query) }
+            }.first { it.key == PosterSettingKey.Credentials }
+            viewModel.init(row)
+            assertEquals(general.title, viewModel.selectedCategory.value?.title)
+            assertEquals(PosterSettingKey.Credentials, viewModel.pendingFocusKey.value)
+        }
+    }
+
+    @Test
+    fun nativeRowsObservePreferenceChangesWithoutChangingCategories() = runTest {
+        val previous = viewModel.preferenceChanges.value
+        val category = viewModel.selectedCategory.value
+
+        settings.edit().putBoolean("auto_rescan", false).apply()
+
+        assertTrue(viewModel.preferenceChanges.value > previous)
+        assertEquals(category, viewModel.selectedCategory.value)
     }
 
     /**

@@ -61,6 +61,7 @@ const val KEY_IN_MEDIALIB = "key_in_medialib"
 class StorageBrowserFragment : FileBrowserFragment(), BrowserContainer<MediaLibraryItem>, IStorageFragmentDelegate by StorageFragmentDelegate() {
 
     override var scannedDirectory = false
+    private val tvStorage get() = (activity as? SecondaryActivity)?.tvLibraryFolders == true
     private var snack: com.google.android.material.snackbar.Snackbar? = null
     private var alertDialog: AlertDialog? = null
     // This fragment should never be displayed in cards. Forcing to false
@@ -93,7 +94,13 @@ class StorageBrowserFragment : FileBrowserFragment(), BrowserContainer<MediaLibr
     @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        if (isRootDirectory && Settings.showTvUi) {
+        if (tvStorage) {
+            view.background = null
+            binding.networkList.applyTvStorageList()
+            binding.browserFastScroller.visibility = View.GONE
+            binding.swipeLayout.setColorSchemeColors(requireContext().getColor(R.color.tv_player_copper))
+        }
+        if (isRootDirectory && Settings.showTvUi && requireActivity() !is SecondaryActivity) {
             snack = com.google.android.material.snackbar.Snackbar.make(view, R.string.tv_settings_hint, com.google.android.material.snackbar.Snackbar.LENGTH_INDEFINITE)
             if (VlcMigrationHelper.isLolliPopOrLater) snack?.view?.elevation = view.resources.getDimensionPixelSize(R.dimen.audio_player_elevation).toFloat()
         }
@@ -101,6 +108,10 @@ class StorageBrowserFragment : FileBrowserFragment(), BrowserContainer<MediaLibr
 
     override fun setupBrowser() {
         viewModel = getBrowserModel(TYPE_STORAGE, mrl)
+    }
+
+    override fun setBreadcrumb() {
+        if (tvStorage) binding.ariane.visibility = View.GONE else super.setBreadcrumb()
     }
 
     override fun onStart() {
@@ -163,7 +174,7 @@ class StorageBrowserFragment : FileBrowserFragment(), BrowserContainer<MediaLibr
 
     override fun onMainActionClick(v: View, position: Int, item: MediaLibraryItem) {}
 
-    private fun showAddDirectoryDialog() {
+    internal fun showAddDirectoryDialog() {
         val context = activity
         val builder = AlertDialog.Builder(context!!)
         val input = AppCompatEditText(context)

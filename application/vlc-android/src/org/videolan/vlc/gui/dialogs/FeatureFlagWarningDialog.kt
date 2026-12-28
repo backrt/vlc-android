@@ -29,6 +29,15 @@ import android.widget.TextView
 import androidx.core.os.bundleOf
 import com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.TvModalAction
+import org.videolan.vlc.gui.addTvModalSection
+import org.videolan.vlc.gui.applyTvModalBody
+import org.videolan.vlc.gui.applyTvModalButton
+import org.videolan.vlc.gui.tvModalActions
+import org.videolan.vlc.gui.tvModalButton
+import org.videolan.vlc.gui.tvModalColumn
+import org.videolan.vlc.gui.tvModalScroll
+import org.videolan.vlc.gui.tvModalTitle
 import org.videolan.vlc.gui.view.SwipeToUnlockView
 import org.videolan.vlc.util.FeatureFlag
 
@@ -36,6 +45,8 @@ const val FEATURE_FLAG_WARNING_TITLE = "FEATURE_FLAG_WARNING_TITLE"
 const val FEATURE_FLAG_WARNING_TEXT = "FEATURE_FLAG_WARNING_TEXT"
 
 open class FeatureFlagWarningDialog : VLCBottomSheetDialogFragment() {
+    override val tvModalWidth = 640
+    protected lateinit var tvCancel: View
 
     private lateinit var title: TextView
     private lateinit var warning: TextView
@@ -66,7 +77,8 @@ open class FeatureFlagWarningDialog : VLCBottomSheetDialogFragment() {
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
-        val view = inflater.inflate(R.layout.dialog_feature_flag_warning, container)
+        if (useTvModal) return createTvWarning(inflater, titleString, warningString)
+        val view = inflater.inflate(R.layout.dialog_feature_flag_warning, container, false)
         title = view.findViewById(R.id.title)
         warning = view.findViewById(R.id.warning)
         swipeToEnable = view.findViewById(R.id.swipe_to_enable)
@@ -88,7 +100,34 @@ open class FeatureFlagWarningDialog : VLCBottomSheetDialogFragment() {
         return STATE_EXPANDED
     }
 
-    override fun initialFocusedView(): View = swipeToEnable
+    protected fun createTvWarning(
+        inflater: LayoutInflater, title: String?, message: String?, touchControl: View? = null,
+    ): View {
+        val context = inflater.context
+        val cancel = context.tvModalButton(R.string.cancel) { dismiss() }
+        tvCancel = cancel
+        return context.tvModalColumn().apply {
+            addTvModalSection(context.tvModalTitle(title.orEmpty()))
+            addTvModalSection(TextView(context).apply {
+                text = message
+                applyTvModalBody()
+            }, 10)
+            if (touchControl == null) {
+                val enable = context.tvModalButton(R.string.ok) {
+                    if (::listener.isInitialized) listener.invoke()
+                    dismiss()
+                }
+                addTvModalSection(context.tvModalActions(cancel, enable), 18)
+                enable.applyTvModalButton(TvModalAction.PRIMARY)
+            } else {
+                (touchControl.parent as ViewGroup).removeView(touchControl)
+                addTvModalSection(touchControl, 12)
+                addTvModalSection(context.tvModalActions(cancel), 12)
+            }
+        }.tvModalScroll()
+    }
+
+    override fun initialFocusedView(): View = if (useTvModal) tvCancel else swipeToEnable
 
     override fun needToManageOrientation(): Boolean {
         return true

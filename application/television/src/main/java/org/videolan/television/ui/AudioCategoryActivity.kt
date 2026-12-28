@@ -24,37 +24,43 @@
 
 package org.videolan.television.ui
 
+import org.videolan.television.ui.nativeview.installCinemaAmbient
 import android.os.Bundle
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Modifier
-import androidx.core.view.WindowCompat
+import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.ViewModelProvider
 import dagger.hilt.android.AndroidEntryPoint
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.resources.util.parcelable
-import org.videolan.television.ui.compose.composable.screens.AudioCategoryScreen
-import org.videolan.television.ui.compose.theme.VlcTVTheme
+import org.videolan.television.ui.nativeview.AudioCategoryPage
 import org.videolan.television.util.EXTRA_ITEM
+import org.videolan.vlc.viewmodels.mobile.AlbumSongsViewModel
 
 @AndroidEntryPoint
 class AudioCategoryActivity : DefaultTvActivity() {
+    private var page: AudioCategoryPage? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
+        val item = intent.parcelable<MediaLibraryItem>(EXTRA_ITEM)
+        if (item == null) {
+            finish()
+            return
         }
-        val item = intent?.parcelable<MediaLibraryItem>(EXTRA_ITEM)!!
-        setContent {
-            VlcTVTheme {
-                // A surface container using the 'background' color from the theme
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    AudioCategoryScreen(item)
-                }
+        val model = ViewModelProvider(this, AlbumSongsViewModel.Factory(this, item)).get(AlbumSongsViewModel::class.java)
+        val category = AudioCategoryPage(this, item, model, savedInstanceState)
+        page = category
+        setContentView(category.view)
+        installCinemaAmbient(followMedia = true)
+        category.start()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!category.returnToHeader()) finish()
             }
-        }
+        })
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        page?.saveFocus(outState)
+        super.onSaveInstanceState(outState)
     }
 }

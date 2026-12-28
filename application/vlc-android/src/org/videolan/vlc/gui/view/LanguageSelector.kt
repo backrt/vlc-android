@@ -24,14 +24,28 @@
 
 package org.videolan.vlc.gui.view
 
+import android.app.Activity
 import android.content.Context
 import android.content.DialogInterface
 import android.util.AttributeSet
 import android.view.LayoutInflater
+import android.view.ViewGroup
+import android.widget.CheckBox
+import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.widget.AppCompatCheckBox
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.TvModalDialog
+import org.videolan.vlc.gui.addTvModalSection
+import org.videolan.vlc.gui.applyTvModalButton
+import org.videolan.vlc.gui.applyTvModalCheckBox
+import org.videolan.vlc.gui.tvModalButton
+import org.videolan.vlc.gui.tvModalColumn
+import org.videolan.vlc.gui.tvModalTitle
 
 class LanguageSelector: ConstraintLayout, DialogInterface.OnDismissListener, DialogInterface.OnMultiChoiceClickListener {
     private lateinit var allEntriesOfLanguages: Array<String>
@@ -103,10 +117,63 @@ class LanguageSelector: ConstraintLayout, DialogInterface.OnDismissListener, Dia
         updateBadge()
     }
 
+    internal fun selectedLanguageCodes(): String =
+        selectedIndices.joinToString(", ") { allValuesOfLanguages[it].uppercase() }
+
     private fun updateBadge() {
-        languageText.text =
-            selectedIndices.joinToString(", ") { allValuesOfLanguages[it].uppercase() }
+        languageText.text = selectedLanguageCodes()
     }
+
+    internal fun showTvLanguagePicker(activity: Activity, onClosed: () -> Unit) {
+        val dialog = TvModalDialog(activity, 560)
+        val context = dialog.contentInflater.context
+        val list = RecyclerView(context).apply {
+            layoutManager = LinearLayoutManager(context)
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            adapter = TvLanguagesAdapter()
+        }
+        val content = context.tvModalColumn().apply {
+            addTvModalSection(context.tvModalTitle(resources.getString(R.string.language)))
+            addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                topMargin = context.drawerPx(12)
+            })
+            val done = context.tvModalButton(R.string.done) { dialog.dismiss() }
+            done.applyTvModalButton()
+            addTvModalSection(done, 12)
+        }
+        dialog.setContentView(content)
+        dialog.setOnDismissListener {
+            setSelection(selectedIndices)
+            onClosed()
+        }
+        dialog.show()
+        list.scrollToPosition(selectedIndices.firstOrNull() ?: 0)
+        list.requestFocus()
+    }
+
+    private inner class TvLanguagesAdapter : RecyclerView.Adapter<TvLanguageHolder>() {
+        override fun getItemCount() = allEntriesOfLanguages.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): TvLanguageHolder =
+            TvLanguageHolder(AppCompatCheckBox(parent.context).apply {
+                layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                applyTvModalCheckBox()
+            })
+
+        override fun onBindViewHolder(holder: TvLanguageHolder, position: Int) {
+            holder.checkBox.apply {
+                setOnCheckedChangeListener(null)
+                text = allEntriesOfLanguages[position]
+                isChecked = selection[position]
+                setOnCheckedChangeListener { _, checked ->
+                    val index = holder.bindingAdapterPosition
+                    if (index != RecyclerView.NO_POSITION) selection[index] = checked
+                }
+            }
+        }
+    }
+
+    private class TvLanguageHolder(val checkBox: CheckBox) : RecyclerView.ViewHolder(checkBox)
 
     fun setOnItemsSelectListener(onItemSelectListener: OnItemSelectListener) {
         listener = onItemSelectListener

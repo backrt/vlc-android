@@ -1,15 +1,24 @@
 package org.videolan.vlc.gui.dialogs
 
+import android.content.res.ColorStateList
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.SendChannel
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.SubtitleDownloadItemBinding
+import org.videolan.vlc.gui.applyTvModalBody
+import org.videolan.vlc.gui.applyTvModalListRow
+import org.videolan.vlc.gui.styleTvModalControls
+import org.videolan.vlc.gui.view.drawerPx
 import java.util.Locale
 
-internal class SubtitlesAdapter(private val eventActor: SendChannel<SubtitleEvent>) : RecyclerView.Adapter<SubtitlesAdapter.ViewHolder>() {
+internal class SubtitlesAdapter(
+    private val eventActor: SendChannel<SubtitleEvent>,
+    private val tvModalRows: Boolean,
+) : RecyclerView.Adapter<SubtitlesAdapter.ViewHolder>() {
     var dataset: List<SubtitleItem>? = null
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -35,23 +44,48 @@ internal class SubtitlesAdapter(private val eventActor: SendChannel<SubtitleEven
 
         init {
             itemView.setOnClickListener {
-                dataset?.get(layoutPosition)?.let {
+                dataset?.getOrNull(bindingAdapterPosition)?.let {
                     if(!eventActor.isClosedForSend)
                         eventActor.trySend(SubtitleClick(it)) }
             }
             itemView.setOnLongClickListener {
-                dataset?.get(layoutPosition)?.let {
+                dataset?.getOrNull(bindingAdapterPosition)?.let {
                     if(!eventActor.isClosedForSend)
                         eventActor.trySend(SubtitleLongClick(it))
                 }
                 true
             }
+            if (tvModalRows) {
+                val context = itemView.context
+                val accent = ColorStateList.valueOf(context.getColor(R.color.tv_player_copper))
+                itemView.applyTvModalListRow()
+                itemView.minimumHeight = context.drawerPx(76)
+                itemView.nextFocusRightId = View.NO_ID
+                itemView.nextFocusForwardId = View.NO_ID
+                binding.downloadSub.background = null
+                binding.downloadSub.imageTintList = accent
+                binding.loading.styleTvModalControls()
+                binding.subTitle.textSize = 18f
+                binding.subTitle.maxLines = 2
+                binding.subTitle.ellipsize = android.text.TextUtils.TruncateAt.END
+                binding.language.applyTvModalBody()
+                binding.textView39.setTextColor(context.getColor(R.color.tv_player_text_muted))
+                binding.textView10.setTextColor(context.getColor(R.color.tv_player_danger))
+                binding.view3.visibility = View.GONE
+                listOf(binding.star1, binding.star2, binding.star3, binding.star4, binding.star5).forEach {
+                    it.imageTintList = accent
+                }
+            }
         }
 
         fun bind(subtitleItem: SubtitleItem?) {
             binding.subtitleItem = subtitleItem
-            binding.downloadSub.setOnClickListener { itemView.performClick() }
+            if (!tvModalRows) binding.downloadSub.setOnClickListener { itemView.performClick() }
             binding.executePendingBindings()
+            if (tvModalRows) {
+                binding.downloadSub.isFocusable = false
+                itemView.isSelected = subtitleItem?.state == State.Downloaded
+            }
 
             val context = binding.root.context
             val downloadString = context.getString(when(subtitleItem?.state) {

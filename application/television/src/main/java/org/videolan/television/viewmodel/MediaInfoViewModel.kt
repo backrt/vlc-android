@@ -40,6 +40,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.videolan.libvlc.FactoryManager
@@ -54,6 +57,9 @@ import org.videolan.resources.VLCInstance
 import org.videolan.television.metadata.ArtworkRole
 import org.videolan.television.metadata.MediaMetadataProvider
 import org.videolan.television.metadata.MediaPresentation
+import org.videolan.television.metadata.PosterMetadataRepository
+import org.videolan.television.ui.nativeview.cardMetadata
+import org.videolan.television.ui.nativeview.posterInput
 import org.videolan.vlc.getAllTracks
 import org.videolan.vlc.util.ThumbnailsProvider
 import java.io.File
@@ -63,21 +69,23 @@ import javax.inject.Inject
 class MediaInfoViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val metadata: MediaMetadataProvider,
+    private val posters: PosterMetadataRepository,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow<MediaInfoUiState>(MediaInfoUiState.Loading)
     val uiState: StateFlow<MediaInfoUiState> = _uiState.asStateFlow()
-    private var currentItem: Pair<Long, Int>? = null
+    private data class ItemKey(val id: Long, val type: Int, val uri: Uri?)
+    private var currentItem: ItemKey? = null
     private var loadJob: Job? = null
     private var favoriteJob: Job? = null
 
-    fun setup(id: Long, type: Int) {
-        val key = id to type
+    fun setup(id: Long, type: Int, directMedia: MediaWrapper? = null) {
+        val key = ItemKey(id, type, directMedia?.uri)
         if (key == currentItem && _uiState.value !is MediaInfoUiState.Error) return
         currentItem = key
         loadJob?.cancel()
         _uiState.value = MediaInfoUiState.Loading
         loadJob = viewModelScope.launch {
-            val initial = withContext(Dispatchers.IO) { tryRead { loadItem(id, type) } }
+            val initial = withContext(Dispatchers.IO) { tryRead { loadItem(id, type, directMedia) } }
             if (initial == null) {
                 _uiState.value = MediaInfoUiState.Error
                 return@launch
@@ -86,8 +94,35 @@ class MediaInfoViewModel @Inject constructor(
 
             coroutineScope {
                 launch {
-                    val cover = loadArtwork(initial.item)
-                    updateItem(key) { it.copy(cover = cover) }
+                    val input = initial.item.posterInput()
+                    if (input == null) {
+                        val cover = loadArtwork(initial.item)
+                        updateItem(key) { it.copy(cover = cover) }
+                    } else {
+                        posters.enqueueIfNeeded(input)
+                        posters.metadataVersionFlow.map { posters.cardMetadata(input) }.distinctUntilChanged()
+                            .collectLatest {
+                                val presentation = metadata.describe(initial.item)
+                                updateItem(key) { state ->
+                                    state.copy(
+                                        presentation = presentation.copy(
+                                            durationMs = presentation.durationMs ?: state.presentation.durationMs,
+                                            synopsis = presentation.synopsis ?: state.technicalSynopsis,
+                                        ),
+                                        originalTitle = (presentation.originalTitle ?: state.technicalTitle)
+                                            ?.takeUnless { title -> title.equals(presentation.title, ignoreCase = true) },
+                                        poster = state.poster.takeIf { state.presentation.poster == presentation.poster },
+                                        cover = state.cover.takeIf { state.presentation.backdrop == presentation.backdrop },
+                                    )
+                                }
+                                val cover = loadArtwork(initial.item)?.takeIf { it.width > it.height }
+                                val poster = if (presentation.hasValidPoster) {
+                                    tryRead { metadata.loadArtwork(initial.item, ArtworkRole.Poster, 540)?.bitmap }
+                                        ?.takeIf { it.width < it.height }
+                                } else null
+                                updateItem(key) { it.copy(cover = cover, poster = poster) }
+                            }
+                    }
                 }
 
                 val media = initial.item as? MediaWrapper ?: return@coroutineScope
@@ -106,7 +141,10 @@ class MediaInfoViewModel @Inject constructor(
                                 durationMs = state.presentation.durationMs ?: parsed?.duration,
                                 synopsis = state.presentation.synopsis ?: parsed?.description,
                             ),
-                            originalTitle = parsed?.title?.takeUnless { it.equals(state.presentation.title, ignoreCase = true) },
+                            originalTitle = (state.presentation.originalTitle ?: parsed?.title)
+                                ?.takeUnless { it.equals(state.presentation.title, ignoreCase = true) },
+                            technicalTitle = parsed?.title,
+                            technicalSynopsis = parsed?.description,
                             tracks = parsed?.tracks.orEmpty(),
                             externalSubtitles = (subtitles + parsed?.subtitles.orEmpty()).distinct(),
                             loadingTracks = false,
@@ -128,14 +166,14 @@ class MediaInfoViewModel @Inject constructor(
         }
     }
 
-    private inline fun updateItem(key: Pair<Long, Int>, transform: (MediaInfoUiState.Success) -> MediaInfoUiState.Success) {
+    private inline fun updateItem(key: ItemKey, transform: (MediaInfoUiState.Success) -> MediaInfoUiState.Success) {
         val current = _uiState.value as? MediaInfoUiState.Success ?: return
         if (currentItem == key) _uiState.value = transform(current)
     }
 
-    private suspend fun loadItem(id: Long, type: Int): MediaInfoUiState.Success? {
+    private suspend fun loadItem(id: Long, type: Int, directMedia: MediaWrapper?): MediaInfoUiState.Success? {
         val library = Medialibrary.getInstance()
-        val item = when (type) {
+        val item = directMedia ?: when (type) {
             MediaLibraryItem.TYPE_MEDIA -> library.getMedia(id)
             MediaLibraryItem.TYPE_ARTIST -> library.getArtist(id)
             MediaLibraryItem.TYPE_ALBUM -> library.getAlbum(id)
@@ -260,6 +298,9 @@ sealed interface MediaInfoUiState {
         val trackCount: Int? = null,
         val albumCount: Int? = null,
         val cover: Bitmap? = null,
+        val poster: Bitmap? = null,
+        val technicalTitle: String? = null,
+        val technicalSynopsis: String? = null,
         val originalTitle: String? = null,
         val tracks: List<TrackData> = emptyList(),
         val externalSubtitles: List<String> = emptyList(),

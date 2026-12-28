@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_storage_browser_keys">OK opens a folder. Press right or hold OK to change its selection.</string>
+    <string name="tv_storage_include_folder">Include folder in media library</string>
+    <string name="tv_storage_select_folder">Select folder for media library</string>
+    <string name="tv_storage_partly_selected">Some subfolders selected</string>
+</resources>

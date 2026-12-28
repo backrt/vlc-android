@@ -46,7 +46,14 @@ import org.videolan.tools.DependencyProvider
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.DialogAddToGroupBinding
 import org.videolan.vlc.gui.SimpleAdapter
+import org.videolan.vlc.gui.addTvModalSection
+import org.videolan.vlc.gui.applyTvModalBody
+import org.videolan.vlc.gui.applyTvModalButton
+import org.videolan.vlc.gui.applyTvModalHeading
 import org.videolan.vlc.gui.helpers.UiTools.showPinIfNeeded
+import org.videolan.vlc.gui.styleTvModalControls
+import org.videolan.vlc.gui.tvModalButton
+import org.videolan.vlc.gui.tvModalColumn
 import org.videolan.vlc.viewmodels.mobile.VideoGroupingType
 import org.videolan.vlc.viewmodels.mobile.VideosViewModel
 import java.util.LinkedList
@@ -54,6 +61,7 @@ import java.util.LinkedList
 const val CONFIRM_ADD_TO_GROUP_RESULT = "CONFIRM_ADD_TO_GROUP_RESULT"
 
 class AddToGroupDialog : VLCBottomSheetDialogFragment(), SimpleAdapter.ClickHandler {
+    override val tvModalWidth = 640
     override fun getDefaultState(): Int = STATE_EXPANDED
 
     override fun needToManageOrientation(): Boolean = false
@@ -83,7 +91,7 @@ class AddToGroupDialog : VLCBottomSheetDialogFragment(), SimpleAdapter.ClickHand
         lifecycleScope.launch { if (requireActivity().showPinIfNeeded()) dismiss() }
         super.onCreate(savedInstanceState)
         medialibrary = Medialibrary.getInstance()
-        adapter = SimpleAdapter(this)
+        adapter = SimpleAdapter(this, tvModalRows = useTvModal)
         newTrack = try {
             @Suppress("UNCHECKED_CAST")
             val tracks = requireArguments().parcelableArray<MediaWrapper>(KEY_TRACKS) as Array<MediaWrapper>
@@ -102,7 +110,20 @@ class AddToGroupDialog : VLCBottomSheetDialogFragment(), SimpleAdapter.ClickHand
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
         binding = DialogAddToGroupBinding.inflate(contentInflater(inflater), container, false)
         binding.isLoading = isLoading
-        return binding.root
+        if (!useTvModal) return binding.root
+        binding.root.styleTvModalControls()
+        binding.textView8.applyTvModalHeading()
+        binding.empty.applyTvModalBody()
+        binding.list.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        val context = binding.root.context
+        return context.tvModalColumn().apply {
+            addView(binding.root, android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+            ))
+            val cancel = context.tvModalButton(R.string.cancel) { dismiss() }
+            cancel.applyTvModalButton()
+            addTvModalSection(cancel, 12)
+        }
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {

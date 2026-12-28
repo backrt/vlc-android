@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.CineVault.Tv" parent="Theme.VLC.Black">
+        <item name="alertDialogTheme">@style/ThemeOverlay.CineVault.Tv.Alert</item>
+        <item name="android:alertDialogTheme">@style/Theme.CineVault.Tv.PlatformAlert</item>
         <item name="colorPrimary">@color/tv_player_copper</item>
         <item name="colorOnPrimary">@color/tv_player_ink</item>
         <item name="colorSecondary">@color/tv_player_copper</item>
@@ -13,17 +15,40 @@
         <item name="android:colorControlHighlight">@color/tv_player_glass_activated</item>
         <item name="colorSurface">@color/tv_player_glass</item>
         <item name="colorOnSurface">@color/tv_player_text</item>
+        <item name="android:colorBackground">@color/tv_player_onyx</item>
         <item name="android:textColorPrimary">@color/tv_player_text</item>
         <item name="android:textColorSecondary">@color/tv_player_text_muted</item>
         <item name="font_default">@color/tv_player_text</item>
         <item name="font_light">@color/tv_player_text_muted</item>
+        <item name="font_disabled">@color/tv_player_text_weak</item>
         <item name="font_audio_light">@color/tv_player_text_muted</item>
         <item name="list_title">@color/tv_player_text</item>
         <item name="list_subtitle">@color/tv_player_text_muted</item>
         <item name="background_default">@color/vlc_splash_background</item>
         <item name="background_default_darker">@color/tv_player_glass</item>
+        <item name="colorError">@color/tv_player_danger</item>
+        <item name="background_actionbar">@color/tv_player_onyx</item>
         <item name="card_background">@color/tv_player_glass</item>
         <item name="default_separator">@color/tv_player_rim</item>
+        <item name="card_border">@color/tv_player_rim</item>
+        <item name="primary_focus">@color/tv_player_glass_activated</item>
+        <item name="audio_browser_separator">@color/tv_player_copper</item>
+        <item name="about_text_primary">@color/tv_player_copper</item>
+        <item name="donate_card">@color/tv_player_primary_idle</item>
+        <item name="actionModeTheme">@style/ThemeOverlay.CineVault.Tv.ActionMode</item>
+        <item name="actionModeStyle">@style/CineVault.Tv.ActionMode</item>
+        <item name="actionModeBackground">@color/tv_player_glass</item>
+        <item name="audio_seek_bar">@drawable/tv_native_audio_seekbar</item>
+        <item name="dialog_circle_background">@color/tv_player_primary_idle</item>
+        <item name="ic_tips_double_tap">@drawable/tv_native_tips_double_tap</item>
+        <item name="ic_tips_tap">@drawable/tv_native_tips_tap</item>
+        <item name="android:dropDownListViewStyle">@style/CineVault.Tv.List</item>
+        <item name="donate_item_background">@drawable/tv_player_glass_control</item>
+        <item name="fast_scroller_bubble">@drawable/tv_native_fastscroller_bubble</item>
+        <item name="fast_scroller_handle">@drawable/tv_native_fastscroller_handle</item>
+        <item name="gridview_progressbar">@drawable/tv_native_grid_progress</item>
+        <item name="progress_mini_player">@drawable/tv_native_mini_progress</item>
+        <item name="sliderStyle">@style/CineVault.Tv.Slider</item>
     </style>
 
     <!-- A TV dialog can be inflated in a density-adjusted context. Its theme must be self-contained. -->
@@ -34,9 +59,20 @@
         <item name="android:windowAnimationStyle">@style/Animation.AppCompat.Dialog</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@color/black_transparent_80</item>
-        <item name="bottomSheetStyle">@style/AppModalStyle</item>
+        <item name="bottomSheetStyle">@style/CineVault.Tv.BottomSheet</item>
         <item name="bottom_sheet_background">@color/tv_player_glass</item>
         <item name="dialogButtonStyle">@style/Widget.MaterialComponents.Button.TextButton</item>
+    </style>
+
+    <style name="CineVault.Tv.BottomSheet" parent="AppModalStyle">
+        <item name="android:background">@drawable/tv_drawer_surface</item>
+    </style>
+
+    <style name="ThemeOverlay.CineVault.Tv.GlassChip" parent="">
+        <item name="chipStyle">@style/CineVault.Tv.GlassChip</item>
+    </style>
+    <style name="CineVault.Tv.GlassChip" parent="Widget.MaterialComponents.Chip.Action">
+        <item name="chipSurfaceColor">@android:color/transparent</item>
     </style>
 
     <style name="Theme.CineVault.Tv.DialogHost">
@@ -46,7 +82,75 @@
         <item name="android:backgroundDimEnabled">false</item>
         <item name="bottomSheetDialogTheme">@style/Theme.CineVault.Tv.BottomSheet</item>
     </style>
-    <style name="CineVaultPlaybackSpeedWarning">
-        <item name="android:background">@drawable/rounded_corners_bottom_orange_500</item>
+
+    <style name="Theme.CineVault.Tv.Modal" parent="Theme.CineVault.Tv">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@style/Animation.AppCompat.Dialog</item>
+        <item name="android:windowSoftInputMode">stateAlwaysHidden|adjustResize</item>
+    </style>
+    <style name="Theme.VLC.Player.Tv" parent="Theme.VLC.Player">
+        <item name="alertDialogTheme">@style/ThemeOverlay.CineVault.Tv.Alert</item>
+        <item name="android:alertDialogTheme">@style/Theme.CineVault.Tv.PlatformAlert</item>
+        <item name="colorPrimary">@color/tv_player_copper</item>
+        <item name="colorAccent">@color/tv_player_copper</item>
+        <item name="android:colorAccent">@color/tv_player_copper</item>
+        <item name="colorControlHighlight">@color/tv_player_glass_activated</item>
+        <item name="android:colorControlHighlight">@color/tv_player_glass_activated</item>
+        <item name="background_default">@color/tv_player_onyx</item>
+        <item name="background_default_darker">@color/tv_player_glass</item>
+        <item name="audio_seek_bar">@drawable/tv_native_audio_seekbar</item>
+        <item name="dialog_circle_background">@color/tv_player_primary_idle</item>
+        <item name="ic_tips_double_tap">@drawable/tv_native_tips_double_tap</item>
+        <item name="ic_tips_tap">@drawable/tv_native_tips_tap</item>
+        <item name="android:dropDownListViewStyle">@style/CineVault.Tv.List</item>
+        <item name="video_list_background">@drawable/video_list_background_dark</item>
+        <item name="colorSecondary">@color/tv_player_copper</item>
+        <item name="colorControlActivated">@color/tv_player_copper</item>
+        <item name="sliderStyle">@style/CineVault.Tv.Slider</item>
+    </style>
+
+    <style name="ThemeOverlay.CineVault.Tv.Alert" parent="ThemeOverlay.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/tv_glass_modal</item>
+        <item name="buttonBarPositiveButtonStyle">@style/CineVault.Tv.AlertButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/CineVault.Tv.AlertButton</item>
+        <item name="buttonBarNeutralButtonStyle">@style/CineVault.Tv.AlertButton</item>
+    </style>
+    <style name="Theme.CineVault.Tv.PlatformAlert" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/tv_glass_modal</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/CineVault.Tv.AlertButton</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/CineVault.Tv.AlertButton</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/CineVault.Tv.AlertButton</item>
+    </style>
+    <style name="CineVault.Tv.AlertButton" parent="Widget.AppCompat.Button.Borderless">
+        <item name="android:background">@drawable/tv_player_glass_control</item>
+        <item name="android:backgroundTint">@null</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+        <item name="android:textColor">@color/tv_player_control_text</item>
+    </style>
+
+    <style name="ThemeOverlay.CineVault.Tv.ActionMode" parent="ThemeOverlay.AppCompat.Dark.ActionBar">
+        <item name="colorControlNormal">@color/tv_player_copper</item>
+    </style>
+    <style name="CineVault.Tv.ActionMode" parent="Widget.AppCompat.ActionBar.Solid">
+        <item name="background">@color/tv_player_glass</item>
+        <item name="titleTextStyle">@style/CineVault.Tv.ActionTitle</item>
+        <item name="subtitleTextStyle">@style/CineVault.Tv.ActionTitle</item>
+    </style>
+    <style name="CineVault.Tv.ActionTitle" parent="TextAppearance.AppCompat.Widget.ActionMode.Title">
+        <item name="android:textColor">@color/tv_player_text</item>
+    </style>
+    <style name="CineVault.Tv.List" parent="Theme.VLC.List">
+        <item name="android:listSelector">@drawable/tv_player_glass_row</item>
+    </style>
+    <style name="CineVault.Tv.Slider" parent="VLC.Slider.Dark">
+        <item name="labelStyle">@style/CineVault.Tv.Tooltip</item>
+    </style>
+    <style name="CineVault.Tv.Tooltip" parent="VLC.Tooltip.Dark">
+        <item name="backgroundTint">@color/tv_player_primary_idle</item>
+        <item name="android:textColor">@color/tv_player_text</item>
     </style>
 </resources>

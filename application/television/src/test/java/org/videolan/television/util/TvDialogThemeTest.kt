@@ -5,6 +5,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.videolan.television.ui.nativeview.CinemaStyle
 import org.w3c.dom.Element
 
 class TvDialogThemeTest {
@@ -15,6 +16,7 @@ class TvDialogThemeTest {
     private val styles = listOf("values", "values-v19", "values-v21", "values-v23", "values-v27")
         .map(sharedRes::resolve)
         .plus(applicationDir.resolve("television/src/main/res/values"))
+        .plus(applicationDir.resolve("remote-access-server/src/main/res/values"))
         .flatMap { dir -> dir.listFiles { file -> file.extension == "xml" }.orEmpty().toList() }
         .flatMap { file -> elements(parse(file), "style") }
         .associateBy { it.getAttribute("name") }
@@ -32,6 +34,33 @@ class TvDialogThemeTest {
     @Test
     fun sharedDialogLayoutsHaveACompleteTvTheme() {
         verifyTheme("Theme.CineVault.Tv.BottomSheet", sharedLayouts.flatMap { layoutAttributes(it) }.toSet() + "card_border")
+    }
+
+    @Test
+    fun androidNineDialogThemeKeepsAllEighteenRequiredAttributes() {
+        val required = setOf(
+            "actionBarItemBackground", "audio_seek_bar", "background_audio_tips", "background_default_darker",
+            "card_border", "colorControlNormal", "colorPrimary", "default_divider", "default_separator",
+            "font_audio_light", "font_default", "font_light", "list_title", "materialButtonOutlinedStyle",
+            "mini_visualizer_color", "selectableItemBackground", "selectableItemBackgroundBorderless", "video_list_background",
+        )
+        for (theme in listOf(
+            "Theme.CineVault.Tv.BottomSheet", "Theme.CineVault.Tv.Modal",
+            "Theme.RemoteAccess.Onboarding.Tv", "Theme.VLC.Player.Tv",
+        )) {
+            verifyTheme(theme, required)
+        }
+    }
+
+    @Test
+    fun tvModalResolvesAllSecondaryDialogLayoutAttributes() {
+        val layouts = listOf(
+            "contextual_sheet", "context_item", "subtitle_downloader_dialog", "subtitle_download_item",
+            "language_spinner", "tv_dialog_confirm_delete", "dialog_playlist", "simple_item",
+            "dialog_duplication_warning", "dialog_add_to_group", "dialog_rename", "vlc_login_dialog",
+            "vlc_question_dialog", "vlc_progress_dialog", "dialog_ext_device", "dialog_video_resume",
+        )
+        verifyTheme("Theme.CineVault.Tv.Modal", layouts.flatMap { layoutAttributes(it) }.toSet())
     }
 
     @Test
@@ -54,10 +83,72 @@ class TvDialogThemeTest {
             "dialog_renderers", "item_renderer"))
             .flatMap { layoutAttributes(it) }.toSet()
         for (theme in listOf(
-            "Theme.CineVault.Tv.DialogHost", "Theme.VLC.TV.Copper", "Theme.VLC.TV.Copper.Black",
+            "Theme.CineVault.Tv", "Theme.CineVault.Tv.DialogHost", "Theme.VLC.TV.Copper", "Theme.VLC.TV.Copper.Black",
+            "Theme.VLC.TV.Copper.Home",
             "Theme.VLC.TV.Copper.Material", "Theme.VLC.TV.Copper.Onboarding", "Theme.VLC.TV.Copper.Update",
             "Theme.VLC.TV.Onboarding", "Theme.VLC.Material.TV", "Theme.VLC.Player", "Theme.VLC.Black.BottomSheet",
         )) verifyTheme(theme, attrs + setOf("font_default", "card_border"))
+    }
+
+    @Test
+    fun nativeViewsAndResourcesShareTheLiquidObsidianColors() {
+        val colors = elements(parse(sharedRes.resolve("values/tv_player_palette.xml")), "color")
+            .associate { it.getAttribute("name") to it.textContent.trim() }
+        fun assertToken(token: String, hex: String, nativeColor: Int) {
+            assertEquals(token, "#$hex", colors["tv_player_$token"])
+            assertEquals(token, hex.padStart(8, 'F').toLong(16).toInt(), nativeColor)
+        }
+        assertToken("onyx", "080A0F", CinemaStyle.Canvas)
+        assertToken("depth", "0D1017", CinemaStyle.Depth)
+        assertToken("glass", "141821", CinemaStyle.Glass)
+        assertToken("glass_focus", "1F2636", CinemaStyle.Raised)
+        assertToken("rim", "1CFFFFFF", CinemaStyle.Rim)
+        assertToken("copper", "7EB6FF", CinemaStyle.Accent)
+        assertToken("primary_idle", "1B283D", CinemaStyle.AccentSurface)
+        assertToken("glass_activated", "267EB6FF", CinemaStyle.alpha(CinemaStyle.Accent, .15f))
+        assertToken("text", "F5F7FA", CinemaStyle.Text)
+        assertToken("text_muted", "A4B0C2", CinemaStyle.Muted)
+        assertToken("text_weak", "6C778A", CinemaStyle.Weak)
+        assertToken("ivory_rim", "F5F7FA", CinemaStyle.Text)
+        assertToken("danger", "F26D7D", CinemaStyle.Danger)
+        assertToken("danger_surface", "2D171C", CinemaStyle.DangerSurface)
+        assertEquals("@color/tv_player_depth", colors["tv_player_rail"])
+
+        val splash = parse(sharedRes.resolve("drawable/vlc_splash_window.xml"))
+        assertEquals("@color/tv_player_onyx", elements(splash, "item").first().getAttribute("android:drawable"))
+    }
+
+    @Test
+    fun p0DrawersReuseTheTvThemeAndKeepPhoneInflaters() {
+        val vlcSource = applicationDir.resolve("vlc-android/src/org/videolan/vlc/gui")
+        val speed = vlcSource.resolve("dialogs/PlaybackSpeedDialog.kt").readText()
+        val resize = vlcSource.resolve("video/VideoPlayerResizeDelegate.kt").readText()
+        assertTrue("TV speed drawer must use the Activity-owned bottom sheet path",
+            "override val cinemaTvDialog = true" in speed && "override val floatingTvPanel = true" in speed)
+        assertTrue("Phone speed dialog still uses its binding", "DialogPlaybackSpeedBinding.inflate" in speed)
+        assertTrue("Phone resize list still uses its binding", "VideoScaleItemBinding.inflate" in resize)
+        assertEquals(0, parse(sharedRes.resolve("layout/player_resize.xml")).childNodes.length)
+        val surface = parse(sharedRes.resolve("drawable/tv_drawer_surface.xml"))
+        assertEquals("@drawable/tv_glass_modal", surface.getAttribute("android:drawable"))
+        val focus = parse(sharedRes.resolve("drawable/tv_drawer_focus.xml"))
+        assertEquals("true", elements(focus, "item").first().getAttribute("android:state_focused"))
+        val ring = elements(focus, "stroke").single()
+        assertEquals("@android:color/white", ring.getAttribute("android:color"))
+        assertEquals("@dimen/tv_player_control_focus_stroke", ring.getAttribute("android:width"))
+        val dims = parse(sharedRes.resolve("values/tv_player_hud_styles.xml"))
+        assertEquals("2.5dp", elements(dims, "dimen").single {
+            it.getAttribute("name") == "tv_player_control_focus_stroke"
+        }.textContent.trim())
+    }
+
+    @Test
+    fun tvSpeedReadoutHasDedicatedSpaceAndCanShrinkToFit() {
+        val readout = parse(sharedRes.resolve("layout/tv_playback_speed_readout.xml"))
+        assertEquals("false", readout.getAttribute("android:focusable"))
+        assertEquals("54dp", readout.getAttribute("android:layout_height"))
+        assertEquals("132dp", readout.getAttribute("android:minWidth"))
+        assertEquals("1", readout.getAttribute("android:layout_weight"))
+        assertEquals("uniform", readout.getAttribute("app:autoSizeTextType"))
     }
 
     private fun layoutAttributes(name: String): Set<String> {

@@ -26,9 +26,22 @@ import android.content.SharedPreferences
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.os.bundleOf
 import androidx.core.content.getSystemService
 import androidx.preference.CheckBoxPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
+import androidx.preference.PreferenceGroup
+import androidx.preference.PreferenceGroupAdapter
+import androidx.preference.PreferenceScreen
+import androidx.preference.PreferenceViewHolder
+import androidx.recyclerview.widget.RecyclerView
 import org.videolan.libvlc.util.AndroidUtil
 import org.videolan.resources.AndroidDevices
 import org.videolan.tools.ENABLE_BRIGHTNESS_GESTURE
@@ -52,8 +65,61 @@ import org.videolan.tools.coerceInOrDefault
 import org.videolan.tools.readableString
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.video.VideoPlayerActivity
+import org.videolan.vlc.gui.tvUiConfiguration
+import org.videolan.vlc.gui.view.drawerPx
+import org.videolan.vlc.gui.view.drawerRowChrome
 
 class PreferencesVideoControls : BasePreferenceFragment(), SharedPreferences.OnSharedPreferenceChangeListener  {
+
+    private val inTvDrawer get() = arguments?.getBoolean(ARG_TV_DRAWER) == true
+
+    override fun onGetLayoutInflater(savedInstanceState: Bundle?): LayoutInflater {
+        val inflater = super.onGetLayoutInflater(savedInstanceState)
+        if (!inTvDrawer) return inflater
+        val context = ContextThemeWrapper(inflater.context, R.style.Theme_CineVault_Tv_BottomSheet)
+        context.applyOverrideConfiguration(requireActivity().tvUiConfiguration())
+        return inflater.cloneInContext(context)
+    }
+
+    override fun onCreatePreferences(bundle: Bundle?, s: String?) {
+        super.onCreatePreferences(bundle, s)
+        if (inTvDrawer) installTvSwitches(preferenceScreen)
+    }
+
+    private fun installTvSwitches(group: PreferenceGroup) {
+        for (index in 0 until group.preferenceCount) {
+            when (val pref = group.getPreference(index)) {
+                is PreferenceGroup -> installTvSwitches(pref)
+                is CheckBoxPreference -> pref.widgetLayoutResource = R.layout.tv_drawer_preference_switch
+            }
+        }
+    }
+
+    override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> {
+        if (!inTvDrawer) return super.onCreateAdapter(preferenceScreen)
+        return object : PreferenceGroupAdapter(preferenceScreen) {
+            override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
+                super.onBindViewHolder(holder, position)
+                val row = holder.itemView
+                val context = row.context
+                val category = getItem(position) is PreferenceCategory
+                if (!category) {
+                    row.drawerRowChrome()
+                    row.isFocusable = getItem(position)?.isSelectable == true && row.isEnabled
+                    (row.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = context.drawerPx(6)
+                }
+                (holder.findViewById(android.R.id.title) as? TextView)?.apply {
+                    setTextColor(context.getColor(if (category) R.color.tv_player_copper else R.color.tv_player_text))
+                    textSize = if (category) 14f else 16f
+                }
+                (holder.findViewById(android.R.id.summary) as? TextView)?.apply {
+                    setTextColor(context.getColor(R.color.tv_player_text_muted))
+                    textSize = 13f
+                }
+                (holder.findViewById(android.R.id.checkbox) as? SwitchCompat)?.isFocusable = false
+            }
+        }
+    }
 
     override fun getXml() = R.xml.preferences_video_controls
 
@@ -90,6 +156,16 @@ class PreferencesVideoControls : BasePreferenceFragment(), SharedPreferences.OnS
             volumeGesturePref?.summary = getString(R.string.system_volume_disabled, volumeGesturePref?.summary)
         }
 
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        if (inTvDrawer) {
+            view.background = null
+            listView.background = null
+            listView.itemAnimator = null
+            setDivider(null)
+        }
     }
 
     private fun updateHudTimeoutSummary() {
@@ -135,6 +211,13 @@ class PreferencesVideoControls : BasePreferenceFragment(), SharedPreferences.OnS
                 Settings.fastplaySpeed = sharedPreferences.getInt(FASTPLAY_SPEED, 20) / 10f
                 updateFastplaySpeedSummary()
             }
+        }
+    }
+    companion object {
+        private const val ARG_TV_DRAWER = "tv_playback_controls_drawer"
+
+        internal fun newTvDrawerInstance() = PreferencesVideoControls().apply {
+            arguments = bundleOf(ARG_TV_DRAWER to true)
         }
     }
 }

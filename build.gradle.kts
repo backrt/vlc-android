@@ -6,7 +6,6 @@ plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.kotlin.android) apply false
-    alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.hilt) apply false
     alias(libs.plugins.ksp) apply false
@@ -92,6 +91,10 @@ extra["testCore"] = ver("test-core")
 extra["publishScriptPath"] = "../../buildsystem/publish.gradle.kts"
 
 allprojects {
+    configurations.configureEach {
+        // AndroidX NavigationEvent uses this annotation-only artifact for UI compiler metadata.
+        exclude(module = "runtime-annotation")
+    }
     repositories {
         google()
         mavenCentral()

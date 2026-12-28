@@ -23,6 +23,8 @@ package org.videolan.vlc.providers
 import android.content.Context
 import android.net.Uri
 import androidx.core.net.toUri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.MediaBrowser
 import org.videolan.medialibrary.interfaces.Medialibrary
@@ -40,26 +42,29 @@ class StorageProvider(context: Context, dataset: LiveDataset<MediaLibraryItem>, 
     override fun getFlags(interact: Boolean) = if (interact) MediaBrowser.Flag.NoSlavesAutodetect else 0
 
     override suspend fun browseRootImpl() {
-        val storages = DirectoryRepository.getInstance(context).getMediaDirectories()
-        val customDirectories = DirectoryRepository.getInstance(context).getCustomDirectories()
-        var storage: Storage
-        val storagesList = ArrayList<MediaLibraryItem>()
-        for (mediaDirLocation in storages) {
-            val file = File(mediaDirLocation)
-            if (!file.exists() || !file.canRead()) continue
-            if (mediaDirLocation.isEmpty()) continue
-            storage = Storage(Uri.fromFile(File(mediaDirLocation)))
-            if (AndroidDevices.EXTERNAL_PUBLIC_DIRECTORY == mediaDirLocation)
-                storage.name = context.getString(R.string.internal_memory)
-            storagesList.add(storage)
-        }
-        customLoop@ for (customDir in customDirectories) {
+        val storagesList = withContext(Dispatchers.IO) {
+            val storages = DirectoryRepository.getInstance(context).getMediaDirectories()
+            val customDirectories = DirectoryRepository.getInstance(context).getCustomDirectories()
+            var storage: Storage
+            val storagesList = ArrayList<MediaLibraryItem>()
             for (mediaDirLocation in storages) {
                 if (mediaDirLocation.isEmpty()) continue
-                if (customDir.path.startsWith(mediaDirLocation)) continue@customLoop
+                val file = File(mediaDirLocation)
+                if (!file.exists() || !file.canRead()) continue
+                storage = Storage(Uri.fromFile(file))
+                if (AndroidDevices.EXTERNAL_PUBLIC_DIRECTORY == mediaDirLocation)
+                    storage.name = context.getString(R.string.internal_memory)
+                storagesList.add(storage)
             }
-            storage = Storage(customDir.path.toUri())
-            storagesList.add(storage)
+            customLoop@ for (customDir in customDirectories) {
+                for (mediaDirLocation in storages) {
+                    if (mediaDirLocation.isEmpty()) continue
+                    if (customDir.path.startsWith(mediaDirLocation)) continue@customLoop
+                }
+                storage = Storage(customDir.path.toUri())
+                storagesList.add(storage)
+            }
+            storagesList
         }
         dataset.value = storagesList
     }

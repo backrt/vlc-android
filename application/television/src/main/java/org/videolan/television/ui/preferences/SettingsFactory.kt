@@ -76,9 +76,22 @@ object SettingsFactory {
         items = emptyList() // Specialized UI handled in SettingsScreen
     )
 
-    /**
-     * Defines the General settings category.
-     */
+    // General → Media library. Add settings for this section before the following Video header.
+    private fun generalMediaLibraryItems(): List<SettingItem> = listOf(
+        SettingItem.Header(R.string.medialibrary),
+        SettingItem.Action(
+            key = KEY_ACTION_DIRECTORIES,
+            title = R.string.medialibrary_directories,
+            summary = R.string.directories_summary
+        ),
+        SettingItem.Toggle(
+            key = KEY_MEDIALIBRARY_AUTO_RESCAN,
+            title = R.string.auto_rescan,
+            summary = R.string.auto_rescan_summary,
+            defaultValue = true
+        ),
+    ) + posterSettingsItems()
+
     private fun createGeneralCategory(context: Context) = SettingCategory(
         title = R.string.general,
         icon = R.drawable.ic_settings,
@@ -87,18 +100,7 @@ object SettingsFactory {
                 key = KEY_ACTION_APP_UPDATE,
                 title = org.videolan.television.R.string.tv_update_title,
             ),
-            SettingItem.Header(R.string.medialibrary),
-            SettingItem.Action(
-                key = KEY_ACTION_DIRECTORIES,
-                title = R.string.medialibrary_directories,
-                summary = R.string.directories_summary
-            ),
-            SettingItem.Toggle(
-                key = KEY_MEDIALIBRARY_AUTO_RESCAN,
-                title = R.string.auto_rescan,
-                summary = R.string.auto_rescan_summary,
-                defaultValue = true
-            ),
+        ) + generalMediaLibraryItems() + listOf(
             SettingItem.Header(R.string.video_prefs_category),
             SettingItem.Options(
                 key = KEY_VIDEO_APP_SWITCH,

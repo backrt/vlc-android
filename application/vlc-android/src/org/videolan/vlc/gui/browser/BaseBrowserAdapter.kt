@@ -284,9 +284,9 @@ open class BaseBrowserAdapter(val browserContainer: BrowserContainer<MediaLibrar
         }
 
         override fun onCheckBoxClick(v: View) {
-            when (getItemByPosition(layoutPosition)) {
-                is Storage -> checkBoxAction(v, (getItemByPosition(layoutPosition) as Storage).uri.toString())
-                is MediaWrapper -> checkBoxAction(v, (getItemByPosition(layoutPosition) as MediaWrapper).uri.toString())
+            when (val item = dataset.getOrNull(bindingAdapterPosition)) {
+                is Storage -> checkBoxAction(v, item.uri.toString())
+                is MediaWrapper -> checkBoxAction(v, item.uri.toString())
             }
         }
 
@@ -313,19 +313,19 @@ open class BaseBrowserAdapter(val browserContainer: BrowserContainer<MediaLibrar
         }
 
         override fun onBanClick(v: View) {
-            val position = layoutPosition
-            browserContainer.onLongClick(v, position, dataset[position])
+            val position = bindingAdapterPosition
+            dataset.getOrNull(position)?.let { browserContainer.onLongClick(v, position, it) }
         }
 
         override fun onLongClick(v: View): Boolean {
-            val position = layoutPosition
-            if (getItemByPosition(position).itemType == TYPE_STORAGE && Settings.showTvUi) {
-                bindingContainer.browserCheckbox.toggle()
-                onCheckBoxClick(bindingContainer.browserCheckbox)
+            val position = bindingAdapterPosition
+            val item = dataset.getOrNull(position) ?: return false
+            if (item.itemType == TYPE_STORAGE && Settings.showTvUi) {
+                val checkbox = bindingContainer.browserCheckbox
+                if (checkbox.isEnabled) checkbox.performClick()
                 return true
             }
-            return (position < dataset.size && position >= 0
-                    && browserContainer.onLongClick(v, position, dataset[position]))
+            return browserContainer.onLongClick(v, position, item)
         }
 
         override fun isSelected(): Boolean {

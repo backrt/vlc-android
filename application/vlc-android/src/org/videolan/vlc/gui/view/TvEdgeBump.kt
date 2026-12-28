@@ -28,7 +28,7 @@ enum class TvEdgeDirection(val horizontal: Boolean, val sign: Int) {
     }
 }
 
-/** Shared motion profile for the TV player HUD, Leanback and Compose. */
+/** Shared motion profile for the TV player HUD and Leanback. */
 object TvEdgeBump {
     const val repeatIntervalMillis = 150L
     const val durationMillis = 200L

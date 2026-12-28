@@ -75,6 +75,7 @@ internal const val CONFIRM_DELETE_DIALOG_RESULT_BROWSER = 2
 @AndroidEntryPoint
 open class DefaultTvActivity : TvAutoSizeActivity(), IDialogManager {
     protected open val limitDpadRepeats = true
+    protected open val startsMedialibraryOnCreate = true
     private val directionRepeats = EventThrottler(32L)
     private val dialogsDelegate = DialogDelegate()
 
@@ -95,7 +96,7 @@ open class DefaultTvActivity : TvAutoSizeActivity(), IDialogManager {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!Medialibrary.getInstance().isStarted) startMedialibrary(firstRun = false, upgrade = false, parse = true)
+        if (startsMedialibraryOnCreate && !Medialibrary.getInstance().isStarted) startMedialibrary()
         dialogsDelegate.observeDialogs(this, this)
 
         supportFragmentManager.setFragmentResultListener(CONFIRM_PLAYLIST_RENAME_DIALOG_RESULT, this) { requestKey, bundle ->

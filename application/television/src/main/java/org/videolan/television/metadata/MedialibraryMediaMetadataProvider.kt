@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
 import javax.inject.Inject
+import javax.inject.Singleton
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
@@ -16,8 +17,11 @@ import org.videolan.resources.util.getYear
 import org.videolan.vlc.util.ThumbnailsProvider
 import java.io.File
 
-/** Uses existing VLC artwork files. Decoding cannot dispatch a cover download or a thumbnail request. */
-class MedialibraryMediaMetadataProvider @Inject constructor() : MediaMetadataProvider {
+/** Presents repository snapshots and retains the existing VLC artwork fallback. */
+@Singleton
+class MedialibraryMediaMetadataProvider @Inject constructor(
+    private val posters: PosterMetadataRepository,
+) : MediaMetadataProvider {
     private val decoder = Semaphore(2)
     private val cache = object : LruCache<ArtworkKey, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: ArtworkKey, value: Bitmap) = value.allocationByteCount
@@ -28,11 +32,21 @@ class MedialibraryMediaMetadataProvider @Inject constructor() : MediaMetadataPro
         val resolution = media?.let {
             if (it.width > 0 && it.height > 0) "${it.width}×${it.height}" else null
         }
+        val movie = media?.let { PosterMedia.from(it) }
+        val snapshot = movie?.key?.let(posters::snapshot)
+        if (movie != null) posters.enqueueIfNeeded(movie)
+        val metadata = snapshot?.metadata
         return MediaPresentation(
-            title = item.title.orEmpty(),
+            title = metadata?.title ?: item.title.orEmpty(),
             durationMs = media?.length?.takeIf { it > 0 },
-            year = item.getYear().toIntOrNull(),
+            year = metadata?.year ?: item.getYear().toIntOrNull(),
             resolution = resolution,
+            synopsis = metadata?.synopsis,
+            rating = metadata?.rating,
+            poster = metadata?.poster?.let { ArtworkReference(it.location) },
+            backdrop = metadata?.backdrop?.let { ArtworkReference(it.location) },
+            hasValidPoster = snapshot?.hasValidPoster == true,
+            originalTitle = metadata?.originalTitle,
         )
     }
 
@@ -42,22 +56,37 @@ class MedialibraryMediaMetadataProvider @Inject constructor() : MediaMetadataPro
         targetPixels: Int,
     ): MediaArtwork? = withContext(Dispatchers.IO) {
         val media = item as? MediaWrapper
-        val file = localFile(item.artworkMrl) ?: media?.takeIf {
+        val movie = media?.let { PosterMedia.from(it) }
+        if (movie != null) {
+            posters.enqueueIfNeeded(movie)
+            val artwork = movie.key?.let { posters.loadArtwork(it, role, targetPixels) }
+            if (artwork != null) {
+                val tint = if (role == ArtworkRole.Thumbnail) ArtworkPalette.color(artwork.image, artwork.bitmap)
+                    else ArtworkPalette.fallback
+                return@withContext MediaArtwork(artwork.bitmap, tint)
+            }
+        }
+        val indexed = localFile(item.artworkMrl)
+        val frame = media?.takeIf {
             it.id > 0 && ThumbnailsProvider.isMediaVideo(it)
         }?.let { localFile(ThumbnailsProvider.getMediaCacheKey(true, it)) }
-            ?: return@withContext null
-        // All artwork roles fall back to the indexed image until another provider supplies richer art.
-        val revision = FileRevision(file.path, file.lastModified(), file.length())
-        val key = ArtworkKey(revision, targetPixels.coerceIn(64, 1440))
-        val bitmap = cache.get(key) ?: decoder.withPermit {
-            cache.get(key) ?: decode(file, key.size)?.also {
-                it.prepareToDraw()
-                cache.put(key, it)
-            }
-        } ?: return@withContext null
-        val tint = if (role == ArtworkRole.Thumbnail) ArtworkPalette.color(revision, bitmap)
-            else ArtworkPalette.fallback
-        MediaArtwork(bitmap, tint)
+        val wideVideo = role == ArtworkRole.Backdrop && media?.type == MediaWrapper.TYPE_VIDEO
+        val files = if (wideVideo) listOfNotNull(frame, indexed) else listOfNotNull(indexed, frame)
+        for (file in files.distinct()) {
+            val revision = FileRevision(file.path, file.lastModified(), file.length())
+            val key = ArtworkKey(revision, targetPixels.coerceIn(64, 1440))
+            val bitmap = cache.get(key) ?: decoder.withPermit {
+                cache.get(key) ?: decode(file, key.size)?.also {
+                    it.prepareToDraw()
+                    cache.put(key, it)
+                }
+            } ?: continue
+            if (wideVideo && bitmap.width <= bitmap.height) continue
+            val tint = if (role == ArtworkRole.Thumbnail) ArtworkPalette.color(revision, bitmap)
+                else ArtworkPalette.fallback
+            return@withContext MediaArtwork(bitmap, tint)
+        }
+        null
     }
 
     private fun localFile(location: String?): File? {

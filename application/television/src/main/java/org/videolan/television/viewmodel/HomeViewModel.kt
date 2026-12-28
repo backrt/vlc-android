@@ -12,11 +12,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.videolan.medialibrary.interfaces.Medialibrary
 import org.videolan.medialibrary.interfaces.media.Album
+import org.videolan.medialibrary.interfaces.media.Artist
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.resources.util.getFromMl
@@ -24,7 +23,13 @@ import org.videolan.television.metadata.ArtworkRole
 import org.videolan.television.metadata.MediaArtwork
 import org.videolan.television.metadata.MediaMetadataProvider
 import org.videolan.television.metadata.MediaPresentation
-import org.videolan.television.ui.compose.utils.homeMediaKey
+import org.videolan.television.metadata.PosterMetadataRepository
+import org.videolan.television.ui.nativeview.CinemaShelfCard
+import org.videolan.television.ui.nativeview.cardMetadata
+import org.videolan.television.ui.nativeview.catalogArtwork
+import org.videolan.television.ui.nativeview.loadVideoCardArtwork
+import org.videolan.television.ui.nativeview.posterInput
+import org.videolan.television.util.homeMediaKey
 import org.videolan.tools.PLAYBACK_HISTORY
 import org.videolan.tools.Settings
 import org.videolan.vlc.util.Permissions
@@ -33,20 +38,18 @@ import org.videolan.vlc.util.Permissions
 class HomeViewModel @Inject constructor(
     private val app: Application,
     private val metadata: MediaMetadataProvider,
+    private val posters: PosterMetadataRepository,
 ) : AndroidViewModel(app) {
     private val library = Medialibrary.getInstance()
     private val refreshes = Channel<Unit>(Channel.CONFLATED)
     private var refreshJob: Job? = null
-    private var revision = 0L
-    private var lastFingerprint: List<List<HomeItemFingerprint>>? = null
+    private val snapshots = HomeSnapshots<HomeLibraryFingerprint>()
 
     private val _libraryState = MutableStateFlow(HomeLibraryState())
     val libraryState = _libraryState.asStateFlow()
 
     private val _hero = MutableStateFlow<HomeHeroState?>(null)
     val hero = _hero.asStateFlow()
-    val heroDetails = hero.map { it?.details }.distinctUntilChanged()
-    val heroArtwork = hero.map { it?.artwork?.bitmap }.distinctUntilChanged()
 
     private val libraryListener = object : Medialibrary.MediaCb, Medialibrary.AlbumsCb, Medialibrary.HistoryCb {
         override fun onMediaAdded() = requestRefresh()
@@ -66,10 +69,8 @@ class HomeViewModel @Inject constructor(
         library.addHistoryCb(libraryListener)
         requestRefresh()
         refreshJob = viewModelScope.launch {
-            var resumed = true
             for (signal in refreshes) {
-                refreshLibrary(resumed)
-                resumed = false
+                refreshLibrary()
                 delay(200L)
             }
         }
@@ -94,11 +95,12 @@ class HomeViewModel @Inject constructor(
         refreshes.trySend(Unit)
     }
 
-    private suspend fun refreshLibrary(resumed: Boolean) {
+    private suspend fun refreshLibrary() {
         val updated = withContext(Dispatchers.IO) {
             val historyEnabled = Settings.getInstance(app).getBoolean(PLAYBACK_HISTORY, true)
             if (!Permissions.canReadStorage(app)) return@withContext HomeLibraryState(loading = false)
-            app.getFromMl {
+            val readyLibrary = app.getFromMl { this }
+            readyLibrary.run {
                 HomeLibraryState(
                     continueWatching = if (historyEnabled) localPlaybackHistory().asSequence()
                         .filter { it.isPresent && it.type == MediaWrapper.TYPE_VIDEO && it.resumeProgress != null }
@@ -109,30 +111,29 @@ class HomeViewModel @Inject constructor(
                         .filterNotNull(),
                     albums = getPagedAlbums(Medialibrary.SORT_DEFAULT, false, false, false, LANE_LIMIT, 0)
                         .filterNotNull(),
+                    artists = getPagedArtists(false, Medialibrary.SORT_DEFAULT, false, false, false, LANE_LIMIT, 0)
+                        .filterNotNull(),
+                    songs = getPagedAudio(Medialibrary.SORT_DEFAULT, false, false, false, LANE_LIMIT, 0)
+                        .filterNotNull(),
                     loading = false,
                 )
             }
         }
-        val fingerprint = withContext(Dispatchers.Default) {
-            listOf(updated.continueWatching, updated.videos, updated.albums).map { lane ->
-                lane.map { item ->
-                    val video = item as? MediaWrapper
-                    HomeItemFingerprint(
-                        item.homeMediaKey(), item.title, item.artworkMrl,
-                        video?.displayTime, video?.length, video?.isThumbnailGenerated,
-                        video?.width, video?.height, video?.releaseYear,
-                    )
-                }
-            }
-        }
-        if (resumed || fingerprint != lastFingerprint) {
-            lastFingerprint = fingerprint
-            _libraryState.value = updated.copy(revision = ++revision)
-        }
+        val fingerprint = withContext(Dispatchers.Default) { updated.fingerprint() }
+        snapshots.update(fingerprint) { updated.copy(revision = it) }?.let { _libraryState.value = it }
     }
 
-    suspend fun loadCardArtwork(item: MediaLibraryItem, pixels: Int): MediaArtwork? =
-        metadata.loadArtwork(item, ArtworkRole.Thumbnail, pixels)
+    internal val metadataVersion = posters.metadataVersionFlow
+
+    internal fun posterCardMetadata(item: MediaLibraryItem) = item.posterInput()?.let(posters::cardMetadata)
+
+    internal fun enqueuePosters(state: HomeLibraryState) {
+        (state.continueWatching + state.videos).mapNotNull { it.posterInput() }.forEach(posters::enqueueIfNeeded)
+    }
+
+    internal suspend fun loadCardArtwork(item: MediaLibraryItem, card: CinemaShelfCard, pixels: Int): MediaArtwork? =
+        if (card.artworkRole == null) metadata.loadArtwork(item, ArtworkRole.Thumbnail, pixels)
+        else metadata.loadVideoCardArtwork(item, card, pixels)
 
     suspend fun selectHero(
         media: MediaWrapper?,
@@ -146,15 +147,17 @@ class HomeViewModel @Inject constructor(
         }
 
         val details = HomeHeroDetails(media, metadata.describe(media), allowResume)
-        val isFirstArtwork = _hero.value?.artwork == null
+        val previous = _hero.value
+        val sameSelection = previous?.details?.media?.homeMediaKey() == media.homeMediaKey()
+        if (sameSelection) _hero.value = HomeHeroState(details, previous?.artwork)
+        val isFirstArtwork = previous?.artwork == null
         val preview = if (isFirstArtwork) metadata.loadArtwork(media, ArtworkRole.Backdrop, 320) else null
         if (preview != null && isFirstArtwork) {
             awaitIdle()
             _hero.value = HomeHeroState(details, preview)
         }
-        val fullArtwork = if (!isFirstArtwork || preview != null) {
-            metadata.loadArtwork(media, ArtworkRole.Backdrop, targetPixels)
-        } else null
+        val fullArtwork = metadata.loadArtwork(media, ArtworkRole.Backdrop, targetPixels)
+            ?: media.catalogArtwork(wide = true)?.takeIf { it.bitmap.width > it.bitmap.height }
         awaitIdle()
         _hero.value = HomeHeroState(details, fullArtwork ?: preview)
     }
@@ -164,13 +167,43 @@ class HomeViewModel @Inject constructor(
     }
 }
 
+internal class HomeSnapshots<F> {
+    private var lastFingerprint: F? = null
+    private var revision = 0L
+
+    fun <T> update(fingerprint: F, build: (Long) -> T): T? {
+        if (revision != 0L && fingerprint == lastFingerprint) return null
+        lastFingerprint = fingerprint
+        return build(++revision)
+    }
+}
+
+private fun HomeLibraryState.fingerprint() = HomeLibraryFingerprint(
+    loading,
+    listOf(continueWatching, videos, albums, artists, songs).map { lane ->
+        lane.map { item ->
+            val video = item as? MediaWrapper
+            HomeItemFingerprint(
+                item.homeMediaKey(), item.title, item.artworkMrl, item.description, item.isFavorite,
+                video?.displayTime, video?.length, video?.isThumbnailGenerated, video?.seen,
+                video?.width, video?.height, video?.releaseYear,
+            )
+        }
+    },
+)
+
+private data class HomeLibraryFingerprint(val loading: Boolean, val lanes: List<List<HomeItemFingerprint>>)
+
 private data class HomeItemFingerprint(
     val key: String,
     val title: String?,
     val artwork: String?,
+    val description: String?,
+    val favorite: Boolean,
     val position: Long?,
     val duration: Long?,
     val generatedThumbnail: Boolean?,
+    val seen: Long?,
     val width: Int?,
     val height: Int?,
     val releaseYear: Int?,
@@ -182,6 +215,8 @@ data class HomeLibraryState(
     val albums: List<Album> = emptyList(),
     val loading: Boolean = true,
     val revision: Long = 0,
+    val artists: List<Artist> = emptyList(),
+    val songs: List<MediaWrapper> = emptyList(),
 )
 
 data class HomeHeroState(

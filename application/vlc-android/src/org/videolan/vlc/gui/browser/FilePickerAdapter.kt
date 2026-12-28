@@ -23,11 +23,17 @@
 
 package org.videolan.vlc.gui.browser
 
+import android.text.TextUtils
+import android.view.ViewGroup
 import androidx.databinding.ViewDataBinding
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
 import org.videolan.medialibrary.media.MediaLibraryItem
+import org.videolan.vlc.R
 
-class FilePickerAdapter internal constructor(browserContainer: BrowserContainer<MediaLibraryItem>) : BaseBrowserAdapter(browserContainer) {
+class FilePickerAdapter internal constructor(
+    browserContainer: BrowserContainer<MediaLibraryItem>,
+    private val tvPicker: Boolean,
+) : BaseBrowserAdapter(browserContainer) {
 
     override fun onBindViewHolder(holder: ViewHolder<ViewDataBinding>, position: Int) {
         val h = holder as MediaViewHolder
@@ -36,5 +42,27 @@ class FilePickerAdapter internal constructor(browserContainer: BrowserContainer<
         h.bindingContainer.setHasContextMenu(false)
         h.bindingContainer.setProtocol(null)
         h.bindingContainer.setCover(getIcon(media, false))
+        if (tvPicker) {
+            val row = h.bindingContainer
+            val context = h.itemView.context
+            val container = row.container as ViewGroup
+            row.binding.executePendingBindings()
+            container.foreground = null
+            container.applyTvStorageFocus(12)
+            container.isFocusable = true
+            container.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            if (media.type == MediaWrapper.TYPE_DIR) container.applyTvStorageChevron()
+            container.setPaddingRelative(0, 0, context.storagePx(28), 0)
+            container.layoutParams = (container.layoutParams as ViewGroup.MarginLayoutParams).apply {
+                bottomMargin = context.storagePx(4)
+            }
+            row.itemIcon.layoutParams = row.itemIcon.layoutParams.apply {
+                width = context.storagePx(32)
+                height = context.storagePx(32)
+            }
+            row.title.ellipsize = TextUtils.TruncateAt.END
+            row.title.setTextColor(context.getColor(R.color.tv_player_text))
+            row.text.setTextColor(context.getColor(R.color.tv_player_text_muted))
+        }
     }
 }

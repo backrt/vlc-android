@@ -58,6 +58,7 @@ import org.videolan.vlc.gui.helpers.UiTools.isTablet
 import org.videolan.vlc.gui.helpers.enableMarqueeEffect
 import org.videolan.vlc.gui.helpers.getBitmapFromDrawable
 import org.videolan.vlc.gui.view.MiniVisualizer
+import org.videolan.vlc.gui.view.TvPlayerDrawerRow
 import org.videolan.vlc.interfaces.SwipeDragHelperAdapter
 import org.videolan.vlc.media.MediaUtils
 import org.videolan.vlc.util.LifecycleAwareScheduler
@@ -69,7 +70,7 @@ import java.util.Collections
 private const val ACTION_MOVE = "action_move"
 private const val ACTION_MOVED = "action_moved"
 
-class PlaylistAdapter(private val player: IPlayer) : DiffUtilAdapter<MediaWrapper, PlaylistAdapter.ViewHolder>(), SwipeDragHelperAdapter, SchedulerCallback {
+class PlaylistAdapter(private val player: IPlayer, private val useTvDrawer: Boolean = false) : DiffUtilAdapter<MediaWrapper, PlaylistAdapter.ViewHolder>(), SwipeDragHelperAdapter, SchedulerCallback {
 
     var showTrackNumbers: Boolean = false
     var showReorderButtons: Boolean = true
@@ -120,46 +121,55 @@ class PlaylistAdapter(private val player: IPlayer) : DiffUtilAdapter<MediaWrappe
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-        val v = LayoutInflater.from(parent.context)
-                .inflate(R.layout.playlist_item, parent, false)
-        return ViewHolder(v)
+        val row = if (useTvDrawer) TvPlayerDrawerRow(parent.context)
+            else LayoutInflater.from(parent.context).inflate(R.layout.playlist_item, parent, false)
+        return ViewHolder(row)
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val media = getItemByPosition(position)
-        holder.binding.media = media
-        holder.binding.subTitle = MediaUtils.getMediaSubtitle(media)
-        holder.binding.scaleType = ImageView.ScaleType.CENTER_CROP
-        holder.binding.stopAfter.visibility = if (stopAfter == position) View.VISIBLE else View.GONE
-        holder.binding.stopAfterThis = (position == stopAfter)
-        holder.binding.showTrackNumbers = showTrackNumbers
+        val tvRow = holder.itemView as? TvPlayerDrawerRow
+        if (tvRow != null) {
+            val subtitle = MediaUtils.getMediaSubtitle(media)
+            val status = if (stopAfter == position) tvRow.context.getString(R.string.stop_after_this) else ""
+            val detail = listOf(subtitle, status).filter(String::isNotBlank).joinToString(" · ")
+            tvRow.bind(media.title.orEmpty(), detail, currentIndex == position)
+            return
+        }
+        val binding = requireNotNull(holder.binding)
+        binding.media = media
+        binding.subTitle = MediaUtils.getMediaSubtitle(media)
+        binding.scaleType = ImageView.ScaleType.CENTER_CROP
+        binding.stopAfter.visibility = if (stopAfter == position) View.VISIBLE else View.GONE
+        binding.stopAfterThis = (position == stopAfter)
+        binding.showTrackNumbers = showTrackNumbers
         if (currentIndex == position) {
-            if (model?.playing != false) holder.binding.playing.start() else holder.binding.playing.stop()
-            holder.binding.playing.visibility = View.VISIBLE
-            holder.binding.coverImage.visibility = View.INVISIBLE
-            holder.binding.audioItemTitle.setTypeface(null, Typeface.BOLD)
-            holder.binding.audioItemSubtitle.setTypeface(null, Typeface.BOLD)
-            currentPlayingVisu = holder.binding.playing
+            if (model?.playing != false) binding.playing.start() else binding.playing.stop()
+            binding.playing.visibility = View.VISIBLE
+            binding.coverImage.visibility = View.INVISIBLE
+            binding.audioItemTitle.setTypeface(null, Typeface.BOLD)
+            binding.audioItemSubtitle.setTypeface(null, Typeface.BOLD)
+            currentPlayingVisu = binding.playing
         } else {
-            holder.binding.playing.stop()
-            holder.binding.playing.visibility = View.INVISIBLE
-            holder.binding.audioItemTitle.typeface = null
-            holder.binding.coverImage.visibility = View.VISIBLE
+            binding.playing.stop()
+            binding.playing.visibility = View.INVISIBLE
+            binding.audioItemTitle.typeface = null
+            binding.coverImage.visibility = View.VISIBLE
         }
 
         if (media.type == MediaWrapper.TYPE_VIDEO) {
-            (holder.binding.coverImage.layoutParams as ConstraintLayout.LayoutParams).dimensionRatio = "16:10"
-            holder.binding.cover = defaultCoverVideo
+            (binding.coverImage.layoutParams as ConstraintLayout.LayoutParams).dimensionRatio = "16:10"
+            binding.cover = defaultCoverVideo
         } else {
-            (holder.binding.coverImage.layoutParams as ConstraintLayout.LayoutParams).dimensionRatio = "1"
-            holder.binding.cover = defaultCoverAudio
+            (binding.coverImage.layoutParams as ConstraintLayout.LayoutParams).dimensionRatio = "1"
+            binding.cover = defaultCoverAudio
         }
 
-        val tablet = holder.binding.itemDelete.context.isTablet() || AndroidDevices.isTv
-        if (tablet) holder.binding.itemDelete.setVisible() else holder.binding.itemDelete.setGone()
-        holder.binding.showReorderButtons = showReorderButtons && tablet
+        val tablet = binding.itemDelete.context.isTablet() || AndroidDevices.isTv
+        if (tablet) binding.itemDelete.setVisible() else binding.itemDelete.setGone()
+        binding.showReorderButtons = showReorderButtons && tablet
 
-        holder.binding.executePendingBindings()
+        binding.executePendingBindings()
     }
 
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
@@ -171,7 +181,7 @@ class PlaylistAdapter(private val player: IPlayer) : DiffUtilAdapter<MediaWrappe
 
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
         super.onAttachedToRecyclerView(recyclerView)
-        if (Settings.listTitleEllipsize == 4) marqueeScheduler = enableMarqueeEffect(recyclerView)
+        if (!useTvDrawer && Settings.listTitleEllipsize == 4) marqueeScheduler = enableMarqueeEffect(recyclerView)
     }
 
     override fun onViewRecycled(holder: ViewHolder) {
@@ -226,11 +236,21 @@ class PlaylistAdapter(private val player: IPlayer) : DiffUtilAdapter<MediaWrappe
 
     inner class ViewHolder @TargetApi(Build.VERSION_CODES.M)
     constructor(v: View) : RecyclerView.ViewHolder(v), MarqueeViewHolder {
-        var binding: PlaylistItemBinding = DataBindingUtil.bind(v)!!
-        override val titleView = binding.audioItemTitle
+        val binding: PlaylistItemBinding? = if (useTvDrawer) null else DataBindingUtil.bind(v)
+        override val titleView: android.widget.TextView get() = requireNotNull(binding).audioItemTitle
 
         init {
-            binding.holder = this
+            binding?.holder = this
+            if (useTvDrawer) {
+                v.setOnClickListener { view ->
+                    val position = bindingAdapterPosition
+                    if (position != RecyclerView.NO_POSITION) onClick(view, getItemByPosition(position))
+                }
+                v.setOnLongClickListener { view ->
+                    onMoreClick(view)
+                    true
+                }
+            }
             if (AndroidUtil.isMarshMallowOrLater)
                 itemView.setOnContextClickListener { view ->
                     onMoreClick(view)
@@ -239,13 +259,13 @@ class PlaylistAdapter(private val player: IPlayer) : DiffUtilAdapter<MediaWrappe
         }
 
         fun onClick(@Suppress("UNUSED_PARAMETER") v: View, media: MediaWrapper) {
-            val position = layoutPosition //getMediaPosition(media);
-            player.playItem(position, media)
+            val position = bindingAdapterPosition
+            if (position != RecyclerView.NO_POSITION) player.playItem(position, media)
         }
 
         fun onMoreClick(v: View) {
-            val position = layoutPosition
-            player.onPopupMenu(v, position, getItemByPosition(position))
+            val position = bindingAdapterPosition
+            if (position != RecyclerView.NO_POSITION) player.onPopupMenu(v, position, getItemByPosition(position))
         }
 
         fun onDeleteClick(@Suppress("UNUSED_PARAMETER") v: View) {

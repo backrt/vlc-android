@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_device_ignore">忽略</string>
+    <string name="tv_video_resume_continue">从上次位置继续</string>
+    <string name="tv_server_protocol">协议</string>
+    <string name="tv_server_protocol_value">协议 · %1$s</string>
+    <string name="tv_tracks_panel_title">音轨与字幕</string>
+    <string name="tv_tracks_empty">没有可用轨道</string>
+    <string name="tv_delay_less">−50 ms</string>
+    <string name="tv_delay_more">+50 ms</string>
+    <string name="tv_delay_apply">应用</string>
+</resources>

@@ -78,6 +78,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.appcompat.app.AppCompatDialog
 import androidx.appcompat.app.BaseContextWrappingDelegate
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
@@ -189,6 +190,17 @@ import org.videolan.vlc.gui.DialogActivity
 import org.videolan.vlc.gui.HeaderMediaListActivity
 import org.videolan.vlc.gui.HeaderMediaListActivity.Companion.ARTIST_FROM_ALBUM
 import org.videolan.vlc.gui.SecondaryActivity
+import org.videolan.vlc.gui.TvModalAction
+import org.videolan.vlc.gui.TvModalDialog
+import org.videolan.vlc.gui.addTvModalSection
+import org.videolan.vlc.gui.applyTvModalBody
+import org.videolan.vlc.gui.applyTvModalButton
+import org.videolan.vlc.gui.tvModalActions
+import org.videolan.vlc.gui.tvModalButton
+import org.videolan.vlc.gui.tvModalCheckBox
+import org.videolan.vlc.gui.tvModalColumn
+import org.videolan.vlc.gui.tvModalScroll
+import org.videolan.vlc.gui.tvModalTitle
 import org.videolan.vlc.gui.audio.AudioBrowserFragment
 import org.videolan.vlc.gui.audio.PlaylistAdapter
 import org.videolan.vlc.gui.browser.EXTRA_MRL
@@ -292,7 +304,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     private var savedTime: Long = -1
 
     lateinit var windowLayoutInfo: WindowLayoutInfo
-    private var currentConfirmationDialog: AlertDialog? = null
+    private var currentConfirmationDialog: AppCompatDialog? = null
     val resumeDialogObserver: (t: WaitConfirmation?) -> Unit = {
         if (it != null)
             showConfirmResumeDialog(it)
@@ -362,8 +374,6 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     private var forcedTime: Long = -1
     private var lastTime: Long = -1
 
-    private var alertDialog: AlertDialog? = null
-
     var isBenchmark = false
 
     private val addedExternalSubs = ArrayList<org.videolan.vlc.mediadb.models.ExternalSub>()
@@ -376,6 +386,16 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
             val pm = applicationContext.getSystemService<PowerManager>()!!
             return if (VlcMigrationHelper.isLolliPopOrLater) pm.isInteractive else pm.isScreenOn
         }
+
+    private val tvStatsObserver = Observer<Boolean> { enabled ->
+        if (enabled == true) {
+            overlayDelegate.hideOverlay(fromUser = true, forceTalkback = true)
+            statsDelegate.showTv { service?.playlistManager?.videoStatsOn?.value = false }
+        } else if (statsDelegate.tvVisible) {
+            statsDelegate.stop()
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) overlayDelegate.restoreTvOptionsHud()
+        }
+    }
 
     val playlistObserver = Observer<List<MediaWrapper>> { mediaWrappers -> if (mediaWrappers != null) overlayDelegate.playlistAdapter.update(mediaWrappers) }
 
@@ -504,7 +524,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
     lateinit var bookmarkModel: BookmarkModel
     val isPlaylistVisible: Boolean
-        get() = overlayDelegate.playlistContainer.visibility == View.VISIBLE
+        get() = overlayDelegate.isTvQueueShowing || overlayDelegate.playlistContainer.visibility == View.VISIBLE
 
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
@@ -545,6 +565,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
     @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (Settings.showTvUi) setTheme(R.style.Theme_VLC_Player_Tv)
         super.onCreate(savedInstanceState)
 
         dialogsDelegate.observeDialogs(this, this)
@@ -620,6 +641,9 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
         // Extra initialization when no secondary display is detected
         isTv = Settings.showTvUi
+        if (isTv && !displayManager.isPrimary) {
+            findViewById<View>(R.id.player_overlay_background).setBackgroundColor(getColor(R.color.tv_player_onyx))
+        }
         if (isTv) PlaybackService.renderer.observe(this) { overlayDelegate.invalidateTvHudIfUnavailable() }
         if (displayManager.isPrimary) {
             // Orientation
@@ -675,6 +699,8 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (resizeDelegate.dismissTvDrawer()) return
+                if (isTv && overlayDelegate.dismissTvPlayerDrawer()) return
                 if (isTv && optionsDelegate?.isShowing() == true) {
                     optionsDelegate?.dismiss()
                     return
@@ -695,7 +721,10 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                 } else if (lockBackButton) {
                     lockBackButton = false
                     handler.sendEmptyMessageDelayed(RESET_BACK_LOCK, 2000)
-                    Toast.makeText(applicationContext, getString(R.string.back_quit_lock), Toast.LENGTH_SHORT).show()
+                    if (isTv) {
+                        overlayDelegate.showOverlay()
+                        overlayDelegate.showInfo(R.string.back_quit_lock, 2000)
+                    } else Toast.makeText(applicationContext, getString(R.string.back_quit_lock), Toast.LENGTH_SHORT).show()
                 } else if (isPlaylistVisible) {
                     overlayDelegate.togglePlaylist()
                     if (overlayDelegate.canUseTvHud()) overlayDelegate.showOverlay()
@@ -811,7 +840,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
             videoUri = uri
             if (isPlaylistVisible) {
                 overlayDelegate.playlistAdapter.currentIndex = currentMediaPosition
-                overlayDelegate.playlistContainer.setGone()
+                if (!overlayDelegate.closeTvQueue(restoreHud = false)) overlayDelegate.playlistContainer.setGone()
             }
             if (settings.getBoolean(VIDEO_TRANSITION_SHOW, true)) showTitle()
             initUI()
@@ -1002,13 +1031,17 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         LocalBroadcastManager.getInstance(this).unregisterReceiver(serviceReceiver)
 
         unregisterReceiver(btReceiver)
-        alertDialog?.dismiss()
+        currentConfirmationDialog?.dismiss()
         val isPlayingPopup = service?.isPlayingPopup == true
         val isSystemPip = (service?.isInPiPMode?.value == true) && !isPlayingPopup
         if (displayManager.isPrimary && !isFinishing && service?.isPlaying == true
                 && "1" == settings.getString(KEY_VIDEO_APP_SWITCH, "0") && !PlaybackService.hasRenderer()
                 && (!isSystemPip || !isInteractive)) {
             switchToAudioMode(false)
+        }
+        if (isTv) {
+            service?.playlistManager?.videoStatsOn?.removeObserver(tvStatsObserver)
+            overlayDelegate.closeTvPlaybackPanels()
         }
         cleanUI()
         stopPlayback()
@@ -1266,8 +1299,18 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_UP && handledTvKeyDowns.remove(code)) return true
         if (event.action == KeyEvent.ACTION_UP && overlayDelegate.interceptTvHudDpad(event)) return true
+        if (isLocked && event.action == KeyEvent.ACTION_DOWN &&
+            (code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)) {
+            val confirm = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+            if (code !in handledTvKeyDowns && confirm && overlayDelegate.isTvUnlockFocused) {
+                return super.dispatchKeyEvent(event)
+            }
+            handledTvKeyDowns.add(code)
+            overlayDelegate.showOverlay()
+            return true
+        }
         if (event.action != KeyEvent.ACTION_DOWN || !event.hasNoModifiers() ||
-            !overlayDelegate.canUseTvHud()) return super.dispatchKeyEvent(event)
+            overlayDelegate.hasTvPlayerDrawer || !overlayDelegate.canUseTvHud()) return super.dispatchKeyEvent(event)
 
         val wasHandled = code in handledTvKeyDowns
         val visible = overlayDelegate.isTvHudVisible
@@ -1295,7 +1338,9 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                 val now = SystemClock.uptimeMillis()
                 if (event.repeatCount == 0 || now - lastTvRemoteSeek >= 160L) {
                     lastTvRemoteSeek = now
-                    seekTvBy(if (code == KeyEvent.KEYCODE_DPAD_LEFT) -10_000L else 10_000L)
+                    seekTvBy(if (code == KeyEvent.KEYCODE_DPAD_LEFT) -10_000L else 10_000L)?.let {
+                        overlayDelegate.showInfo(Tools.millisToString(it), 750)
+                    }
                 }
             }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
@@ -1311,6 +1356,12 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (service == null || keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_BUTTON_B)
             return super.onKeyDown(keyCode, event)
+        if (resizeDelegate.isTvDrawerShowing() &&
+            (keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)
+        ) return super.onKeyDown(keyCode, event)
+        if (isTv && overlayDelegate.hasTvPlayerDrawer &&
+            (keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)
+        ) return super.onKeyDown(keyCode, event)
         if (isOptionsListShowing) return false
         if (overlayDelegate.isTvHudVisible && keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER)
             return super.onKeyDown(keyCode, event)
@@ -1389,7 +1440,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                     } else if (fov == 0f)
                         touchDelegate.seekDelta(-Settings.videoDoubleTapJumpDelay * 1000)
                     else
-                        service?.updateViewpoint(-5f, 0f, 0f, 0f, false)
+                        moveRemoteViewpoint(-5f, 0f)
                     return true
                 }
             }
@@ -1410,7 +1461,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                     } else if (fov == 0f)
                         touchDelegate.seekDelta(Settings.videoDoubleTapJumpDelay * 1000)
                     else
-                        service?.updateViewpoint(5f, 0f, 0f, 0f, false)
+                        moveRemoteViewpoint(5f, 0f)
                     return true
                 }
             }
@@ -1426,7 +1477,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                     if (fov == 0f)
                         showAdvancedOptions()
                     else
-                        service?.updateViewpoint(0f, -5f, 0f, 0f, false)
+                        moveRemoteViewpoint(0f, -5f)
                     return true
                 }
             }
@@ -1439,7 +1490,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                     volumeDown()
                     return true
                 } else if (!isShowing && fov != 0f) {
-                    service?.updateViewpoint(0f, 5f, 0f, 0f, false)
+                    moveRemoteViewpoint(0f, 5f)
                     return true
                 }
             }
@@ -1927,6 +1978,10 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         return service?.updateViewpoint(yaw, pitch, 0f, fov, false) == true
     }
 
+    private fun moveRemoteViewpoint(yaw: Float, pitch: Float) {
+        if (updateViewpoint(yaw, pitch, 0f) && isTv) overlayDelegate.showInfo(R.string.tv_player_viewpoint, 750)
+    }
+
     internal fun initAudioVolume() = service?.let { service ->
         if (service.volume <= 100) {
             volume = audiomanager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
@@ -2067,13 +2122,13 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
     override fun getLifeCycle() = this.lifecycle
 
-    override fun onSelectionSet(position: Int) = overlayDelegate.playlist.scrollToPosition(position)
+    override fun onSelectionSet(position: Int) = overlayDelegate.onQueueSelectionSet(position)
 
     override fun playItem(position: Int, item: MediaWrapper) {
         service?.saveMediaMeta()
         service?.playlistManager?.getMedia(position)
         service?.playlistManager?.getMediaList()?.let {
-            if (it[position] == item)  service?.playIndex(position)
+            if (it.getOrNull(position) == item) service?.playIndex(position)
             else {
                 for ((index, media) in it.withIndex()) if (item == media) {
                     service?.playIndex(index)
@@ -2178,7 +2233,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     }
 
     fun toggleLock() {
-        overlayDelegate.prepareLegacyTvHud()
+        if (!isTv) overlayDelegate.prepareLegacyTvHud()
         if (isLocked)
             overlayDelegate.unlockScreen()
         else
@@ -2517,37 +2572,82 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
             return
         }
         service?.pause()
+        currentConfirmationDialog?.dismiss()
         PlaybackService.waitConfirmation.postValue(confirmation.title)
-        val inflater = this.layoutInflater
-        val dialogView = inflater.inflate(R.layout.dialog_video_resume, null)
-        val resumeAllCheck = dialogView.findViewById<CheckBox>(R.id.video_resume_checkbox)
-        alertDialog = AlertDialog.Builder(this@VideoPlayerActivity)
+        val chooseResume: (Boolean, Boolean) -> Unit = { resume, applyToQueue ->
+            if (applyToQueue) service?.playlistManager?.videoResumeStatus =
+                if (resume) ResumeStatus.ALWAYS else ResumeStatus.NEVER
+            lifecycleScope.launch {
+                service?.playlistManager?.playIndex(confirmation.index, confirmation.flags,
+                    forceResume = resume, forceRestart = !resume)
+            }
+        }
+        val prompt = if (Settings.showTvUi) {
+            createTvResumeDialog(confirmation, chooseResume)
+        } else {
+            val view = layoutInflater.inflate(R.layout.dialog_video_resume, null)
+            val check = view.findViewById<CheckBox>(R.id.video_resume_checkbox)
+            AlertDialog.Builder(this)
                 .setTitle(confirmation.title)
-                .setView(dialogView)
-                .setPositiveButton(R.string.resume) { _, _ ->
-                    if (resumeAllCheck.isChecked) service?.playlistManager?.videoResumeStatus = ResumeStatus.ALWAYS
-                    lifecycleScope.launch { service?.playlistManager?.playIndex(confirmation.index, confirmation.flags, forceResume = true) }
-                }
-                .setNegativeButton(R.string.no) { _, _ ->
-                    if (resumeAllCheck.isChecked) service?.playlistManager?.videoResumeStatus = ResumeStatus.NEVER
-                    lifecycleScope.launch { service?.playlistManager?.playIndex(confirmation.index, confirmation.flags, forceRestart = true) }
-                }
-                .setOnDismissListener {
-                    currentConfirmationDialog = null
-                    PlaybackService.waitConfirmation.postValue(null)
-                }
-                .create().apply {
-                    setCancelable(false)
-                    setOnKeyListener { dialog, keyCode, _ ->
-                        if (keyCode == KeyEvent.KEYCODE_BACK) {
-                            dialog.dismiss()
-                            finish()
-                            true
-                        } else false
-                    }
-                currentConfirmationDialog = this
-                    show()
-                }
+                .setView(view)
+                .setPositiveButton(R.string.resume) { _, _ -> chooseResume(true, check.isChecked) }
+                .setNegativeButton(R.string.no) { _, _ -> chooseResume(false, check.isChecked) }
+                .create()
+        }
+        prompt.setOnDismissListener {
+            if (currentConfirmationDialog === prompt) {
+                currentConfirmationDialog = null
+                PlaybackService.waitConfirmation.postValue(null)
+            }
+        }
+        prompt.setCancelable(false)
+        prompt.setOnKeyListener { dialog, keyCode, event ->
+            if (keyCode != KeyEvent.KEYCODE_BACK) return@setOnKeyListener false
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                dialog.dismiss()
+                finish()
+            }
+            true
+        }
+        currentConfirmationDialog = prompt
+        prompt.show()
+    }
+
+    private fun createTvResumeDialog(
+        confirmation: WaitConfirmation,
+        chooseResume: (Boolean, Boolean) -> Unit,
+    ): TvModalDialog {
+        val dialog = TvModalDialog(this, 640)
+        val context = dialog.contentInflater.context
+        val check = context.tvModalCheckBox(R.string.apply_playqueue)
+        val restart = context.tvModalButton(R.string.play_from_start) {
+            chooseResume(false, check.isChecked)
+            dialog.dismiss()
+        }
+        val resume = context.tvModalButton(R.string.tv_video_resume_continue) {
+            chooseResume(true, check.isChecked)
+            dialog.dismiss()
+        }
+        val content = context.tvModalColumn().apply {
+            addTvModalSection(context.tvModalTitle(confirmation.title))
+            addTvModalSection(TextView(context).apply {
+                setText(R.string.confirm_resume)
+                applyTvModalBody()
+            }, 6)
+            addTvModalSection(check, 14)
+            addTvModalSection(context.tvModalActions(restart, resume), 16)
+            resume.applyTvModalButton(TvModalAction.PRIMARY)
+        }.tvModalScroll()
+        dialog.setContentView(content)
+        resume.isFocusableInTouchMode = true
+        resume.requestFocus()
+        dialog.onBackPressedDispatcher.addCallback(object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                dialog.dismiss()
+                finish()
+            }
+        })
+        return dialog
     }
 
     fun toggleOrientationLock() {
@@ -2654,7 +2754,10 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     open fun onServiceChanged(service: PlaybackService?) {
         if (service != null) {
             if (this.service !== service && overlayDelegate.isTvHudVisible) overlayDelegate.hideOverlay(true)
+            if (isTv && this.service !== service)
+                this.service?.playlistManager?.videoStatsOn?.removeObserver(tvStatsObserver)
             this.service = service
+            if (isTv) service.playlistManager.videoStatsOn.observe(this, tvStatsObserver)
             if (savedMediaList != null && service.currentMediaWrapper == null) {
                 service.append(savedMediaList!!, savedMediaIndex)
                 savedMediaList = null
@@ -2672,6 +2775,10 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
             service.playlistManager.waitForConfirmation.observe(this, resumeDialogObserver)
             //if (isTalkbackIsEnabled()) overlayDelegate.showOverlayTimeout(OVERLAY_INFINITE)
         } else if (this.service != null) {
+            if (isTv) {
+                this.service?.playlistManager?.videoStatsOn?.removeObserver(tvStatsObserver)
+                overlayDelegate.closeTvPlaybackPanels()
+            }
             this.service?.removeCallback(this)
             this.service?.playlistManager?.waitForConfirmation?.removeObserver(resumeDialogObserver)
             this.service = null

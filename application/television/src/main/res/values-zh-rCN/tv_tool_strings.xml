@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_tool_restore_default">恢复默认</string>
+    <string name="tv_tool_manage">管理预设</string>
+    <string name="tv_tool_use_preset">使用预设</string>
+</resources>

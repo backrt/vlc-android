@@ -32,9 +32,11 @@ import org.videolan.medialibrary.interfaces.media.MediaWrapper
 import org.videolan.medialibrary.interfaces.media.VideoGroup
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.television.R
+import org.videolan.television.ui.nativeview.posterInput
 import org.videolan.tools.retrieveParent
 import org.videolan.vlc.gui.dialogs.ContextSheet
 import org.videolan.vlc.gui.dialogs.CtxMenuItem
+import org.videolan.vlc.gui.dialogs.Simple
 import org.videolan.vlc.gui.helpers.MedialibraryUtils
 import org.videolan.vlc.providers.BrowserProvider
 import org.videolan.vlc.providers.NetworkProvider
@@ -120,7 +122,8 @@ class ContextMenuDelegate @Inject constructor() {
         val flags = getContextFlags(entry, item, context) {
             onShowSnackbar(activity.getString(R.string.missing_media_snack))
         } ?: return null
-        return if (flags.isNotEmpty()) ContextSheet.populateMenuItems(activity, flags) else null
+        return withPosterMenuItems(activity, ContextSheet.populateMenuItems(activity, flags), flags.contains(CTX_MATCH_POSTER))
+            .takeIf { it.isNotEmpty() }
     }
 
     internal fun getContextFlags(
@@ -238,6 +241,21 @@ class ContextMenuDelegate @Inject constructor() {
             else -> FlagSet(ContextOption::class.java)
         }
         if (item.id == 0L) flags.removeAll(CTX_FAV_ADD, CTX_FAV_REMOVE)
+        if (item.posterInput() != null) flags.addAll(CTX_MATCH_POSTER, CTX_REFRESH_METADATA)
         return flags
+    }
+}
+
+internal fun withPosterMenuItems(activity: Activity, options: List<CtxMenuItem>, eligible: Boolean): List<CtxMenuItem> {
+    val match = options.firstOrNull { it.id == CTX_MATCH_POSTER }
+    val refresh = options.firstOrNull { it.id == CTX_REFRESH_METADATA }
+    if (!eligible && match == null && refresh == null) return options
+    val standard = options.filterNot { it.id == CTX_MATCH_POSTER || it.id == CTX_REFRESH_METADATA }
+    if (!eligible) return standard
+    // Keep the pair near playback, ahead of secondary and destructive actions.
+    val index = standard.indexOfLast { it.id == CTX_PLAY || it.id == CTX_QUICK_PLAY || it.id == CTX_PLAY_FROM_START } + 1
+    return standard.toMutableList().apply {
+        add(index, match ?: Simple(CTX_MATCH_POSTER, activity.getString(R.string.tv_poster_match), R.drawable.ic_video))
+        add(index + 1, refresh ?: Simple(CTX_REFRESH_METADATA, activity.getString(R.string.tv_poster_refresh), R.drawable.ic_refresh))
     }
 }

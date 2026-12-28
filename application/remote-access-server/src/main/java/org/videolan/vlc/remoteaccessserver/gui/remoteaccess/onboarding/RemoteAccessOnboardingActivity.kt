@@ -25,7 +25,15 @@
 package org.videolan.vlc.remoteaccessserver.gui.remoteaccess.onboarding
 
 import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.widget.AppCompatButton
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
@@ -34,8 +42,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.fragment.app.commit
 import org.videolan.tools.Settings
-import org.videolan.tools.setGone
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.TvModalAction
+import org.videolan.vlc.gui.applyTvModalButton
+import org.videolan.vlc.gui.tvUiInflater
 import org.videolan.vlc.remoteaccessserver.R as RemoteAccessR
 import org.videolan.vlc.remoteaccessserver.viewmodels.RemoteAccessOnboardingViewModel
 
@@ -43,6 +53,8 @@ import org.videolan.vlc.remoteaccessserver.viewmodels.RemoteAccessOnboardingView
 class RemoteAccessOnboardingActivity : AppCompatActivity(), OnboardingFragmentListener {
     private lateinit var nextButton: Button
     private lateinit var skipButton: Button
+    private var backButton: Button? = null
+    private var progress: TextView? = null
     private val viewModel: RemoteAccessOnboardingViewModel by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
         if (Settings.showTvUi) setTheme(RemoteAccessR.style.Theme_RemoteAccess_Onboarding_Tv)
@@ -61,20 +73,77 @@ class RemoteAccessOnboardingActivity : AppCompatActivity(), OnboardingFragmentLi
             )
             WindowInsetsCompat.CONSUMED
         }
-        setContentView(R.layout.activity_onboarding)
-        showFragment(viewModel.currentFragment)
+        if (Settings.showTvUi) {
+            setContentView(createTvOnboarding())
+            onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (viewModel.currentFragment == FragmentName.WELCOME) finish() else previousStep()
+                }
+            })
+        } else setContentView(R.layout.activity_onboarding)
+        val restored = supportFragmentManager.findFragmentById(R.id.fragment_onboarding_placeholder)
+                as? RemoteAccessOnboardingFragment
+        val step = restored?.tag?.let { tag -> FragmentName.entries.find { it.name == tag } }
+        if (restored != null && step != null) {
+            restored.onboardingFragmentListener = this
+            viewModel.currentFragment = step
+            updateActions()
+        } else showFragment(viewModel.currentFragment)
     }
 
-    fun showFragment(fragmentName:FragmentName, backward:Boolean = false) {
-        val fragment = supportFragmentManager.getFragment(Bundle(), fragmentName.name) ?:
-        when (fragmentName) {
+    private fun createTvOnboarding(): View {
+        val context = tvUiInflater().context
+        fun px(dp: Int) = (dp * context.resources.displayMetrics.density + 0.5f).toInt()
+        fun button(id: Int, label: Int) = AppCompatButton(context).apply {
+            this.id = id
+            setText(label)
+            applyTvModalButton()
+        }
+        val step = TextView(context).apply {
+            setTextColor(context.getColor(R.color.tv_player_copper))
+            textSize = 17f
+            gravity = Gravity.CENTER_VERTICAL
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        progress = step
+        val back = button(View.generateViewId(), RemoteAccessR.string.tv_remote_onboarding_back)
+        backButton = back
+        back.setOnClickListener { previousStep() }
+        val skip = button(R.id.skip_button, R.string.skip)
+        val next = button(R.id.next_button, R.string.next)
+        next.applyTvModalButton(TvModalAction.PRIMARY)
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(48), px(48), px(48), px(48))
+            setBackgroundResource(org.videolan.resources.R.drawable.tv_ambient_frosted_base)
+            addView(FrameLayout(context).apply {
+                id = R.id.fragment_onboarding_placeholder
+                setBackgroundResource(R.drawable.tv_drawer_surface)
+                setPadding(px(12), px(8), px(12), px(8))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(step, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                listOf(back, skip, next).forEach {
+                    addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = px(10)
+                    })
+                }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = px(14)
+            })
+        }
+    }
+
+    fun showFragment(fragmentName: FragmentName, backward: Boolean = false) {
+        val fragment = when (fragmentName) {
             FragmentName.WELCOME -> RemoteAccessOnboardingWelcomeFragment.newInstance()
             FragmentName.HOW -> RemoteAccessOnboardingHowFragment.newInstance()
             FragmentName.SSL -> RemoteAccessOnboardingSslFragment.newInstance()
             FragmentName.OTP -> RemoteAccessOnboardingOtpFragment.newInstance()
             FragmentName.CONTENT -> RemoteAccessOnboardingContentFragment.newInstance()
         }
-        (fragment as RemoteAccessOnboardingFragment).onboardingFragmentListener = this
+        fragment.onboardingFragmentListener = this
         supportFragmentManager.commit {
             if (!backward) setCustomAnimations(
                  R.anim.anim_enter_right,
@@ -90,16 +159,29 @@ class RemoteAccessOnboardingActivity : AppCompatActivity(), OnboardingFragmentLi
             replace(R.id.fragment_onboarding_placeholder, fragment, fragmentName.name)
         }
         viewModel.currentFragment = fragmentName
+        updateActions()
+    }
+
+    private fun updateActions() {
+        val step = viewModel.currentFragment
+        val last = step == FragmentName.CONTENT
         skipButton = findViewById(R.id.skip_button)
         skipButton.setOnClickListener { onDone() }
+        skipButton.visibility = if (last) View.GONE else View.VISIBLE
         nextButton = findViewById(R.id.next_button)
         nextButton.setOnClickListener { onNext() }
+        nextButton.setText(if (last) R.string.done else R.string.next)
+        backButton?.visibility = if (step == FragmentName.WELCOME) View.GONE else View.VISIBLE
+        progress?.text = getString(RemoteAccessR.string.tv_remote_onboarding_step, step.ordinal + 1, FragmentName.entries.size)
         if (Settings.showTvUi) {
-            listOf(nextButton, skipButton).forEach {
-                if (android.os.Build.VERSION.SDK_INT >= 26) it.defaultFocusHighlightEnabled = false
-                it.setForeground(getDrawable(R.drawable.tv_dialog_focus))
-            }
+            nextButton.isFocusableInTouchMode = true
+            nextButton.requestFocus()
         }
+    }
+
+    private fun previousStep() {
+        val previous = FragmentName.entries.getOrNull(viewModel.currentFragment.ordinal - 1) ?: return
+        showFragment(previous, backward = true)
     }
 
 
@@ -114,10 +196,6 @@ class RemoteAccessOnboardingActivity : AppCompatActivity(), OnboardingFragmentLi
             FragmentName.SSL -> showFragment(FragmentName.OTP)
             FragmentName.OTP -> showFragment(FragmentName.CONTENT)
             else ->  onDone()
-        }
-        if (viewModel.currentFragment == FragmentName.CONTENT) {
-            nextButton.text = getString(R.string.done)
-            skipButton.setGone()
         }
     }
 

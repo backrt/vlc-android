@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- For TV launchers and shortcuts that still open the shared StartActivity. -->
+    <item type="drawable" name="vlc_splash_window">@color/tv_player_onyx</item>
+    <item type="drawable" name="vlc_splash_icon">@android:color/transparent</item>
+</resources>

@@ -1,11 +1,13 @@
 package org.videolan.vlc.gui
 
 import android.graphics.drawable.BitmapDrawable
+import android.content.res.ColorStateList
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
 import org.videolan.medialibrary.media.DummyItem
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.resources.UPDATE_SELECTION
@@ -13,6 +15,7 @@ import org.videolan.tools.MultiSelectAdapter
 import org.videolan.tools.MultiSelectHelper
 import org.videolan.tools.dp
 import org.videolan.vlc.BR
+import org.videolan.vlc.R
 import org.videolan.vlc.databinding.SimpleItemBinding
 import org.videolan.vlc.gui.helpers.SelectorViewHolder
 import org.videolan.vlc.gui.helpers.getDummyItemIcon
@@ -22,7 +25,8 @@ private val cb = object : DiffUtil.ItemCallback<MediaLibraryItem>() {
     override fun areContentsTheSame(oldItem: MediaLibraryItem, newItem: MediaLibraryItem) = true
 }
 
-class SimpleAdapter(val handler: ClickHandler) : ListAdapter<MediaLibraryItem, SimpleAdapter.ViewHolder>(cb),
+class SimpleAdapter(val handler: ClickHandler, private val tvModalRows: Boolean = false) :
+    ListAdapter<MediaLibraryItem, SimpleAdapter.ViewHolder>(cb),
     MultiSelectAdapter<MediaLibraryItem> {
     val multiSelectHelper: MultiSelectHelper<MediaLibraryItem> = MultiSelectHelper(this, UPDATE_SELECTION)
 
@@ -74,14 +78,24 @@ class SimpleAdapter(val handler: ClickHandler) : ListAdapter<MediaLibraryItem, S
     inner class ViewHolder(binding: SimpleItemBinding) :  SelectorViewHolder<SimpleItemBinding>(binding) {
         init {
             binding.holder = this
+            if (tvModalRows) {
+                itemView.applyTvModalListRow()
+                binding.textView16.textSize = 18f
+                binding.textView16.setTextColor(itemView.context.getColor(R.color.tv_player_text))
+                binding.subtitle.applyTvModalBody()
+                binding.mlItemOverlay.setImageDrawable(null)
+                binding.selectedCheck.imageTintList = ColorStateList.valueOf(itemView.context.getColor(R.color.tv_player_copper))
+            }
         }
 
         override fun selectView(selected: Boolean) {
             binding.setVariable(BR.selected, selected)
+            if (tvModalRows) itemView.isSelected = selected
         }
 
         fun onClick(@Suppress("UNUSED_PARAMETER") v: View) {
-            handler.onClick(layoutPosition)
+            val position = bindingAdapterPosition
+            if (position != RecyclerView.NO_POSITION) handler.onClick(position)
         }
 
     }

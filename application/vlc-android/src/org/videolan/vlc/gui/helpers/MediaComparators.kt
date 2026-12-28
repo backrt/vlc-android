@@ -95,7 +95,7 @@ object MediaComparators {
      * Find the first occurrence of non-punctuation characters.
      * Functionally identical to replaceAll("^[\t\\x20-\\x2F\\x3A-\\x40\\x5B-\\x60\\x7B-\\x7E]+", "")
      * "[On Android]...Unicode character classes are always used." (see Pattern.UNICODE_CHARACTER_CLASS)
-     * therefore "^[\\p{Blank}\\p{Punct}]+" is not a direct substitute.
+     * so Unicode blank and punctuation categories match a different set of characters.
      */
     private fun removeLeadingPunctuation(title: String): String {
         title.forEachIndexed { i, c ->

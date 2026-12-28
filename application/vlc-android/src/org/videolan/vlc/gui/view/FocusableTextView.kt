@@ -34,6 +34,7 @@ import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import android.view.Gravity
 import androidx.core.content.ContextCompat
+import org.videolan.tools.Settings
 import org.videolan.tools.dp
 import org.videolan.vlc.R
 
@@ -44,10 +45,12 @@ import org.videolan.vlc.R
  *
  */
 open class FocusableTextView : androidx.appcompat.widget.AppCompatTextView {
+    internal var useTvFocus = false
+
     val paint: Paint by lazy {
         Paint().apply {
             isAntiAlias = true
-            color = ContextCompat.getColor(context, R.color.orange500focus)
+            color = ContextCompat.getColor(context, if (Settings.showTvUi) R.color.tv_player_glass_focus else R.color.orange500focus)
             style = Paint.Style.FILL
             textSize = this@FocusableTextView.textSize
             typeface = this@FocusableTextView.typeface
@@ -71,7 +74,7 @@ open class FocusableTextView : androidx.appcompat.widget.AppCompatTextView {
     }
 
     override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
-        // do not call super to avoid displaying the ripple
+        if (useTvFocus) super.onFocusChanged(focused, direction, previouslyFocusedRect)
     }
 
     /**

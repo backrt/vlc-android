@@ -11,7 +11,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import androidx.leanback.widget.BaseGridView
 import androidx.leanback.widget.VerticalGridView
 import androidx.leanback.widget.ViewHolderTask
 import androidx.core.os.ConfigurationCompat
@@ -29,7 +28,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.videolan.resources.VLCOptions
 import org.videolan.tools.Settings
-import org.videolan.television.ui.compose.composable.lists.cinemaChildParams
+import org.videolan.television.ui.nativeview.cinemaChildParams
+import org.videolan.television.ui.nativeview.configureCinemaVerticalAlignment
 import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.helpers.PlayerOption
@@ -49,7 +49,6 @@ class TvPlayerOptionsLayout(context: Context, attrs: AttributeSet?) : FrameLayou
     private val grid by lazy { findViewById<VerticalGridView>(R.id.tv_options_grid) }
     private val heading by lazy { findViewById<TextView>(R.id.tv_options_heading) }
     private val adapter = OptionsAdapter()
-    private val rowAlignmentId = View.generateViewId()
     private val keys = TvEdgeKeys()
     private var player: VideoPlayerActivity? = null
     private var service: PlaybackService? = null
@@ -77,15 +76,9 @@ class TvPlayerOptionsLayout(context: Context, attrs: AttributeSet?) : FrameLayou
         setOnClickListener { dismiss?.invoke() }
         isFocusableInTouchMode = true
         grid.apply {
-            windowAlignment = BaseGridView.WINDOW_ALIGN_BOTH_EDGE
-            windowAlignmentOffsetPercent = 50f
-            itemAlignmentOffsetPercent = 50f
-            itemAlignmentViewId = rowAlignmentId
-            focusScrollStrategy = BaseGridView.FOCUS_SCROLL_ALIGNED
-            setWindowAlignmentPreferKeyLineOverHighEdge(false)
+            configureCinemaVerticalAlignment()
             setNumColumns(1)
             verticalSpacing = dp(6f)
-            clipChildren = false
             itemAnimator = null
             isSaveEnabled = false
             this.adapter = this@TvPlayerOptionsLayout.adapter
@@ -343,7 +336,6 @@ class TvPlayerOptionsLayout(context: Context, attrs: AttributeSet?) : FrameLayou
         init {
             root.addView(groupTitle)
             root.addView(LinearLayout(root.context).apply {
-                id = rowAlignmentId
                 clipChildren = false
                 clipToPadding = false
                 cards.forEachIndexed { index, card ->

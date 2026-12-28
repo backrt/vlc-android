@@ -33,6 +33,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import kotlinx.coroutines.launch
 import org.videolan.resources.AndroidDevices
 import org.videolan.resources.util.applyOverscanMargin
+import org.videolan.tools.Settings
 import org.videolan.tools.dp
 import org.videolan.tools.setGone
 import org.videolan.tools.setVisible
@@ -64,6 +65,7 @@ private const val FILE_PICKER_ALL_RESULT_CODE = 10001
  * @constructor Create empty Equalizer settings activity
  */
 class EqualizerSettingsActivity : BaseActivity() {
+    override fun forcedTheme(): Int? = if (Settings.showTvUi) R.style.Theme_CineVault_Tv else null
 
     private var scrollTopNext: Boolean = false
     private lateinit var adapter: EqualizerSettingsAdapter
@@ -301,7 +303,8 @@ fun EqualizerWithBands.getBitmap(context: Context): Bitmap {
     canvas.clipPath(path)
 
 
-    paint.color = if (equalizerEntry.presetIndex == -1) ContextCompat.getColor(context, R.color.orange500focus) else color
+    val customAccent = if (Settings.showTvUi) R.color.tv_player_copper else R.color.orange500focus
+    paint.color = if (equalizerEntry.presetIndex == -1) ContextCompat.getColor(context, customAccent) else color
     var x = 0
     bands.sortedBy { it.index }.forEach {
         val heightPc = (it.bandValue + 20) / 40

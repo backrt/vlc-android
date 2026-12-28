@@ -84,7 +84,7 @@ class FeatureTouchOnlyWarningDialog : FeatureFlagWarningDialog() {
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
-        val view = inflater.inflate(R.layout.dialog_feature_flag_warning, container)
+        val view = inflater.inflate(R.layout.dialog_feature_flag_warning, container, false)
         title = view.findViewById(R.id.title)
         warning = view.findViewById(R.id.generic_warning)
         swipeToEnable = view.findViewById(R.id.swipe_to_enable)
@@ -98,6 +98,7 @@ class FeatureTouchOnlyWarningDialog : FeatureFlagWarningDialog() {
         }
         
         
+        if (useTvModal) return createTvWarning(inflater, titleString, warningString, swipeToEnable)
         title.text = titleString
         warning.text = warningString
         return view
@@ -107,7 +108,7 @@ class FeatureTouchOnlyWarningDialog : FeatureFlagWarningDialog() {
         return STATE_EXPANDED
     }
 
-    override fun initialFocusedView(): View = swipeToEnable
+    override fun initialFocusedView(): View = if (useTvModal) tvCancel else swipeToEnable
 
     override fun needToManageOrientation(): Boolean {
         return true

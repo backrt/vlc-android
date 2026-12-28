@@ -30,6 +30,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -44,6 +45,7 @@ import org.videolan.resources.ACTION_STOP_SERVER
 import org.videolan.resources.AndroidDevices
 import org.videolan.resources.REMOTE_ACCESS_ONBOARDING
 import org.videolan.resources.util.applyOverscanMargin
+import org.videolan.tools.Settings
 import org.videolan.tools.copy
 import org.videolan.tools.dp
 import org.videolan.tools.setGone
@@ -56,33 +58,32 @@ import org.videolan.vlc.remoteaccessserver.databinding.RemoteAccessShareActivity
 import org.videolan.vlc.remoteaccessserver.gui.remoteaccess.adapters.ConnnectionAdapter
 import org.videolan.vlc.util.UrlUtils
 import org.videolan.vlc.util.share
+import org.videolan.vlc.R as VlcR
 
 
-/**
- * Activity showing the different libraries used by VLC for Android and their licenses
- */
 class RemoteAccessShareActivity : BaseActivity() {
 
 
-    private lateinit var binding: RemoteAccessShareActivityBinding
-    override fun getSnackAnchorView(overAudioPlayer: Boolean) = binding.root
+    override fun getSnackAnchorView(overAudioPlayer: Boolean): View =
+        findViewById<View>(R.id.coordinator) ?: findViewById(android.R.id.content)
     override val displayTitle = true
-    private lateinit var connectionAdapter: ConnnectionAdapter
+    override fun forcedTheme() = if (Settings.showTvUi) VlcR.style.Theme_CineVault_Tv else null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        binding = DataBindingUtil.setContentView(this, R.layout.remote_access_share_activity)
-        if (AndroidDevices.isTv) applyOverscanMargin(this)
-        val toolbar = findViewById<MaterialToolbar>(R.id.main_toolbar)
-        setSupportActionBar(toolbar)
-        supportActionBar!!.setDisplayHomeAsUpEnabled(true)
-        supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_close_up)
         title = getString(R.string.remote_access)
+        val tv = if (Settings.showTvUi) TvRemoteAccessShareView(this, ::openOnboarding) else null
+        val phone = if (tv == null) installPhoneContent() else null
+        val connections = tv?.connections ?: requireNotNull(phone).connectionList
+        val statusButton = tv?.statusButton ?: requireNotNull(phone).statusButton
+        val connectionAdapter = ConnnectionAdapter(layoutInflater, emptyList(), tv != null)
+        connections.layoutManager = LinearLayoutManager(this)
+        connections.adapter = connectionAdapter
 
         val remoteAccessServer = RemoteAccessServer.getInstance(applicationContext)
         remoteAccessServer.serverStatus.observe(this) { serverStatus ->
-            binding.serverStatus.text = when (serverStatus) {
+            val status = when (serverStatus) {
                 ServerStatus.NOT_INIT -> getString(R.string.remote_access_notification_not_init)
                 ServerStatus.STARTED -> getString(R.string.remote_access_active)
                 ServerStatus.STOPPED -> getString(R.string.remote_access_notification_stopped)
@@ -92,76 +93,17 @@ class RemoteAccessShareActivity : BaseActivity() {
                 else -> ""
             }
 
-            arrayOf(binding.connectionTitle, binding.connectionList, binding.linksTitle, binding.remoteAccessQrCode, binding.linksGrid).forEach {
-                if (serverStatus == ServerStatus.STARTED) it.setVisible() else it.setGone()
-            }
-            binding.statusButton.isEnabled = serverStatus in arrayOf(ServerStatus.STARTED, ServerStatus.STOPPED)
-            binding.statusButton.text = getString(if (serverStatus == ServerStatus.STARTED) R.string.stop else R.string.start)
-            binding.linksGrid.removeAllViews()
-            remoteAccessServer.getServerAddresses().forEach { link ->
-                val linkText = TextView(this)
-                linkText.text = link
-                val copyImageView = ImageView(this)
-                copyImageView.isFocusable = true
-                copyImageView.setImageDrawable(ContextCompat.getDrawable(this, R.drawable.ic_copy))
-                copyImageView.setOnClickListener {
-                    copy("VLC for Android Remote Access link", link)
-                    Snackbar.make(window.decorView.findViewById(android.R.id.content), R.string.url_copied_to_clipboard, Snackbar.LENGTH_LONG).show()
-                }
-                val outValue = TypedValue()
-                theme.resolveAttribute(R.attr.selectableItemBackgroundBorderless, outValue, true)
-                copyImageView.setBackgroundResource(outValue.resourceId)
-                copyImageView.setPadding(8.dp, 8.dp, 8.dp, 8.dp)
-
-                val shareImageView = ImageView(this)
-                shareImageView.isFocusable = true
-                shareImageView.setImageDrawable(ContextCompat.getDrawable(this, R.drawable.ic_share))
-                shareImageView.setOnClickListener {
-                    share(getString(R.string.remote_access), link)
-                }
-                shareImageView.setBackgroundResource(outValue.resourceId)
-                shareImageView.setPadding(8.dp, 8.dp, 8.dp, 8.dp)
-
-                val qrImageView = ImageView(this)
-                qrImageView.isFocusable = true
-                qrImageView.setImageDrawable(ContextCompat.getDrawable(this, R.drawable.ic_qr_code))
-                qrImageView.setBackgroundResource(outValue.resourceId)
-                qrImageView.setPadding(8.dp, 8.dp, 8.dp, 8.dp)
-                qrImageView.setOnClickListener {
-                    val qrView = ImageView(this)
-                    qrView.setPadding(8.dp,8.dp,8.dp,8.dp)
-                    qrView.setImageBitmap(UrlUtils.generateQRCode(link, 512))
-                    AlertDialog.Builder(this)
-                            .setTitle(resources.getString(R.string.remote_access_notification, link))
-                            .setView(qrView)
-                            .setPositiveButton(R.string.ok, null)
-                            .show()
-                }
-                binding.linksGrid.addView(linkText)
-                binding.linksGrid.addView(qrImageView)
-                binding.linksGrid.addView(shareImageView)
-                binding.linksGrid.addView(copyImageView)
-
-                (qrImageView.layoutParams as GridLayout.LayoutParams).setGravity(Gravity.CENTER_VERTICAL)
-                (copyImageView.layoutParams as GridLayout.LayoutParams).setGravity(Gravity.CENTER_VERTICAL)
-                (shareImageView.layoutParams as GridLayout.LayoutParams).setGravity(Gravity.CENTER_VERTICAL)
-
-                val layoutParams = linkText.layoutParams as GridLayout.LayoutParams
-                layoutParams.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
-                layoutParams.height = 48.dp
-                linkText.gravity = Gravity.CENTER_VERTICAL
-                linkText.layoutParams = layoutParams
-            }
-
+            val started = serverStatus == ServerStatus.STARTED
+            statusButton.isEnabled = started || serverStatus == ServerStatus.STOPPED
+            statusButton.setText(if (started) R.string.stop else R.string.start)
+            val addresses = if (started) remoteAccessServer.getServerAddresses() else emptyList()
+            tv?.showStatus(status, started, addresses)
+            if (phone != null) renderPhoneStatus(phone, status, started, addresses)
         }
-        binding.statusButton.setOnClickListener {
+        statusButton.setOnClickListener {
             val action = if (remoteAccessServer.serverStatus.value == ServerStatus.STARTED) ACTION_STOP_SERVER else ACTION_START_SERVER
             sendBroadcast(Intent(action).apply { `package` = packageName })
         }
-
-        connectionAdapter = ConnnectionAdapter(layoutInflater, listOf())
-        binding.connectionList.layoutManager = LinearLayoutManager(this)
-        binding.connectionList.adapter = connectionAdapter
 
         remoteAccessServer.serverConnections.observe(this) {
             connectionAdapter.connections = it
@@ -169,7 +111,79 @@ class RemoteAccessShareActivity : BaseActivity() {
         }
     }
 
+    private fun installPhoneContent(): RemoteAccessShareActivityBinding {
+        val binding = DataBindingUtil.setContentView<RemoteAccessShareActivityBinding>(this, R.layout.remote_access_share_activity)
+        if (AndroidDevices.isTv) applyOverscanMargin(this)
+        setSupportActionBar(findViewById<MaterialToolbar>(R.id.main_toolbar))
+        supportActionBar!!.setDisplayHomeAsUpEnabled(true)
+        supportActionBar?.setHomeAsUpIndicator(R.drawable.ic_close_up)
+        return binding
+    }
+
+    private fun renderPhoneStatus(binding: RemoteAccessShareActivityBinding, status: String, started: Boolean, addresses: List<String>) {
+        binding.serverStatus.text = status
+        arrayOf(binding.connectionTitle, binding.connectionList, binding.linksTitle, binding.remoteAccessQrCode, binding.linksGrid).forEach {
+            if (started) it.setVisible() else it.setGone()
+        }
+        binding.linksGrid.removeAllViews()
+        addresses.forEach { link ->
+            val linkText = TextView(this)
+            linkText.text = link
+            val copyImageView = ImageView(this)
+            copyImageView.isFocusable = true
+            copyImageView.setImageDrawable(ContextCompat.getDrawable(this, R.drawable.ic_copy))
+            copyImageView.setOnClickListener {
+                copy("VLC for Android Remote Access link", link)
+                Snackbar.make(window.decorView.findViewById(android.R.id.content), R.string.url_copied_to_clipboard, Snackbar.LENGTH_LONG).show()
+            }
+            val outValue = TypedValue()
+            theme.resolveAttribute(R.attr.selectableItemBackgroundBorderless, outValue, true)
+            copyImageView.setBackgroundResource(outValue.resourceId)
+            copyImageView.setPadding(8.dp, 8.dp, 8.dp, 8.dp)
+
+            val shareImageView = ImageView(this)
+            shareImageView.isFocusable = true
+            shareImageView.setImageDrawable(ContextCompat.getDrawable(this, R.drawable.ic_share))
+            shareImageView.setOnClickListener {
+                share(getString(R.string.remote_access), link)
+            }
+            shareImageView.setBackgroundResource(outValue.resourceId)
+            shareImageView.setPadding(8.dp, 8.dp, 8.dp, 8.dp)
+
+            val qrImageView = ImageView(this)
+            qrImageView.isFocusable = true
+            qrImageView.setImageDrawable(ContextCompat.getDrawable(this, R.drawable.ic_qr_code))
+            qrImageView.setBackgroundResource(outValue.resourceId)
+            qrImageView.setPadding(8.dp, 8.dp, 8.dp, 8.dp)
+            qrImageView.setOnClickListener {
+                val qrView = ImageView(this)
+                qrView.setPadding(8.dp,8.dp,8.dp,8.dp)
+                qrView.setImageBitmap(UrlUtils.generateQRCode(link, 512))
+                AlertDialog.Builder(this)
+                        .setTitle(resources.getString(R.string.remote_access_notification, link))
+                        .setView(qrView)
+                        .setPositiveButton(R.string.ok, null)
+                        .show()
+            }
+            binding.linksGrid.addView(linkText)
+            binding.linksGrid.addView(qrImageView)
+            binding.linksGrid.addView(shareImageView)
+            binding.linksGrid.addView(copyImageView)
+
+            (qrImageView.layoutParams as GridLayout.LayoutParams).setGravity(Gravity.CENTER_VERTICAL)
+            (copyImageView.layoutParams as GridLayout.LayoutParams).setGravity(Gravity.CENTER_VERTICAL)
+            (shareImageView.layoutParams as GridLayout.LayoutParams).setGravity(Gravity.CENTER_VERTICAL)
+
+            val layoutParams = linkText.layoutParams as GridLayout.LayoutParams
+            layoutParams.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+            layoutParams.height = 48.dp
+            linkText.gravity = Gravity.CENTER_VERTICAL
+            linkText.layoutParams = layoutParams
+        }
+    }
+
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
+        if (Settings.showTvUi) return false
         super.onCreateOptionsMenu(menu)
         menuInflater.inflate(R.menu.remote_access_share, menu)
         return true
@@ -178,10 +192,13 @@ class RemoteAccessShareActivity : BaseActivity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             android.R.id.home -> finish()
-            R.id.menu_remote_access_onboarding -> startActivity(Intent(Intent.ACTION_VIEW).apply { setClassName(this@RemoteAccessShareActivity, REMOTE_ACCESS_ONBOARDING) })
+            R.id.menu_remote_access_onboarding -> openOnboarding()
 
         }
         return super.onOptionsItemSelected(item)
     }
 
+    private fun openOnboarding() = startActivity(Intent(Intent.ACTION_VIEW).apply {
+        setClassName(this@RemoteAccessShareActivity, REMOTE_ACCESS_ONBOARDING)
+    })
 }

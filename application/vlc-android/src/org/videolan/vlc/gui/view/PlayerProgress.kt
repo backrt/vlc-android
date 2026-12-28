@@ -43,10 +43,10 @@ class PlayerProgress : View {
     private val progressPercent: Float
         get() = if (isDouble) value.toFloat() / 200 else value.toFloat() / 100
 
-    private val progressColor = ContextCompat.getColor(context, R.color.white)
-    private val boostColor = ContextCompat.getColor(context, R.color.orange700)
-    private val shadowColor = ContextCompat.getColor(context, R.color.blacktransparent)
-    private val backgroundColor = ContextCompat.getColor(context, R.color.white_transparent_50)
+    private var progressColor = ContextCompat.getColor(context, R.color.white)
+    private var boostColor = ContextCompat.getColor(context, R.color.orange700)
+    private var shadowColor = ContextCompat.getColor(context, R.color.blacktransparent)
+    private var backgroundColor = ContextCompat.getColor(context, R.color.white_transparent_50)
 
     private val paintProgress = Paint()
     private val paintBackground = Paint()
@@ -145,6 +145,15 @@ class PlayerProgress : View {
 
     fun setValue(value: Int) {
         this.value = value
+        invalidate()
+    }
+
+    internal fun useTvColors() {
+        progressColor = context.getColor(R.color.tv_player_copper)
+        boostColor = context.getColor(R.color.tv_player_copper_light)
+        shadowColor = context.getColor(R.color.tv_player_shadow)
+        backgroundColor = context.getColor(R.color.tv_player_glass_focus)
+        paintBackground.color = backgroundColor
         invalidate()
     }
 

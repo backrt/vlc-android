@@ -25,6 +25,7 @@
 package org.videolan.vlc.gui.helpers
 
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.PopupMenu
 import android.widget.TextView
@@ -32,21 +33,18 @@ import androidx.appcompat.widget.ViewStubCompat
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.ColorUtils
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.LifecycleObserver
-import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import kotlinx.coroutines.launch
 import org.videolan.medialibrary.interfaces.media.Bookmark
 import org.videolan.tools.Settings
 import org.videolan.tools.setGone
 import org.videolan.tools.setVisible
 import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.R
-import org.videolan.vlc.gui.applyTvActionChrome
 import org.videolan.vlc.gui.tvCopperTint
+import org.videolan.vlc.gui.tvUiContext
 import org.videolan.vlc.gui.video.VideoPlayerActivity
 import org.videolan.vlc.gui.dialogs.RenameDialog
 import org.videolan.vlc.util.LocaleUtil
@@ -70,10 +68,17 @@ class BookmarkListDelegate(val activity: FragmentActivity, val service: Playback
     private lateinit var emptyView: View
     lateinit var visibilityListener: () -> Unit
     lateinit var seekListener: (Boolean, Boolean) -> Unit
+    private var tvDrawer: TvVideoBookmarkDrawer? = null
+    internal var tvDismissListener: () -> Unit = { hide() }
+    internal val tvVisible get() = tvDrawer?.visible == true
     val visible: Boolean
-        get() = rootView.visibility != View.GONE
+        get() = tvVisible || (::rootView.isInitialized && rootView.visibility != View.GONE)
 
     fun show() {
+        if (useTvChrome) {
+            showTvDrawer()
+            return
+        }
         activity.findViewById<ViewStubCompat>(R.id.bookmarks_stub)?.let {
             rootView = it.inflate() as ConstraintLayout
             bookmarkList = rootView.findViewById(R.id.bookmark_list)
@@ -92,14 +97,6 @@ class BookmarkListDelegate(val activity: FragmentActivity, val service: Playback
                 addBookmarkButton.announceForAccessibility(activity.getString(R.string.bookmark_added))
             }
             val topBar = rootView.findViewById<View>(R.id.top_bar)
-            if (useTvChrome) {
-                val charcoal = ContextCompat.getColor(activity, R.color.vlc_splash_background)
-                rootView.setBackgroundColor(ColorUtils.setAlphaComponent(charcoal, 204))
-                topBar.setBackgroundColor(ContextCompat.getColor(activity, R.color.tv_player_glass))
-                rootView.findViewById<TextView>(R.id.title).setTextColor(ContextCompat.getColor(activity, R.color.tv_player_text))
-                listOf(close, addBookmarkButton, nextBookmarkButton, previousBookmarkButton,
-                    bookmarkRewind10, bookmarkForward10).forEach { it.applyTvActionChrome() }
-            }
             topBar.setOnTouchListener { v, _ ->
                 v.parent.requestDisallowInterceptTouchEvent(true)
                 true
@@ -108,7 +105,7 @@ class BookmarkListDelegate(val activity: FragmentActivity, val service: Playback
             service.lifecycle.addObserver(this)
             activity.lifecycle.addObserver(this)
             if (bookmarkList.layoutManager == null) bookmarkList.layoutManager = LinearLayoutManager(activity, RecyclerView.VERTICAL, false)
-            adapter = BookmarkAdapter(this, useTvChrome)
+            adapter = BookmarkAdapter(this)
             bookmarkList.adapter = adapter
             bookmarkList.itemAnimator = null
             previousBookmarkButton.setOnClickListener {
@@ -161,7 +158,32 @@ class BookmarkListDelegate(val activity: FragmentActivity, val service: Playback
         }
     }
 
+    private fun showTvDrawer() {
+        val host = activity.findViewById<FrameLayout>(android.R.id.content) ?: return
+        val drawer = tvDrawer ?: run {
+            adapter = BookmarkAdapter(this, useTvChrome = true)
+            TvVideoBookmarkDrawer(
+                activity.tvUiContext(), adapter, onDismiss = { tvDismissListener() },
+                onAdd = { bookmarkModel.addBookmark(activity) },
+                onPrevious = { bookmarkModel.findPrevious()?.let { bookmarkModel.service?.setTime(it.time) } },
+                onNext = { bookmarkModel.findNext()?.let { bookmarkModel.service?.setTime(it.time) } },
+            ).also { panel ->
+                tvDrawer = panel
+                bookmarkModel.dataset.observe(activity) {
+                    adapter.update(it)
+                    panel.showEmpty(it.isEmpty())
+                }
+            }
+        }
+        drawer.show(host)
+        bookmarkModel.refresh()
+    }
+
+    internal fun dismissTvActions(): Boolean = tvDrawer?.dismissActions() == true
+
     fun hide() {
+        tvDrawer?.let { it.hide(); return }
+        if (!::rootView.isInitialized) return
         rootView.setGone()
         markerContainer.setGone()
         visibilityListener.invoke()
@@ -169,13 +191,20 @@ class BookmarkListDelegate(val activity: FragmentActivity, val service: Playback
 
     override fun onPopupMenu(view: View, position: Int, bookmark: Bookmark?) {
         if (bookmark == null) return
+        tvDrawer?.let { drawer ->
+            drawer.showActions(view, bookmark,
+                onJump = { onBookmarkClick(position, bookmark) },
+                onRename = { showRename(bookmark) },
+                onDelete = { bookmarkModel.delete(bookmark) },
+            )
+            return
+        }
         val menu = PopupMenu(view.context, view)
         menu.inflate(R.menu.bookmark_options)
         menu.setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
                 R.id.bookmark_rename -> {
-                    val dialog = RenameDialog.newInstance(bookmark)
-                    dialog.show(activity.supportFragmentManager, RenameDialog::class.simpleName)
+                    showRename(bookmark)
                     true
                 }
                 R.id.bookmark_delete -> {
@@ -188,8 +217,12 @@ class BookmarkListDelegate(val activity: FragmentActivity, val service: Playback
         menu.show()
     }
 
+    private fun showRename(bookmark: Bookmark) {
+        RenameDialog.newInstance(bookmark).show(activity.supportFragmentManager, RenameDialog::class.simpleName)
+    }
+
     override fun onBookmarkClick(position: Int, bookmark: Bookmark) {
-        service.setTime(bookmark.time)
+        if (useTvChrome) bookmarkModel.service?.setTime(bookmark.time) else service.setTime(bookmark.time)
     }
 
     fun setProgressHeight(y: Float) {
@@ -199,13 +232,10 @@ class BookmarkListDelegate(val activity: FragmentActivity, val service: Playback
         constraintSet.applyTo(rootView)
     }
 
-    fun renameBookmark(media:Bookmark, name:String) {
-        activity.lifecycleScope.launch {
-            val bookmarks = bookmarkModel.rename(media, name)
-            adapter.update(bookmarks)
-            bookmarkModel.refresh()
-        }
+    fun renameBookmark(media: Bookmark, name: String) {
+        bookmarkModel.rename(media, name)
     }
+
     companion object {
         fun showBookmarks(markerContainer:ConstraintLayout, service: PlaybackService, activity: FragmentActivity, bookmarkList: List<Bookmark>) {
             markerContainer.removeAllViews()

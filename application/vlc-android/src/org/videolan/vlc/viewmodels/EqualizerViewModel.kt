@@ -39,6 +39,9 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.videolan.resources.AndroidDevices
 import org.videolan.resources.EXPORT_EQUALIZERS_FILE
 import org.videolan.tools.KEY_CURRENT_EQUALIZER_ID
@@ -171,6 +174,31 @@ class EqualizerViewModel(context: Context, private val equalizerRepository: Equa
         equalizerRepository.addOrUpdateEqualizerWithBands(context, getCurrentEqualizer().copy(bands = bands.sortedBy { it.index }))
     }
 
+    private val customEditLock = Mutex()
+
+    /** TV edits carry their preset ID even when playback switches presets during the write. */
+    fun updateCustomEqualizer(
+        context: Context,
+        id: Long,
+        name: String? = null,
+        preamp: Float? = null,
+        bands: List<EqualizerBand>? = null,
+    ) = viewModelScope.launch {
+        customEditLock.withLock {
+            withContext(Dispatchers.IO) {
+                equalizerRepository.updateCustomEqualizer(context.applicationContext, id) { current ->
+                    val entry = current.equalizerEntry
+                    current.copy(
+                        equalizerEntry = entry.copy(name = name ?: entry.name, preamp = preamp ?: entry.preamp).apply {
+                            this.id = id
+                        },
+                        bands = bands ?: current.bands,
+                    )
+                }
+            }
+        }
+    }
+
     fun createCustomEqualizer(context: Context, fromScratch: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
         val currentEqualizer = if (fromScratch)
                 EqualizerWithBands(EqualizerEntry("", 0F, -1, false), buildList { for (i in 0 until bandCount) add(EqualizerBand(i, 0F)) })
@@ -292,14 +320,7 @@ class EqualizerViewModel(context: Context, private val equalizerRepository: Equa
      * @param equalizer the equalizer to export
      */
     fun export(context: FragmentActivity, equalizer: EqualizerWithBands) = viewModelScope.launch(Dispatchers.IO) {
-        val characterFilter = Regex("[^\\p{L}\\p{M}\\p{N}\\p{P}\\p{Z}\\p{Cf}\\p{Cs}\\s]")
-        val fileName: String? = equalizer.equalizerEntry.name
-            .replace(characterFilter, "")
-            .lowercase()
-            .trim()
-            .replace(" ", "_")
-            .replace("/", "")
-            .replace("\"", "")
+        val fileName = equalizerExportName(equalizer.equalizerEntry.name)
         val dst = File(AndroidDevices.EXTERNAL_PUBLIC_DIRECTORY + File.separator + "vlc_" + fileName + ".json")
         UiTools.snackerConfirm(context, context.getString(R.string.equalizer_exported, dst.toString()), confirmMessage = R.string.share, overAudioPlayer = false) {
             context.share(dst)
@@ -322,6 +343,24 @@ class EqualizerViewModel(context: Context, private val equalizerRepository: Equa
     }
 
 }
+
+internal fun equalizerExportName(name: String): String = buildString {
+    var index = 0
+    while (index < name.length) {
+        val codePoint = name.codePointAt(index)
+        val type = Character.getType(codePoint)
+        val keep = when (type) {
+            // Character assigns consecutive values to letters, marks, numbers and separators.
+            in Character.UPPERCASE_LETTER.toInt()..Character.PARAGRAPH_SEPARATOR.toInt(),
+            in Character.DASH_PUNCTUATION.toInt()..Character.OTHER_PUNCTUATION.toInt(),
+            Character.INITIAL_QUOTE_PUNCTUATION.toInt(), Character.FINAL_QUOTE_PUNCTUATION.toInt(),
+            Character.FORMAT.toInt(), Character.SURROGATE.toInt() -> true
+            else -> codePoint in 0x09..0x0D || codePoint == 0x85
+        }
+        if (keep) appendCodePoint(codePoint)
+        index += Character.charCount(codePoint)
+    }
+}.lowercase().trim().replace(' ', '_').replace("/", "").replace("\"", "")
 
 class EqualizerViewModelFactory(private val context: Context, private val repository: EqualizerRepository) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {

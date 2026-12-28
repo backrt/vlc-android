@@ -20,6 +20,7 @@ import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import org.videolan.vlc.R
 import org.videolan.medialibrary.Tools
+import kotlin.math.roundToInt
 
 /** Draws the timeline without sampling the video surface or allocating shaders on progress ticks. */
 class TvPlayerSeekBar @JvmOverloads constructor(
@@ -29,9 +30,8 @@ class TvPlayerSeekBar @JvmOverloads constructor(
 
     private val copperGlow = context.getColor(R.color.tv_player_copper_glow)
     private val ivoryThumb = context.getColor(R.color.tv_player_ivory)
-    private val railColor = context.getColor(R.color.tv_player_rail)
-    private val glassBubble = context.getColor(R.color.tv_player_glass_panel)
-    private val glassRim = context.getColor(R.color.tv_player_specular)
+    private val rail = requireNotNull(context.getDrawable(R.drawable.tv_glass_trough_compact))
+    private val glassBubble = requireNotNull(context.getDrawable(R.drawable.tv_glass_chip_normal))
     private val chapterColor = context.getColor(R.color.tv_player_text)
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -98,8 +98,9 @@ class TvPlayerSeekBar @JvmOverloads constructor(
         super.onDraw(canvas)
         val y = height - 13 * density
         val radius = 2.5f * density
-        paint.color = railColor
-        canvas.drawRoundRect(trackStart, y - radius, trackEnd, y + radius, radius, radius, paint)
+        rail.setBounds(trackStart.roundToInt(), (y - radius).roundToInt(),
+            trackEnd.roundToInt(), (y + radius).roundToInt())
+        rail.draw(canvas)
         if (duration <= 0 || trackEnd <= trackStart) return
 
         val x = positionX(position)
@@ -156,14 +157,9 @@ class TvPlayerSeekBar @JvmOverloads constructor(
         val center = x.coerceIn(halfWidth, width - halfWidth)
         val bottom = trackY - 9 * density
         val top = (bottom - 23 * density).coerceAtLeast(0f)
-        val corner = 7 * density
-        paint.color = glassBubble
-        canvas.drawRoundRect(center - halfWidth, top, center + halfWidth, bottom, corner, corner, paint)
-        paint.color = glassRim
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = density * .75f
-        canvas.drawRoundRect(center - halfWidth, top, center + halfWidth, bottom, corner, corner, paint)
-        paint.style = Paint.Style.FILL
+        glassBubble.setBounds((center - halfWidth).roundToInt(), top.roundToInt(),
+            (center + halfWidth).roundToInt(), bottom.roundToInt())
+        glassBubble.draw(canvas)
         canvas.drawText(label, center, (top + bottom - timePaint.ascent() - timePaint.descent()) / 2, timePaint)
     }
 

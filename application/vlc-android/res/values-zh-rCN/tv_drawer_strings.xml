@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_aspect_current">当前：%1$s</string>
+    <string name="tv_aspect_best_hint">自动匹配影片原始比例</string>
+    <string name="tv_aspect_fit_hint">完整显示画面不裁切</string>
+    <string name="tv_aspect_fill_hint">铺满电视屏幕</string>
+    <string name="tv_speed_presets">常用倍速</string>
+    <string name="tv_speed_reset">重置 1.0×</string>
+    <string name="tv_speed_decrease">降低播放速度</string>
+    <string name="tv_speed_increase">提高播放速度</string>
+    <string name="tv_aspect_title">画面宽高比</string>
+    <string name="tv_aspect_current_badge">当前</string>
+    <string name="tv_aspect_default_badge">默认</string>
+    <string name="tv_aspect_cinema_hint">宽银幕影院</string>
+    <string name="tv_aspect_scope_hint">变形宽银幕</string>
+    <string name="tv_speed_keys">滑条左右键微调 · 返回关闭</string>
+    <string name="tv_speed_all_videos">对所有视频生效</string>
+    <string name="tv_speed_all_tracks">对所有音轨生效</string>
+</resources>

@@ -179,7 +179,6 @@
                 android:paddingStart="19dp"
                 android:paddingTop="12dp"
                 android:paddingEnd="19dp"
-                android:paddingBottom="18dp"
                 android:requiresFadingEdge="vertical" />
         </LinearLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>

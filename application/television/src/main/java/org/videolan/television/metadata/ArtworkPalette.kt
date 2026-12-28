@@ -5,21 +5,19 @@ import android.graphics.Color
 import android.os.Build
 import android.util.LruCache
 import androidx.core.graphics.ColorUtils
-import androidx.compose.ui.graphics.toArgb
-import org.videolan.television.ui.compose.theme.CinemaCopperGlow
-import org.videolan.television.ui.compose.theme.CinemaWarmLight
 import androidx.palette.graphics.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.videolan.television.ui.nativeview.CinemaStyle
 
-internal data class ArtworkLighting(val accent: Int, val copper: Int, val warm: Int)
+internal data class ArtworkLighting(val accent: Int, val wash: Int)
 
 /** Keeps colors, rather than bitmaps, and limits quantization to one worker on TV hardware. */
 internal object ArtworkPalette {
-    val fallback = CinemaCopperGlow.toArgb()
-    val defaultLighting = ArtworkLighting(fallback, fallback, CinemaWarmLight.toArgb())
+    val fallback = CinemaStyle.Accent
+    val defaultLighting = ArtworkLighting(fallback, fallback)
     private val colors = LruCache<Any, ArtworkLighting>(96)
     private val quantizer = Semaphore(1)
 
@@ -39,11 +37,10 @@ internal object ArtworkPalette {
                         hsv[0] in range && hsv[1] >= .18f && hsv[2] >= .18f
                     }.maxByOrNull(Palette.Swatch::getPopulation)?.rgb ?: default
 
-                val warmSample = find(0f..45f, fallback)
+                val coolSample = find(195f..226f, fallback)
                 ArtworkLighting(
-                    ColorUtils.blendARGB(fallback, warmSample, .22f),
-                    ColorUtils.blendARGB(fallback, warmSample, .28f),
-                    ColorUtils.blendARGB(defaultLighting.warm, warmSample, .16f),
+                    ColorUtils.blendARGB(fallback, coolSample, .22f),
+                    ColorUtils.blendARGB(fallback, coolSample, .28f),
                 ).also { colors.put(key, it) }
             }
         }

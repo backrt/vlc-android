@@ -1,16 +1,9 @@
 package org.videolan.television.showcase
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.core.os.ConfigurationCompat
 import org.videolan.television.metadata.ArtworkLighting
 import org.videolan.television.metadata.ArtworkPalette
 
@@ -34,23 +27,11 @@ internal interface TvShowcaseCatalog {
     fun artwork(id: String, hero: Boolean = false): ShowcaseArtwork? = null
 }
 
-private object EmptyShowcaseCatalog : TvShowcaseCatalog
+internal object EmptyShowcaseCatalog : TvShowcaseCatalog
 
 // The debug-only startup provider registers this factory before any Activity is created.
 internal object TvShowcaseCatalogProvider {
     var create: (suspend (String) -> TvShowcaseCatalog)? = null
-}
-
-internal val LocalTvShowcaseCatalog = staticCompositionLocalOf<TvShowcaseCatalog> { EmptyShowcaseCatalog }
-
-@Composable
-internal fun rememberTvShowcaseCatalog(): TvShowcaseCatalog {
-    val create = TvShowcaseCatalogProvider.create ?: return EmptyShowcaseCatalog
-    if (LocalInspectionMode.current) return EmptyShowcaseCatalog
-    val language = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]?.language.orEmpty()
-    return produceState<TvShowcaseCatalog>(EmptyShowcaseCatalog, language) {
-        value = create(language)
-    }.value
 }
 
 internal fun TvShowcaseCatalog.showSelection(context: Context, title: String) {
@@ -65,14 +46,12 @@ internal suspend fun TvShowcaseCatalog.playDemoOrShowSelection(
     if (!playDemo(context, fromStart)) showSelection(context, title)
 }
 
-@Immutable
 internal data class ShowcaseArtwork(
-    val image: ImageBitmap,
+    val bitmap: Bitmap,
     val tint: Int,
     val lighting: ArtworkLighting = ArtworkPalette.defaultLighting,
 )
 
-@Immutable
 internal data class ShowcaseMedia(
     val id: String,
     val title: String,
@@ -87,7 +66,6 @@ internal data class ShowcaseMedia(
 
 internal enum class ShowcaseProtocol { All, Smb, Local, WebDav, Upnp }
 
-@Immutable
 internal data class ShowcaseDevice(
     val id: String,
     val title: String,
@@ -98,13 +76,10 @@ internal data class ShowcaseDevice(
     val usageLabel: String? = null,
 )
 
-@Immutable
 internal data class ShowcaseFolder(val id: String, val title: String, val detail: String, val covers: List<String>)
 
-@Immutable
 internal data class ShowcaseStream(val id: String, val title: String, val detail: String)
 
-@Immutable
 internal data class ShowcaseLabels(
     val featured: String,
     val albums: String,
@@ -113,10 +88,8 @@ internal data class ShowcaseLabels(
     val toastPrefix: String,
 )
 
-@Immutable
 internal data class ShowcaseChapter(val title: String, val timeMs: Long, val art: String)
 
-@Immutable
 internal data class ShowcaseDetail(
     val movie: ShowcaseMedia,
     val genre: String,
@@ -127,10 +100,8 @@ internal data class ShowcaseDetail(
     val related: List<ShowcaseMedia>,
 )
 
-@Immutable
 internal data class ShowcaseAudio(val tracks: List<ShowcaseTrack>, val initialIndex: Int)
 
-@Immutable
 internal data class ShowcaseTrack(
     val id: String,
     val title: String,

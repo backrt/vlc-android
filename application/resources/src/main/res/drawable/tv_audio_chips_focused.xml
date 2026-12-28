@@ -1,9 +1,2 @@
-<shape
-        xmlns:android="http://schemas.android.com/apk/res/android"
-        android:shape="rectangle">
-    <solid android:color="@color/grey400transparent">
-    </solid>
-    <corners android:radius="24dp">
-    </corners>
-
-</shape>
+<?xml version="1.0" encoding="utf-8"?>
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/tv_glass_chip_focused" />

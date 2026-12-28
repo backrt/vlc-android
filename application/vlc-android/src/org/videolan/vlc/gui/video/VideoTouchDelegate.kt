@@ -536,10 +536,12 @@ class VideoTouchDelegate(private val player: VideoPlayerActivity,
             val sb = StringBuilder()
             val seekForward = delta >= 0
 
-            initSeekOverlay()
+            if (!tv) initSeekOverlay()
             if (lastSeekWasForward != seekForward) {
-                animatorSet.cancel()
-                hideSeekOverlay(true)
+                if (!tv) {
+                    animatorSet.cancel()
+                    hideSeekOverlay(true)
+                }
             }
 
             if (nbTimesTaped != 0 && lastSeekWasForward != seekForward) {
@@ -554,8 +556,13 @@ class VideoTouchDelegate(private val player: VideoPlayerActivity,
             sb.append("(").append(Tools.millisToString(service.getTime()))
                 .append(')')
 
-            val textView = showSeek(seekForward)
-            textView.text = sb.toString()
+            if (tv) {
+                player.overlayDelegate.showInfo(sb.toString(), SEEK_TIMEOUT.toInt())
+                player.handler.removeMessages(VideoPlayerActivity.HIDE_SEEK)
+                player.handler.sendEmptyMessageDelayed(VideoPlayerActivity.HIDE_SEEK, SEEK_TIMEOUT)
+            } else {
+                showSeek(seekForward).text = sb.toString()
+            }
         }
     }
 
@@ -688,6 +695,8 @@ class VideoTouchDelegate(private val player: VideoPlayerActivity,
     }
 
     fun hideSeekOverlay(immediate: Boolean = false) {
+        nbTimesTaped = 0
+        if (tv) return
         if (BuildConfig.DEBUG) Log.d(this::class.java.simpleName, "hideSeekOverlay $immediate")
         seekAnimRunning = false
         rightContainer.visibility = View.INVISIBLE
@@ -707,14 +716,27 @@ class VideoTouchDelegate(private val player: VideoPlayerActivity,
             rightContainerBackground.animate().alpha(0f)
             leftContainerBackground.animate().alpha(0f)
         }
-        nbTimesTaped = 0
         seekForwardFirst.alpha = 0f
         seekForwardSecond.alpha = 0f
         seekRewindFirst.alpha = 0f
         seekRewindSecond.alpha = 0f
     }
 
-    private fun initSeekOverlay() = player.findViewById<ViewStubCompat>(R.id.player_seek_stub)?.setVisible()
+    private fun initSeekOverlay() {
+        val stub = player.findViewById<ViewStubCompat>(R.id.player_seek_stub) ?: return
+        stub.setVisible()
+        if (tv) {
+            val fastPlay = player.findViewById<LinearLayout>(R.id.fastPlayContainer)
+            fastPlay.applyTvTransientSurface()
+            fastPlay.layoutParams = (fastPlay.layoutParams as ConstraintLayout.LayoutParams).apply {
+                topMargin = TvLegacyHudSafeInset.dp
+            }
+            player.findViewById<TextView>(R.id.fastPlayTitle).setTextColor(player.getColor(R.color.tv_player_text))
+            listOf(R.id.fastPlayForwardFirst, R.id.fastPlayForwardSecond).forEach {
+                player.findViewById<ImageView>(it).setColorFilter(player.getColor(R.color.tv_player_copper))
+            }
+        }
+    }
 
 }
 

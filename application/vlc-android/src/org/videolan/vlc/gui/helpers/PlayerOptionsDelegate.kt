@@ -283,10 +283,8 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
                 (activity as VideoPlayerActivity).toggleLock()
             }
             ID_VIDEO_STATS -> {
-                if (tvView == null) hide()
-                (activity as? VideoPlayerActivity)?.overlayDelegate?.prepareLegacyTvHud()
+                hide()
                 service.playlistManager.toggleStats()
-                tvView?.refreshValues()
             }
             ID_SHOW_VIDEO_TIPS -> {
                 hide()
@@ -313,6 +311,10 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
             ID_VIDEO_CONTROL_SETTING -> {
                 hide()
                 val videoControlsSettingsDialog = VideoControlsSettingsDialog()
+                (activity as? VideoPlayerActivity)?.takeIf { it.isTv }?.let { player ->
+                    videoControlsSettingsDialog.onDismissListener =
+                        DialogInterface.OnDismissListener { player.overlayDelegate.restoreTvOptionsHud() }
+                }
                 videoControlsSettingsDialog.show(activity.supportFragmentManager, "fragment_video_controls_settings")
             }
             ID_SHARE -> {
@@ -389,7 +391,10 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
             else -> return
         }
         if (newFragment is VLCBottomSheetDialogFragment && activity is VideoPlayerActivity)
-            newFragment.onDismissListener = DialogInterface.OnDismissListener { activity.overlayDelegate.dimStatusBar(true) }
+            newFragment.onDismissListener = DialogInterface.OnDismissListener {
+                if (newFragment is SelectChapterDialog && activity.isTv) activity.overlayDelegate.restoreTvOptionsHud()
+                else activity.overlayDelegate.dimStatusBar(true)
+            }
         newFragment.show(activity.supportFragmentManager, tag)
         hide()
     }

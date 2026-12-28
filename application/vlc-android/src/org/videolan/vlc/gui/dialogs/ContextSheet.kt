@@ -25,8 +25,10 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.content.res.ColorStateList
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.view.doOnNextLayout
 import androidx.core.os.bundleOf
 import androidx.databinding.DataBindingUtil
 import androidx.fragment.app.FragmentActivity
@@ -41,6 +43,10 @@ import org.videolan.vlc.R
 import org.videolan.vlc.VlcMigrationHelper
 import org.videolan.vlc.databinding.ContextItemBinding
 import org.videolan.vlc.databinding.ContextualSheetBinding
+import org.videolan.vlc.gui.TvModalAction
+import org.videolan.vlc.gui.applyTvModalListRow
+import org.videolan.vlc.gui.applyTvModalRow
+import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.util.ContextOption
 import org.videolan.vlc.util.ContextOption.CTX_ADD_FOLDER_AND_SUB_PLAYLIST
 import org.videolan.vlc.util.ContextOption.CTX_ADD_FOLDER_PLAYLIST
@@ -91,6 +97,7 @@ const val CTX_FLAGS_KEY = "CTX_FLAGS_KEY"
 const val CTX_MEDIA_KEY = "CTX_MEDIA_KEY"
 
 class ContextSheet : VLCBottomSheetDialogFragment() {
+    override val tvModalWidth = 610
     override fun getDefaultState(): Int = STATE_EXPANDED
 
     override fun needToManageOrientation(): Boolean = false
@@ -142,41 +149,81 @@ class ContextSheet : VLCBottomSheetDialogFragment() {
         } else if (arguments?.containsKey(CTX_TITLE_KEY) == true) {
             binding.ctxCoverTitle.text = arguments?.getString(CTX_TITLE_KEY)
                     ?: ""
+            if (useTvModal) binding.ctxTitle.text = binding.ctxCoverTitle.text
         }
-        binding.ctxList.layoutManager = LinearLayoutManager(requireContext())
-        binding.ctxList.adapter = ContextAdapter()
         val flags = FlagSet(ContextOption::class.java).apply {
             setCapabilities(arguments?.getLong(CTX_FLAGS_KEY) ?: 0)
         }
         menuItems = populateMenuItems(requireActivity(), flags)
+        binding.ctxList.layoutManager = LinearLayoutManager(view.context)
+        binding.ctxList.adapter = ContextAdapter()
+        if (useTvModal) {
+            binding.ctxCoverCard.radius = view.context.drawerPx(12).toFloat()
+            binding.ctxCoverCard.cardElevation = 0f
+            listOf(binding.ctxTitle, binding.ctxCoverTitle).forEach {
+                it.setTextColor(view.context.getColor(R.color.tv_player_text))
+                it.textSize = 23f
+                it.maxLines = 2
+                it.ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            binding.ctxList.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            binding.ctxList.doOnNextLayout { list ->
+                if (list.isFocused) binding.ctxList.getChildAt(0)?.requestFocus()
+            }
+        }
     }
 
     
 
     inner class ContextAdapter : RecyclerView.Adapter<ContextAdapter.ViewHolder>() {
 
-        private val inflater: LayoutInflater by lazy(LazyThreadSafetyMode.NONE) { LayoutInflater.from(requireContext()) }
-
         inner class ViewHolder(val binding: ContextItemBinding) : RecyclerView.ViewHolder(binding.root) {
+            var tvAction = TvModalAction.SECONDARY
             private val textColor = binding.contextOptionTitle.currentTextColor
             private val focusedColor by lazy(LazyThreadSafetyMode.NONE) { ContextCompat.getColor(itemView.context, R.color.orange500transparent) }
 
             init {
                 itemView.setOnClickListener {
-                    receiver.onCtxAction(itemPosition, menuItems[layoutPosition].id)
+                    val position = bindingAdapterPosition
+                    if (position == RecyclerView.NO_POSITION) return@setOnClickListener
+                    receiver.onCtxAction(itemPosition, menuItems[position].id)
                     dismiss()
                 }
-                itemView.setOnFocusChangeListener { _, hasFocus -> binding.contextOptionTitle.setTextColor(if (hasFocus) focusedColor else textColor) }
+                if (useTvModal) {
+                    itemView.applyTvModalListRow()
+                    itemView.minimumHeight = itemView.context.drawerPx(54)
+                    binding.contextOptionTitle.textSize = 18f
+                    val inset = itemView.context.drawerPx(8)
+                    itemView.setPaddingRelative(inset, 0, inset, 0)
+                } else {
+                    itemView.setOnFocusChangeListener { _, hasFocus ->
+                        binding.contextOptionTitle.setTextColor(if (hasFocus) focusedColor else textColor)
+                    }
+                }
             }
         }
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = ViewHolder(ContextItemBinding.inflate(inflater, parent, false))
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+            ViewHolder(ContextItemBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
         override fun getItemCount() = menuItems.size
 
         override fun onBindViewHolder(holder: ViewHolder, position: Int) {
             holder.binding.menuItem = menuItems[position]
             holder.binding.contextOptionIcon.setImageResource(menuItems[position].icon)
+            if (useTvModal) {
+                val context = holder.itemView.context
+                val danger = menuItems[position].id == CTX_DELETE
+                val titleColor = if (danger) R.color.tv_player_danger else R.color.tv_player_text
+                val iconColor = if (danger) R.color.tv_player_danger else R.color.tv_player_text_muted
+                val action = if (danger) TvModalAction.DANGER else TvModalAction.SECONDARY
+                if (holder.tvAction != action) {
+                    holder.itemView.applyTvModalRow(action)
+                    holder.tvAction = action
+                }
+                holder.binding.contextOptionTitle.setTextColor(context.getColor(titleColor))
+                holder.binding.contextOptionIcon.imageTintList = ColorStateList.valueOf(context.getColor(iconColor))
+            }
         }
     }
     

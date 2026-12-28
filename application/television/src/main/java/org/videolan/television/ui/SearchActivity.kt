@@ -20,20 +20,23 @@
  */
 package org.videolan.television.ui
 
+import org.videolan.television.ui.nativeview.installCinemaAmbient
 import android.app.SearchManager
 import android.content.Intent
 import android.os.Bundle
 import android.speech.RecognizerIntent
-import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.core.os.ConfigurationCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import dagger.hilt.android.AndroidEntryPoint
-import org.videolan.television.showcase.LocalTvShowcaseCatalog
-import org.videolan.television.showcase.rememberTvShowcaseCatalog
-import org.videolan.television.ui.compose.composable.screens.SearchScreen
-import org.videolan.television.ui.compose.theme.VlcTVTheme
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import org.videolan.medialibrary.media.MediaLibraryItem
+import org.videolan.television.showcase.TvShowcaseCatalogProvider
+import org.videolan.television.ui.nativeview.SearchPage
 import org.videolan.television.util.tryLaunchTvVoiceSearch
 import org.videolan.television.viewmodel.SearchViewModel
 
@@ -41,59 +44,78 @@ import org.videolan.television.viewmodel.SearchViewModel
 class SearchActivity : DefaultTvActivity() {
 
     private val viewModel: SearchViewModel by viewModels()
-    private val voiceSearchUnavailable = mutableStateOf(false)
+    private lateinit var page: SearchPage
 
     private val voiceSearchLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) {
-            val spokenText: String? =
-                result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            spokenText?.let { viewModel.setQuery(it) }
+            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+                ?.let(viewModel::setQuery)
         } else if (result.resultCode != RESULT_CANCELED) {
-            voiceSearchUnavailable.value = true
+            page.showVoiceUnavailable(true)
         }
     }
 
     public override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        handleIntent(intent)
-        setContent {
-            VlcTVTheme(cinema = true) {
-                CompositionLocalProvider(LocalTvShowcaseCatalog provides rememberTvShowcaseCatalog()) {
-                    SearchScreen(
-                        viewModel = viewModel,
-                        onBack = { onBackPressedDispatcher.onBackPressed() },
-                        onVoiceSearchClick = ::startVoiceSearch,
-                        voiceSearchUnavailable = voiceSearchUnavailable.value,
-                    )
-                }
+        if (savedInstanceState == null) handleIntent(intent)
+        else savedInstanceState.getString(STATE_QUERY)?.let(viewModel::setQuery)
+
+        page = SearchPage(this, viewModel::setQuery, viewModel::retry, ::startVoiceSearch, ::openMedia)
+        setContentView(page.root)
+        installCinemaAmbient()
+        page.focusQuery()
+        page.showVoiceUnavailable(savedInstanceState?.getBoolean(STATE_VOICE_UNAVAILABLE) == true)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                combine(viewModel.query, viewModel.searchResult) { query, result -> query to result }
+                    .collect { (query, result) -> page.render(query, result) }
+            }
+        }
+        TvShowcaseCatalogProvider.create?.let { create ->
+            lifecycleScope.launch {
+                val language = ConfigurationCompat.getLocales(resources.configuration)[0]?.language.orEmpty()
+                page.showcase = create(language)
             }
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(STATE_QUERY, viewModel.query.value)
+        outState.putBoolean(STATE_VOICE_UNAVAILABLE, page.voiceUnavailable)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIntent(intent)
     }
 
     private fun handleIntent(intent: Intent) {
         if (Intent.ACTION_SEARCH == intent.action || "com.google.android.gms.actions.SEARCH_ACTION" == intent.action) {
-            intent.getStringExtra(SearchManager.QUERY)?.let { query ->
-                viewModel.setQuery(query)
-            }
+            intent.getStringExtra(SearchManager.QUERY)?.let(viewModel::setQuery)
         }
     }
 
-    private fun startVoiceSearch(): Boolean {
+    private fun openMedia(item: MediaLibraryItem) {
+        TvUtil.openMedia(this, item)
+        finish()
+    }
+
+    private fun startVoiceSearch() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         }
-        val launched = tryLaunchTvVoiceSearch { voiceSearchLauncher.launch(intent) }
-        voiceSearchUnavailable.value = !launched
-        return launched
+        page.showVoiceUnavailable(!tryLaunchTvVoiceSearch { voiceSearchLauncher.launch(intent) })
     }
 
     override fun onSearchRequested(): Boolean {
         startVoiceSearch()
         return true
+    }
+
+    private companion object {
+        const val STATE_QUERY = "search_query"
+        const val STATE_VOICE_UNAVAILABLE = "search_voice_unavailable"
     }
 }

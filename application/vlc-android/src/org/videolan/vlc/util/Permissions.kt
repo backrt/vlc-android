@@ -54,6 +54,7 @@ import org.videolan.tools.putSingle
 import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.R
 import org.videolan.vlc.VlcMigrationHelper
+import org.videolan.vlc.gui.showTvModalMessage
 import org.videolan.vlc.gui.helpers.hf.StoragePermissionsDelegate.Companion.askStoragePermission
 import org.videolan.vlc.gui.helpers.hf.WriteExternalDelegate
 
@@ -295,10 +296,19 @@ object Permissions {
 
     fun showStoragePermissionDialog(activity: FragmentActivity, exit: Boolean) {
         if (activity.isFinishing || sAlertDialog != null && sAlertDialog!!.isShowing) return
-        sAlertDialog = if (activity is AppCompatActivity)
-            createDialogCompat(activity, exit)
-        else
-            createDialog(activity, exit)
+        sAlertDialog = when {
+            Settings.showTvUi -> activity.showTvModalMessage(
+                R.string.allow_storage_access_title, R.string.allow_storage_access_description,
+                R.string.permission_ask_again, if (exit) R.string.exit_app else R.string.cancel,
+                cancelable = !exit, onCancel = { if (exit) activity.finish() },
+            ) {
+                val settings = Settings.getInstance(activity)
+                activity.requestStoragePermission()
+                settings.putSingle(KEY_USER_DECLINED_STORAGE_ACCESS, true)
+            }
+            activity is AppCompatActivity -> createDialogCompat(activity, exit)
+            else -> createDialog(activity, exit)
+        }
     }
 
     private fun createDialog(activity: FragmentActivity, exit: Boolean): Dialog {
@@ -378,23 +388,26 @@ object Permissions {
                 action = "android.settings.PICTURE_IN_PICTURE_SETTINGS"
             }
         }
-        val finalAction = action
-        val dialogBuilder = AlertDialog.Builder(activity)
-                .setTitle(activity.getString(titleId))
-                .setMessage(activity.getString(textId))
-                .setIcon(R.drawable.ic_warning)
-                .setPositiveButton(activity.getString(R.string.permission_ask_again)) { _, _ ->
-                    val settings = Settings.getInstance(activity)
-                    val i = Intent(finalAction)
-                    i.data = Uri.fromParts(SCHEME_PACKAGE, activity.packageName, null)
-                    try {
-                        activity.startActivity(i)
-                    } catch (ignored: Exception) {
-                    }
-
-                    settings.edit { putBoolean("user_declined_settings_access", true) }
-                }
-        return dialogBuilder.show()
+        val openSettings = {
+            val settings = Settings.getInstance(activity)
+            val intent = Intent(action).apply {
+                data = Uri.fromParts(SCHEME_PACKAGE, activity.packageName, null)
+            }
+            try {
+                activity.startActivity(intent)
+            } catch (ignored: Exception) {
+            }
+            settings.edit { putBoolean("user_declined_settings_access", true) }
+        }
+        if (Settings.showTvUi) {
+            return activity.showTvModalMessage(titleId, textId, R.string.permission_ask_again, onConfirm = openSettings)
+        }
+        return AlertDialog.Builder(activity)
+            .setTitle(activity.getString(titleId))
+            .setMessage(activity.getString(textId))
+            .setIcon(R.drawable.ic_warning)
+            .setPositiveButton(activity.getString(R.string.permission_ask_again)) { _, _ -> openSettings() }
+            .show()
     }
 
     private fun FragmentActivity.requestStoragePermission(write: Boolean = false, callback: Runnable? = null) {

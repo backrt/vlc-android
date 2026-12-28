@@ -54,8 +54,9 @@
 
             <TextView
                 android:id="@+id/tv_hud_specs"
+                android:background="@drawable/tv_glass_chip_normal"
+                android:paddingHorizontal="6dp"
                 style="@style/VlcTvPlayerSecondary"
-                android:layout_width="match_parent"
                 android:layout_marginTop="3dp"
                 android:ellipsize="end"
                 android:maxLines="1"
@@ -80,6 +81,8 @@
 
             <TextView
                 android:id="@+id/tv_hud_end_time"
+                android:background="@drawable/tv_glass_chip_normal"
+                android:paddingHorizontal="6dp"
                 style="@style/VlcTvPlayerSecondary"
                 android:layout_marginTop="3dp"
                 android:visibility="gone" />
@@ -95,6 +98,9 @@
 
     <LinearLayout
         android:id="@+id/tv_hud_bottom"
+        android:background="@drawable/tv_glass_trough"
+        android:paddingHorizontal="8dp"
+        android:paddingBottom="6dp"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:layout_width="0dp"
@@ -163,6 +169,7 @@
                     app:tint="@color/tv_player_control_text" />
 
                 <TextView
+                    android:id="@+id/tv_hud_rewind_label"
                     style="@style/VlcTvPlayerText"
                     android:layout_gravity="center"
                     android:importantForAccessibility="no"
@@ -202,6 +209,7 @@
                     app:tint="@color/tv_player_control_text" />
 
                 <TextView
+                    android:id="@+id/tv_hud_forward_label"
                     style="@style/VlcTvPlayerText"
                     android:layout_gravity="center"
                     android:importantForAccessibility="no"

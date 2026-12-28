@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Keep the player behind the picker started until the subtitle result returns. -->
+    <style name="Theme.CineVault.Tv.FilePicker" parent="Theme.CineVault.Tv">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+</resources>

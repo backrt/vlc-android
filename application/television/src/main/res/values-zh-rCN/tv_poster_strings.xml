@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_poster_match">匹配海报</string>
+    <string name="tv_poster_refresh">刷新元数据</string>
+    <string name="tv_poster_search_hint">影片或剧集名称</string>
+    <string name="tv_poster_clear_match">清除匹配</string>
+    <string name="tv_poster_searching">正在搜索候选影片…</string>
+    <string name="tv_poster_cancel_search">取消搜索</string>
+    <string name="tv_poster_no_matches">没有找到候选影片，请换个片名试试。</string>
+    <string name="tv_poster_enter_title">请输入影片或剧集名称。</string>
+    <string name="tv_poster_wifi_required">请连接 Wi-Fi 后搜索海报。</string>
+    <string name="tv_poster_unauthorized">请检查 TMDB API Key 或 Token。</string>
+    <string name="tv_poster_rate_limited">服务请求过于频繁，请稍后重试。</string>
+    <string name="tv_poster_unavailable">海报服务暂时不可用，请重试。</string>
+    <string name="tv_poster_save_error">保存失败，请重试。</string>
+    <string name="tv_poster_saving">正在保存匹配…</string>
+    <string name="tv_poster_match_saved">已锁定海报匹配。</string>
+    <string name="tv_poster_match_cleared">已清除海报匹配。</string>
+    <string name="tv_poster_refreshed">元数据已刷新。</string>
+    <string name="tv_poster_rating">★ %1$.1f</string>
+    <string name="tv_poster_group">海报与影片刮削</string>
+    <string name="tv_poster_sidecars">本地侧车海报与 NFO</string>
+    <string name="tv_poster_sidecars_summary">读取影片所在目录的海报和 NFO 刮削资料</string>
+    <string name="tv_poster_online">在线自动刮削海报</string>
+    <string name="tv_poster_online_summary">浏览影片时在线查找海报和元数据</string>
+    <string name="tv_poster_wifi">仅在 Wi-Fi 下刮削</string>
+    <string name="tv_poster_wifi_summary">在 Wi-Fi 下搜索和下载海报</string>
+    <string name="tv_poster_tmdb_credentials">TMDB API Key / Token</string>
+    <string name="tv_poster_tmdb_credentials_summary">粘贴 TMDB v3 API Key 或 Bearer Token，留空保存可移除凭据。</string>
+    <string name="tv_poster_tmdb_configured">••••••••  已配置</string>
+    <string name="tv_poster_tmdb_unconfigured">未配置</string>
+    <string name="tv_poster_tmdb_api">TMDB API 镜像地址</string>
+    <string name="tv_poster_tmdb_images">TMDB 图片镜像地址</string>
+    <string name="tv_poster_https_required">请输入不含登录信息、查询参数或片段的 HTTPS 地址。留空恢复默认。</string>
+    <string name="tv_poster_invalid_credentials">请输入内部无空格的 API Key 或 Bearer Token。</string>
+    <string name="tv_poster_rescrape">重新刮削全部影片</string>
+    <string name="tv_poster_rescrape_summary">重新查询影片海报与元数据，保留已锁定的匹配</string>
+    <string name="tv_poster_rescrape_loading">正在读取影片库…</string>
+    <string name="tv_poster_rescrape_progress">已处理 %1$d / %2$d · 跳过锁定 %3$d · 失败 %4$d</string>
+    <string name="tv_poster_rescrape_done">影片元数据刷新完成。</string>
+    <string name="tv_poster_clear_cache">清空海报缓存</string>
+    <string name="tv_poster_clear_cache_summary">清除已下载的图片，保留手动锁定记录</string>
+    <string name="tv_poster_cache_cleared">海报缓存已清空。</string>
+</resources>

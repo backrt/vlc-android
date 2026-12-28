@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_aspect_current">Current: %1$s</string>
+    <string name="tv_aspect_best_hint">Matches the original aspect ratio</string>
+    <string name="tv_aspect_fit_hint">Shows the full picture without cropping</string>
+    <string name="tv_aspect_fill_hint">Fills the screen</string>
+    <string name="tv_speed_presets">Common speeds</string>
+    <string name="tv_speed_reset">Reset to 1.0×</string>
+    <string name="tv_speed_decrease">Decrease playback speed</string>
+    <string name="tv_speed_increase">Increase playback speed</string>
+    <string name="tv_aspect_title">Picture aspect ratio</string>
+    <string name="tv_aspect_current_badge">Current</string>
+    <string name="tv_aspect_default_badge">Default</string>
+    <string name="tv_aspect_cinema_hint">Cinema widescreen</string>
+    <string name="tv_aspect_scope_hint">Anamorphic widescreen</string>
+    <string name="tv_speed_keys">Left/right on the slider to adjust · Back to close</string>
+    <string name="tv_speed_all_videos">Applies to all videos</string>
+    <string name="tv_speed_all_tracks">Applies to all tracks</string>
+</resources>

@@ -62,7 +62,9 @@ enum class ContextOption : Flag {
     CTX_GO_TO_ALBUM,
     CTX_GO_TO_ARTIST,
     CTX_GO_TO_ALBUM_ARTIST,
-    CTX_QUICK_PLAY;
+    CTX_QUICK_PLAY,
+    CTX_MATCH_POSTER,
+    CTX_REFRESH_METADATA;
 
     override fun toLong() = 1L shl this.ordinal
 

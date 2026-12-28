@@ -197,8 +197,8 @@
     <style name="Theme.VLC.Black.BottomSheet">
         <item name="dialogButtonStyle">@style/Widget.MaterialComponents.Button.TextButton</item>
     </style>
-    <style name="Theme.VLC.Material.TV" parent="Theme.VLC.Black" >
-        <item name="android:background">@color/tv_card_content_darker</item>
+    <style name="Theme.VLC.Material.TV" parent="Theme.CineVault.Tv">
+        <item name="android:background">@color/tv_player_onyx</item>
     </style>
 
     <style name="Theme.VLC.Black.7" parent="Theme.VLC.Apearance.Black">
@@ -344,7 +344,17 @@
         <item name="background_actionbar">@color/onboarding_grey</item>
     </style>
 
-    <style name="Theme.VLC.TV.Onboarding" parent="Theme.VLC.Onboarding">
+    <style name="Theme.VLC.TV.Onboarding" parent="Theme.CineVault.Tv">
+        <item name="colorPrimary">@color/tv_player_copper</item>
+        <item name="colorSecondary">@color/tv_player_copper</item>
+        <item name="colorAccent">@color/tv_player_copper</item>
+        <item name="android:colorAccent">@color/tv_player_copper</item>
+        <item name="android:colorBackground">@color/tv_player_onyx</item>
+        <item name="android:windowBackground">@color/tv_player_onyx</item>
+        <item name="background_default">@color/tv_player_onyx</item>
+        <item name="background_actionbar">@color/tv_player_onyx</item>
+        <item name="font_default">@color/tv_player_text</item>
+        <item name="font_light">@color/tv_player_text_muted</item>
     </style>
 
     <style name="Theme.VLC.List" parent="android:style/Widget.AbsListView">
@@ -369,7 +379,7 @@
         <item name="android:windowIsTranslucent">true</item>
     </style>
 
-    <color name="vlc_splash_background">#090709</color>
+    <color name="vlc_splash_background">@color/tv_player_onyx</color>
     <!-- On API 23, use the rounded PNG because window drawables use the platform vector renderer. -->
     <item type="drawable" name="vlc_splash_mark">@mipmap/ic_launcher</item>
 
@@ -750,4 +760,7 @@
         <item name="cardElevation">0dp</item>
     </style>
 
+    <style name="CineVaultPlaybackSpeedWarning">
+        <item name="android:background">@drawable/rounded_corners_bottom_orange_500</item>
+    </style>
 </resources>

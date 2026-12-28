@@ -24,12 +24,20 @@
 package org.videolan.vlc.gui.helpers
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.util.AttributeSet
 import androidx.appcompat.widget.AppCompatCheckBox
+import androidx.core.view.ViewCompat
 import org.videolan.vlc.R
 
 class ThreeStatesCheckbox : AppCompatCheckBox {
     private var currentState = 0
+    internal var tvStoragePalette = false
+        set(value) {
+            if (field == value) return
+            field = value
+            updateBtn()
+        }
     var state: Int
         get() = currentState
         set(state) {
@@ -67,6 +75,15 @@ class ThreeStatesCheckbox : AppCompatCheckBox {
             else -> R.drawable.ic_checkbox_not_checked
         }
         setButtonDrawable(btnDrawable)
+        if (tvStoragePalette) {
+            buttonTintList = ColorStateList.valueOf(context.getColor(tvStorageCheckboxTint(currentState)))
+            val description = when (currentState) {
+                STATE_PARTIAL -> R.string.tv_storage_partly_selected
+                STATE_CHECKED -> R.string.tv_options_on
+                else -> R.string.tv_options_off
+            }
+            ViewCompat.setStateDescription(this, context.getString(description))
+        }
 
     }
 
@@ -76,4 +93,9 @@ class ThreeStatesCheckbox : AppCompatCheckBox {
         const val STATE_CHECKED = 1
         const val STATE_PARTIAL = 2
     }
+}
+
+internal fun tvStorageCheckboxTint(state: Int) = when (state) {
+    ThreeStatesCheckbox.STATE_CHECKED, ThreeStatesCheckbox.STATE_PARTIAL -> R.color.tv_player_copper
+    else -> R.color.tv_player_text_muted
 }

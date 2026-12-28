@@ -343,7 +343,7 @@ abstract class BrowserProvider(val context: Context, val dataset: LiveDataset<Me
         val currentMediaList = list ?: withContext(coroutineContextProvider.Main) { dataset.value.toList() }
         val directories: MutableList<MediaWrapper> = ArrayList()
         val files: MutableList<MediaWrapper> = ArrayList()
-        foldersContentMap.clear()
+        withContext(coroutineContextProvider.Main) { foldersContentMap.clear() }
         coroutineScope { // allow child coroutine to be cancelled without closing the actor.
             parsingJob = launch (coroutineContextProvider.IO) {
                 var currentParsedPosition = -1
@@ -386,14 +386,14 @@ abstract class BrowserProvider(val context: Context, val dataset: LiveDataset<Me
                     // all subitems are in
                     getDescription(directories.size, files.size).takeIf { it.isNotEmpty() }?.let {
                         val position = currentParsedPosition
-                        withContext(coroutineContextProvider.Main) {
-                            item.description = it
-                            descriptionUpdate.value = Pair(position, it)
-                        }
                         directories.addAll(files)
                         @Suppress("UNCHECKED_CAST")
                         sort(directories as MutableList<MediaLibraryItem>)
-                        withContext(coroutineContextProvider.Main) { foldersContentMap.put(item, directories.toMutableList()) }
+                        withContext(coroutineContextProvider.Main) {
+                            foldersContentMap.put(item, directories.toMutableList())
+                            item.description = it
+                            descriptionUpdate.value = Pair(position, it)
+                        }
                     }
                     directories.clear()
                     files.clear()
@@ -409,6 +409,15 @@ abstract class BrowserProvider(val context: Context, val dataset: LiveDataset<Me
         }
         return null
     }
+
+    data class FolderPreviewEntry(val name: String, val directory: Boolean)
+
+    /** A UI-thread snapshot of entries already loaded by the folder parser. */
+    fun folderPreview(item: MediaLibraryItem): List<FolderPreviewEntry> = foldersContentMap[item].orEmpty()
+        .asSequence().mapNotNull { child ->
+            val name = child.title?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            FolderPreviewEntry(name, child is Storage || (child as? MediaWrapper)?.type == MediaWrapper.TYPE_DIR)
+        }.take(4).toList()
 
     fun hasSubfolders(media: MediaWrapper): Boolean = foldersContentMap.get(media)?.map { it as MediaWrapper }?.filter { it.type == MediaWrapper.TYPE_DIR }?.size ?: 0 > 0
     fun hasMedias(media: MediaWrapper): Boolean = foldersContentMap.get(media)?.map { it as MediaWrapper }?.filter { it.type != MediaWrapper.TYPE_DIR }?.size ?: 0 > 0

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background" android:gravity="center_vertical|fill_horizontal" android:height="6dp" android:drawable="@drawable/tv_glass_trough_compact" />
+    <item android:id="@android:id/progress" android:gravity="center_vertical|fill_horizontal">
+        <clip>
+            <shape>
+                <size android:height="6dp" />
+                <corners android:radius="3dp" />
+                <solid android:color="@color/tv_player_copper" />
+            </shape>
+        </clip>
+    </item>
+</layer-list>

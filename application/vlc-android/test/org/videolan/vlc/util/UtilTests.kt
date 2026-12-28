@@ -4,11 +4,18 @@ import org.junit.Assert
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.JUnit4
+import org.videolan.vlc.viewmodels.equalizerExportName
 import java.io.File
 import java.util.Comparator
 
 @RunWith(JUnit4::class)
 class ExtensionsTests {
+
+    @Test
+    fun equalizerExportNameKeepsMultilingualTextAndSafePunctuation() {
+        Assert.assertEquals("重低音_e\u0301_𐐨_ⅷ_「预设」",
+            equalizerExportName(" \"重低音 E\u0301 𐐀 Ⅷ 「预设」/🎬\" "))
+    }
 
     @Test
     fun getFolderSize() {

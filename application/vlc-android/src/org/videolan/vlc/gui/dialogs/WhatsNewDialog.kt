@@ -36,8 +36,17 @@ import kotlinx.coroutines.launch
 import org.videolan.tools.KEY_SHOW_WHATS_NEW
 import org.videolan.tools.Settings
 import org.videolan.tools.putSingle
+import org.videolan.vlc.R
 import org.videolan.vlc.databinding.DialogWhatsNewBinding
 import org.videolan.vlc.databinding.ItemWhatsNewSectionBinding
+import org.videolan.vlc.gui.addTvModalSection
+import org.videolan.vlc.gui.applyTvDocumentCard
+import org.videolan.vlc.gui.applyTvModalBody
+import org.videolan.vlc.gui.applyTvModalHeading
+import org.videolan.vlc.gui.styleTvModalControls
+import org.videolan.vlc.gui.tvModalActions
+import org.videolan.vlc.gui.tvModalButton
+import org.videolan.vlc.gui.tvModalColumn
 import org.videolan.vlc.gui.EqualizerSettingsActivity
 import org.videolan.vlc.gui.helpers.FeedbackUtil
 import org.videolan.vlc.gui.preferences.PreferencesActivity
@@ -50,24 +59,30 @@ const val WHATS_NEW_ANNOUNCEMENT = "whats_new_announcement"
  * Displays a [WhatsNewAnnouncement] passed in the [WHATS_NEW_ANNOUNCEMENT] argument
  */
 class WhatsNewDialog : VLCBottomSheetDialogFragment() {
+    override val tvModalWidth = 740
+    private lateinit var tvClose: View
     override fun getDefaultState(): Int = STATE_EXPANDED
 
     override fun needToManageOrientation(): Boolean = false
 
     private lateinit var binding: DialogWhatsNewBinding
 
-    override fun initialFocusedView(): View = binding.title
+    override fun initialFocusedView(): View = if (useTvModal) tvClose else binding.title
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val announcement = arguments?.getString(WHATS_NEW_ANNOUNCEMENT)?.let { name -> WhatsNewAnnouncement.entries.firstOrNull { it.name == name } }
             ?: WhatsNewAnnouncement.RELEASE_3_7
-        binding = DialogWhatsNewBinding.inflate(layoutInflater, container, false)
+        binding = DialogWhatsNewBinding.inflate(contentInflater(inflater), container, false)
         binding.title.text = getString(announcement.title, *listOfNotNull(announcement.titleArg).toTypedArray())
         announcement.sections.forEach { section ->
-            val sectionBinding = ItemWhatsNewSectionBinding.inflate(layoutInflater, binding.sections, true)
+            val sectionBinding = ItemWhatsNewSectionBinding.inflate(contentInflater(inflater), binding.sections, true)
             sectionBinding.icon.setImageResource(section.icon)
             sectionBinding.title.setText(section.title)
             sectionBinding.text.setText(section.text)
+            if (useTvModal) {
+                (sectionBinding.root as com.google.android.material.card.MaterialCardView).applyTvDocumentCard(focusable = false)
+                sectionBinding.text.applyTvModalBody()
+            }
             sectionBinding.action.isVisible = section.action != null
             section.action?.let { action ->
                 sectionBinding.action.setText(action.label)
@@ -82,7 +97,16 @@ class WhatsNewDialog : VLCBottomSheetDialogFragment() {
         binding.neverAgain.setOnCheckedChangeListener { _, isChecked ->
             Settings.getInstance(requireActivity()).putSingle(KEY_SHOW_WHATS_NEW, !isChecked)
         }
-        return binding.root
+        if (!useTvModal) return binding.root
+        binding.root.styleTvModalControls()
+        binding.title.applyTvModalHeading()
+        val context = binding.root.context
+        val close = context.tvModalButton(R.string.close) { dismiss() }
+        tvClose = close
+        return context.tvModalColumn().apply {
+            addView(binding.root, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addTvModalSection(context.tvModalActions(close), 12)
+        }
     }
 
     private suspend fun run(action: WhatsNewAction) {

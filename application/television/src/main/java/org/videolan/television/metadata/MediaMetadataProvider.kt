@@ -18,6 +18,8 @@ data class MediaPresentation(
     val rating: Float? = null,
     val poster: ArtworkReference? = null,
     val backdrop: ArtworkReference? = null,
+    val hasValidPoster: Boolean = false,
+    val originalTitle: String? = null,
 )
 
 @JvmInline

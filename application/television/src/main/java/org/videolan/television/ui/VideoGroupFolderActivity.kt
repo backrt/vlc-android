@@ -24,52 +24,53 @@
 
 package org.videolan.television.ui
 
+import org.videolan.television.ui.nativeview.installCinemaAmbient
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Modifier
-import androidx.core.view.WindowCompat
+import androidx.activity.viewModels
+import androidx.lifecycle.ViewModelProvider
+import dagger.hilt.android.AndroidEntryPoint
 import org.videolan.medialibrary.interfaces.media.Folder
 import org.videolan.medialibrary.interfaces.media.VideoGroup
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.resources.KEY_FOLDER
 import org.videolan.resources.KEY_GROUP
 import org.videolan.resources.util.parcelable
-import org.videolan.television.ui.compose.composable.screens.VideoGroupScreen
-import org.videolan.television.ui.compose.theme.VlcTVTheme
+import org.videolan.television.ui.nativeview.VideoGroupPage
+import org.videolan.television.viewmodel.MainActivityViewModel
 import org.videolan.vlc.gui.SecondaryActivity
+import org.videolan.vlc.viewmodels.mobile.VideoGroupingType
+import org.videolan.vlc.viewmodels.mobile.VideosViewModel
 
-
+@AndroidEntryPoint
 class VideoGroupFolderActivity : DefaultTvActivity() {
+    private val shell: MainActivityViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
+        val folder = intent.parcelable<Folder>(KEY_FOLDER)
+        val group = intent.parcelable<VideoGroup>(KEY_GROUP)
+        val parent = folder ?: group
+        if (parent == null) {
+            finish()
+            return
         }
-
-        val folder = intent?.parcelable<Folder>(KEY_FOLDER)
-        val parentGroup = intent?.parcelable<VideoGroup>(KEY_GROUP)
-        if (folder == null && parentGroup == null) throw IllegalStateException("No folder or group provided")
-        setContent {
-            VlcTVTheme {
-                // A surface container using the 'background' color from the theme
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    if (folder != null)
-                        VideoGroupScreen(folder = folder)
-                    else
-                        VideoGroupScreen(group = parentGroup)
-                }
-            }
-        }
-
+        val model = ViewModelProvider(this, VideosViewModel.Factory(this, VideoGroupingType.NONE, folder, group))
+            .get(VideosViewModel::class.java)
+        val page = VideoGroupPage(this, shell, model, parent, savedInstanceState)
+        this.page = page
+        setContentView(page.view)
+        installCinemaAmbient(followMedia = true)
+        page.start()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        page?.saveFocus(outState)
+        super.onSaveInstanceState(outState)
+    }
+
+    private var page: VideoGroupPage? = null
 }
 
 fun Activity.openVideoGroupFolder(item: MediaLibraryItem) {

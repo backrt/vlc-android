@@ -90,4 +90,12 @@
     <string name="tv_brand_material_unavailable">此媒体已不可用。</string>
     <string name="tv_brand_about_title">关于 VLC 社区版</string>
     <string name="tv_brand_whats_new">VLC 社区版更新说明</string>
+    <string name="tv_browser_sort">排序</string>
+    <string name="tv_browser_local">本地存储</string>
+    <string name="tv_browser_inspector">目录预览</string>
+    <string name="tv_browser_progress">已播放 %1$d%%</string>
+    <string name="tv_browser_folder_keys">OK 进入目录 · 长按 更多操作 · 返回 上一级</string>
+    <string name="tv_browser_media_keys">OK 播放 · 长按 更多操作</string>
+    <string name="tv_browser_file_keys">按确认键或菜单键查看文件操作</string>
+    <plurals name="tv_browser_item_count"><item quantity="other">%d 项</item></plurals>
 </resources>

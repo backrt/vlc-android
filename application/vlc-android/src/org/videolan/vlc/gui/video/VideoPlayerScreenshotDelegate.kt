@@ -33,6 +33,7 @@ import org.videolan.tools.dp
 import org.videolan.tools.setGone
 import org.videolan.tools.setVisible
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.applyTvModalIconAction
 import org.videolan.vlc.gui.helpers.BitmapUtil
 import org.videolan.vlc.util.getScreenHeight
 import org.videolan.vlc.util.share
@@ -62,6 +63,11 @@ class VideoPlayerScreenshotDelegate(private val player: VideoPlayerActivity) {
             flash = player.findViewById(R.id.screenshot_flash)
             container = player.findViewById(R.id.screenshotContainer)
             screenshotActions = player.findViewById(R.id.screenshot_actions)
+            if (player.isTv) {
+                screenshotImageBackground.setBackgroundResource(R.drawable.tv_drawer_surface)
+                screenshotActions.setBackgroundResource(R.drawable.tv_drawer_surface)
+                screenshotShare.applyTvModalIconAction()
+            }
         }
     }
 

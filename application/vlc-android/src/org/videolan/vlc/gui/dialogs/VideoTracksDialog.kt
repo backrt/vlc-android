@@ -24,8 +24,6 @@
 
 package org.videolan.vlc.gui.dialogs
 
-import org.videolan.vlc.gui.applyTvActionChrome
-import org.videolan.vlc.gui.applyTvFocusableChrome
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -58,18 +56,17 @@ import org.videolan.vlc.isVLC4
 
 class VideoTracksDialog : VLCBottomSheetDialogFragment() {
     override val cinemaTvDialog = true
+    override val floatingTvPanel = true
 
     override fun getDefaultState(): Int = STATE_EXPANDED
 
     override fun needToManageOrientation(): Boolean = true
 
     private lateinit var binding: PlayerOverlayTracksBinding
+    private lateinit var tvTracks: TvVideoTracksView
 
-    override fun initialFocusedView(): View {
-        if (!useCinemaTvDialog) return binding.subtitleTracks.emptyView
-        return listOf(binding.subtitleTracks.trackMore, binding.audioTracks.trackMore, binding.subtitleTracks.emptyView)
-            .firstOrNull { it.isShown } ?: binding.root
-    }
+    override fun initialFocusedView(): View =
+        if (useCinemaTvDialog) tvTracks.initialFocus else binding.subtitleTracks.emptyView
 
     override fun allowRemote() = true
 
@@ -139,11 +136,41 @@ class VideoTracksDialog : VLCBottomSheetDialogFragment() {
     } else trackList as Array<VlcTrack>
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
-        binding = PlayerOverlayTracksBinding.inflate(if (useCinemaTvDialog) inflater else layoutInflater, container, false)
+        if (useCinemaTvDialog) {
+            tvTracks = TvVideoTracksView(inflater.context, ::dismiss, { option ->
+                menuItemListener(option)
+                dismiss()
+            }, { id, type -> trackSelectionListener(id, type) })
+            return tvTracks.root
+        }
+        binding = PlayerOverlayTracksBinding.inflate(layoutInflater, container, false)
         return binding.root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        if (useCinemaTvDialog) {
+            PlaybackService.serviceFlow.onEach { service ->
+                val renderer = service?.hasRenderer() == true
+                val available = buildMap {
+                    val video = service?.videoTracks
+                    if (video != null && video.size >= (if (isVLC4()) 2 else 3)) {
+                        put(TrackType.VIDEO, generateTrackList(video).toList())
+                    }
+                    service?.audioTracks?.takeIf { it.isNotEmpty() }?.let {
+                        put(TrackType.AUDIO, generateTrackList(it).toList())
+                    }
+                    if (!renderer) service?.spuTracks?.let {
+                        put(TrackType.SPU, generateTrackList(it).toList())
+                    }
+                }
+                val selected = service?.let {
+                    mapOf(TrackType.AUDIO to it.audioTrack, TrackType.SPU to it.spuTrack, TrackType.VIDEO to it.videoTrack)
+                }.orEmpty()
+                tvTracks.render(available, selected, renderer)
+            }.launchIn(viewLifecycleOwner.lifecycleScope)
+            return
+        }
         binding.audioTracks.trackTitle.text = getString(R.string.audio)
         binding.videoTracks.trackTitle.text = getString(R.string.video)
         binding.subtitleTracks.trackTitle.text = getString(R.string.subtitles)
@@ -197,9 +224,7 @@ class VideoTracksDialog : VLCBottomSheetDialogFragment() {
             binding.subtitleTracks.options.toggle()
             binding.audioTracks.options.collapse()
         }
-        super.onViewCreated(view, savedInstanceState)
-        if (useCinemaTvDialog) view.applyTvFocusableChrome()
-        PlaybackService.serviceFlow.onEach { onServiceChanged(it) }.launchIn(lifecycleScope)
+        PlaybackService.serviceFlow.onEach { onServiceChanged(it) }.launchIn(viewLifecycleOwner.lifecycleScope)
     }
 
     private fun generateSeparator(parent: ViewGroup, margin: Boolean = false) {
@@ -216,10 +241,7 @@ class VideoTracksDialog : VLCBottomSheetDialogFragment() {
     }
 
     private fun generateOptionItem(parent: ViewGroup, title: String, @DrawableRes icon: Int, optionId: VideoTrackOption) {
-        val view = if (useCinemaTvDialog)
-            LayoutInflater.from(parent.context).inflate(R.layout.player_overlay_track_option_item, parent, false)
-        else layoutInflater.inflate(R.layout.player_overlay_track_option_item, null)
-        if (useCinemaTvDialog) view.applyTvActionChrome()
+        val view = layoutInflater.inflate(R.layout.player_overlay_track_option_item, null)
         view.findViewById<TextView>(R.id.option_title).text = title
         view.findViewById<ImageView>(R.id.option_icon).setImageBitmap(requireContext().getBitmapFromDrawable(icon))
         view.setOnClickListener {

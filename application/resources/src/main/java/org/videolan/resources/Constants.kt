@@ -229,7 +229,6 @@ const val TV_AUDIOPLAYER_ACTIVITY = "org.videolan.television.ui.AudioPlayerActiv
 const val TV_EQUALIZER_ACTIVITY = "org.videolan.television.ui.EqualizerActivity"
 const val TV_PIN_CODE_ACTIVITY = "org.videolan.television.ui.PinCodeTvActivity"
 const val MEDIAPARSING_SERVICE = "org.videolan.vlc.MediaParsingService"
-const val TV_ONBOARDING_ACTIVITY = "org.videolan.television.ui.OnboardingActivity"
 const val REMOTE_ACCESS_SERVICE = "org.videolan.vlc.remoteaccessserver.RemoteAccessService"
 const val REMOTE_ACCESS_ONBOARDING = "org.videolan.vlc.remoteaccessserver.gui.remoteaccess.onboarding.RemoteAccessOnboardingActivity"
 

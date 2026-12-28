@@ -26,7 +26,6 @@ package org.videolan.television.viewmodel
 
 import android.app.Activity
 import android.app.Application
-import androidx.compose.material3.SnackbarDuration
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -38,14 +37,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.videolan.medialibrary.media.MediaLibraryItem
-import org.videolan.television.ui.compose.MainDestination
+import org.videolan.television.ui.MainDestination
 import org.videolan.vlc.gui.dialogs.CtxMenuItem
-import org.videolan.tools.KEY_SHOW_WHATS_NEW
-import org.videolan.tools.Settings
-import org.videolan.tools.putSingle
 import org.videolan.vlc.util.MediaListEntry
-import org.videolan.vlc.util.WhatsNewAnnouncement
-import org.videolan.vlc.util.WhatsNewManager
 import javax.inject.Inject
 
 /**
@@ -101,23 +95,8 @@ class MainActivityViewModel @Inject constructor(
      */
     val newStorageDetected = medialibraryDelegate.newStorageDetected
 
-    private val _whatsNew = MutableStateFlow(WhatsNewManager.pendingAnnouncement(app, tv = true))
-    val whatsNew: StateFlow<WhatsNewAnnouncement?> = _whatsNew.asStateFlow()
-
-    /**
-     * Hides the what's new dialog and remembers it has been shown
-     *
-     * @param neverAgain true to never show the what's new dialog again
-     */
-    fun dismissWhatsNew(neverAgain: Boolean) {
-        WhatsNewManager.markAsShown(getApplication())
-        if (neverAgain) Settings.getInstance(getApplication()).putSingle(KEY_SHOW_WHATS_NEW, false)
-        _whatsNew.value = null
-    }
-
     /**
      * Registers a context menu click listener by delegating to [contextMenuDelegate].
-     * From a composable, use [org.videolan.television.ui.compose.composable.components.CtxClickListenerEffect] instead.
      */
     fun addCtxClickListener(mediaListEntry: MediaListEntry, listener: CtxClickListener) {
         contextMenuDelegate.addCtxClickListener(mediaListEntry, listener)
@@ -247,6 +226,6 @@ class MainActivityViewModel @Inject constructor(
 data class DisplaySettingsChange(val entry: MediaListEntry, val value: Int)
 
 /**
- * Data class for snackbar notifications.
+ * A short snackbar notification.
  */
-data class SnackbarContent(val message:String, val duration:SnackbarDuration = SnackbarDuration.Short)
+data class SnackbarContent(val message: String)

@@ -24,15 +24,18 @@
 
 package org.videolan.vlc.gui.video
 
-import org.videolan.vlc.gui.applyTvActionChrome
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.content.res.ColorStateList
 import android.os.Build
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
-import android.widget.ImageView
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.ViewStubCompat
 import androidx.core.animation.doOnEnd
@@ -47,6 +50,15 @@ import org.videolan.tools.setInvisible
 import org.videolan.tools.setVisible
 import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.TvModalAction
+import org.videolan.vlc.gui.addTvModalSection
+import org.videolan.vlc.gui.applyTvModalButton
+import org.videolan.vlc.gui.tvModalActions
+import org.videolan.vlc.gui.tvModalButton
+import org.videolan.vlc.gui.tvModalColumn
+import org.videolan.vlc.gui.tvUiContext
+import org.videolan.vlc.gui.view.drawerPx
+import org.videolan.vlc.gui.view.drawerText
 import org.videolan.vlc.gui.helpers.OnRepeatListenerKey
 import org.videolan.vlc.gui.helpers.OnRepeatListenerTouch
 import org.videolan.vlc.gui.helpers.UiTools
@@ -68,8 +80,8 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
     private var spuDelay = 0L
     private var audioDelay = 0L
 
-    private lateinit var playbackSettingPlus: ImageView
-    private lateinit var playbackSettingMinus: ImageView
+    private lateinit var playbackSettingPlus: View
+    private lateinit var playbackSettingMinus: View
     private lateinit var delayFirstButton: MaterialButton
     private lateinit var delaySecondButton: MaterialButton
     private lateinit var delayResetButton: MaterialButton
@@ -79,37 +91,36 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
     private lateinit var delayContainer: View
     private lateinit var delayApplyAll: MaterialButton
     private lateinit var delayApplyBt: MaterialButton
-    private lateinit var close: ImageView
+    private lateinit var close: View
 
     /**
      * Instantiate all the views, set their click listeners and shows the view.
      */
     @SuppressLint("ClickableViewAccessibility")
     fun showDelayControls() {
+        if (player.service == null) {
+            playbackSetting = IPlaybackSettingsController.DelayState.OFF
+            return
+        }
         player.touchDelegate.clearTouchAction()
         if (!player.displayManager.isPrimary) player.overlayDelegate.showOverlayTimeout(VideoPlayerActivity.OVERLAY_INFINITE)
         player.overlayDelegate.info.setInvisible()
         val vsc = player.findViewById<ViewStubCompat>(R.id.player_overlay_settings_stub)
         if (vsc != null) {
-            if (player.isTv) vsc.layoutInflater = player.tvHudLayoutInflater()
-            vsc.inflate()
-            playbackSettingPlus = player.findViewById(R.id.player_delay_plus)
-            playbackSettingMinus = player.findViewById(R.id.player_delay_minus)
-            delayFirstButton = player.findViewById(R.id.delay_first_button)
-            delaySecondButton = player.findViewById(R.id.delay_second_button)
-            delayResetButton = player.findViewById(R.id.delay_reset_button)
-            delayInfoContainer = player.findViewById(R.id.delay_info_container)
-            delayInfo = player.findViewById(R.id.delay_textinfo)
-            delayTitle = player.findViewById(R.id.delay_title)
-            delayContainer = player.findViewById(R.id.delay_container)
-            delayApplyAll = player.findViewById(R.id.delay_apply_all)
-            delayApplyBt = player.findViewById(R.id.delay_apply_bt)
-            close = player.findViewById(R.id.close)
-            if (player.isTv) {
-                delayContainer.setBackgroundResource(R.drawable.tv_player_glass_panel)
-                listOf(playbackSettingPlus, playbackSettingMinus, delayFirstButton, delaySecondButton,
-                    delayResetButton, delayApplyAll, delayApplyBt, close).forEach { it.applyTvActionChrome() }
-            }
+            val controls = if (player.isTv) mountTvDelayControls(vsc) else vsc.inflate()
+            playbackSettingPlus = controls.findViewById(R.id.player_delay_plus)
+            playbackSettingMinus = controls.findViewById(R.id.player_delay_minus)
+            delayFirstButton = controls.findViewById(R.id.delay_first_button)
+            delaySecondButton = controls.findViewById(R.id.delay_second_button)
+            delayResetButton = controls.findViewById(R.id.delay_reset_button)
+            delayInfoContainer = controls.findViewById(R.id.delay_info_container)
+            delayInfo = controls.findViewById(R.id.delay_textinfo)
+            delayTitle = controls.findViewById(R.id.delay_title)
+            delayContainer = controls.findViewById(R.id.delay_container)
+            delayApplyAll = controls.findViewById(R.id.delay_apply_all)
+            delayApplyBt = controls.findViewById(R.id.delay_apply_bt)
+            close = controls.findViewById(R.id.close)
+
         }
         delayFirstButton.text = if (playbackSetting == IPlaybackSettingsController.DelayState.AUDIO) player.getString(R.string.audio_delay_start) else player.getString(R.string.subtitle_delay_first)
         delaySecondButton.text = if (playbackSetting == IPlaybackSettingsController.DelayState.AUDIO) player.getString(R.string.audio_delay_end) else player.getString(R.string.subtitle_delay_end)
@@ -131,10 +142,83 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
         delayFirstButton.setVisible()
         delaySecondButton.setVisible()
         if (playbackSetting == IPlaybackSettingsController.DelayState.AUDIO && (player.audiomanager.isBluetoothA2dpOn || player.audiomanager.isBluetoothScoOn)) delayApplyBt.setVisible() else delayApplyBt.setGone()
-        playbackSettingPlus.requestFocus()
         initPlaybackSettingInfo()
         if (playbackSetting == IPlaybackSettingsController.DelayState.AUDIO) delayApplyAll.setVisible() else delayApplyAll.setGone()
         if (player.displayManager.isPrimary) player.overlayDelegate.hideOverlay(fromUser = true, forceTalkback = true)
+        playbackSettingPlus.requestFocus()
+    }
+
+    private fun mountTvDelayControls(stub: ViewStubCompat): View {
+        val context = player.tvUiContext()
+        val minus = context.tvModalButton(R.string.tv_delay_less) {}.apply {
+            id = R.id.player_delay_minus
+            contentDescription = context.getText(R.string.talkback_decrease_delay)
+        }
+        val plus = context.tvModalButton(R.string.tv_delay_more) {}.apply {
+            id = R.id.player_delay_plus
+            contentDescription = context.getText(R.string.talkback_increase_delay)
+        }
+        val first = MaterialButton(context).apply {
+            id = R.id.delay_first_button
+            setIconResource(R.drawable.ic_delay_done)
+        }
+        val second = MaterialButton(context).apply {
+            id = R.id.delay_second_button
+            setIconResource(R.drawable.ic_delay_done)
+        }
+        val reset = MaterialButton(context).apply {
+            id = R.id.delay_reset_button
+            setText(R.string.reset)
+        }
+        val applyAll = MaterialButton(context).apply {
+            id = R.id.delay_apply_all
+            setText(R.string.apply_to_all)
+        }
+        val applyBluetooth = MaterialButton(context).apply {
+            id = R.id.delay_apply_bt
+            setText(R.string.apply_to_bt)
+        }
+        val done = context.tvModalButton(R.string.tv_delay_apply) {}.apply { id = R.id.close }
+        val panel = context.tvModalColumn().apply {
+            id = R.id.delay_container
+            setBackgroundResource(R.drawable.tv_drawer_surface)
+            val pad = context.drawerPx(16)
+            setPadding(pad, pad, pad, pad)
+            addTvModalSection(context.drawerText("", 24f).apply { id = R.id.delay_title })
+            val value = context.drawerText("", 28f, R.color.tv_player_copper).apply {
+                id = R.id.delay_textinfo
+                typeface = android.graphics.Typeface.MONOSPACE
+                gravity = Gravity.CENTER
+                setBackgroundResource(R.drawable.tv_glass_card_normal)
+                minimumHeight = context.drawerPx(50)
+            }
+            addTvModalSection(LinearLayout(context).apply {
+                id = R.id.delay_info_container
+                gravity = Gravity.CENTER_VERTICAL
+                addView(minus, LinearLayout.LayoutParams(context.drawerPx(100), ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(value, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = context.drawerPx(8)
+                    marginEnd = context.drawerPx(8)
+                })
+                addView(plus, LinearLayout.LayoutParams(context.drawerPx(100), ViewGroup.LayoutParams.WRAP_CONTENT))
+            }, 12)
+            addTvModalSection(context.tvModalActions(first, second, reset), 10)
+            addTvModalSection(context.tvModalActions(applyAll, applyBluetooth), 8)
+            addTvModalSection(context.tvModalActions(done), 8)
+            minus.applyTvModalButton(TvModalAction.PRIMARY)
+            plus.applyTvModalButton(TvModalAction.PRIMARY)
+            done.applyTvModalButton(TvModalAction.PRIMARY)
+        }
+        val host = stub.parent as ViewGroup
+        val index = host.indexOfChild(stub)
+        val params = (stub.layoutParams as ViewGroup.MarginLayoutParams).apply {
+            width = context.drawerPx(500)
+            marginEnd = context.drawerPx(48)
+            if (this is FrameLayout.LayoutParams) gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        }
+        host.removeViewInLayout(stub)
+        host.addView(panel, index, params)
+        return panel
     }
 
     /**
@@ -259,9 +343,12 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
      */
     override fun endPlaybackSetting() {
         if (playbackSetting == IPlaybackSettingsController.DelayState.OFF) return
+        playbackSetting = IPlaybackSettingsController.DelayState.OFF
         player.service?.let { service ->
             service.saveMediaMeta()
-            playbackSetting = IPlaybackSettingsController.DelayState.OFF
+            service.playlistManager.delayValue.value = DelayValues()
+        }
+        if (::delayContainer.isInitialized) {
             playbackSettingMinus.setOnClickListener(null)
             playbackSettingPlus.setOnClickListener(null)
             delayFirstButton.setOnClickListener(null)
@@ -269,7 +356,6 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
             close.setOnClickListener(null)
             delayContainer.setInvisible()
             player.overlayDelegate.overlayInfo.setInvisible()
-            service.playlistManager.delayValue.value = DelayValues()
             player.overlayDelegate.focusPlayPause()
         }
         if (player.isTv || player.isTalkbackIsEnabled()) player.overlayDelegate.showOverlay()
@@ -291,23 +377,31 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
             service.playlistManager.delayValue.postValue(DelayValues())
         }
         if (!::delayFirstButton.isInitialized) return
+        if (player.isTv) {
+            listOf(delayFirstButton to delayValues.start, delaySecondButton to delayValues.stop).forEach { (button, time) ->
+                button.isSelected = time != -1L
+                val color = if (button.isSelected) R.color.tv_player_copper else R.color.tv_player_text_muted
+                button.iconTint = ColorStateList.valueOf(ContextCompat.getColor(player, color))
+            }
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            val accent = if (player.isTv) R.color.tv_player_copper else R.color.orange500
+            val accent = R.color.orange500
             delayFirstButton.iconTint = ColorStateList.valueOf(if (delayValues.start == -1L) ContextCompat.getColor(player, R.color.grey400transparent) else ContextCompat.getColor(player, accent))
             delaySecondButton.iconTint = ColorStateList.valueOf(if (delayValues.stop == -1L) ContextCompat.getColor(player, R.color.grey400transparent) else ContextCompat.getColor(player, accent))
             val viewToAnime = if (delayValues.start == -1L && delayValues.stop != -1L) delayFirstButton else if (delayValues.start != -1L && delayValues.stop == -1L) delaySecondButton else if (hasChanged) delayInfoContainer else null
             viewToAnime?.let { button ->
-                val rest = if (player.isTv) R.color.tv_player_glass else R.color.playerbackground
-                val highlight = if (player.isTv) R.color.tv_player_glass_pressed else R.color.orange500focus
+                val rest = R.color.playerbackground
+                val highlight = R.color.orange500focus
                 val anim = ValueAnimator.ofObject(ArgbEvaluatorCompat(), ContextCompat.getColor(player, rest),
                     ContextCompat.getColor(player, highlight), ContextCompat.getColor(player, rest))
                 anim.addUpdateListener {
                     button.backgroundTintList = ColorStateList.valueOf(it.animatedValue as Int)
-                    if (viewToAnime == delayInfoContainer && !player.isTv)
+                    if (viewToAnime == delayInfoContainer)
                         viewToAnime.background = ContextCompat.getDrawable(player, R.drawable.video_list_length_bg_opaque)
                 }
                 anim.doOnEnd {
-                    val tint = if (player.isTv) R.color.tv_dialog_action_fill else R.color.player_delay_button_background_tint
+                    val tint = R.color.player_delay_button_background_tint
                     button.backgroundTintList = ContextCompat.getColorStateList(player, tint)
                 }
                 anim.repeatCount = 1

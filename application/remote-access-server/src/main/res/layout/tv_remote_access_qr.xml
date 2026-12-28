@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+    <TextView
+            style="@style/VlcTvRemoteAccessTitle"
+            android:gravity="center"
+            android:text="@string/tv_remote_access_qr_title" />
+
+    <ImageView
+            android:id="@+id/tv_remote_access_qr_image"
+            android:layout_width="218dp"
+            android:layout_height="218dp"
+            android:layout_marginTop="12dp"
+            android:background="@android:color/white"
+            android:importantForAccessibility="no"
+            android:padding="12dp"
+            android:scaleType="fitCenter" />
+
+    <TextView
+            android:id="@+id/tv_remote_access_qr_address"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:textColor="@color/tv_player_text"
+            android:textDirection="ltr"
+            android:textSize="17sp" />
+
+    <TextView
+            android:id="@+id/tv_remote_access_qr_close"
+            style="@style/VlcTvRemoteAccessAction"
+            android:layout_marginTop="12dp"
+            android:text="@string/close" />
+</LinearLayout>

@@ -123,18 +123,11 @@ class BookmarkModel : ViewModel(), PlaybackService.Callback {
         }
     }
 
-    fun rename(bookmark: Bookmark, name: String) : List<Bookmark> {
-        var bookmarks: List<Bookmark> = listOf()
-        service?.currentMediaWrapper?.let {
-            viewModelScope.launch {
-                withContext(Dispatchers.IO) {
-                    bookmark.setName(name)
-                    bookmarks = it.bookmarks.toList()
-                    bookmarks[bookmarks.indexOf(bookmark)].setName(name)
-                }
-            }
+    fun rename(bookmark: Bookmark, name: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { bookmark.setName(name) }
+            refresh()
         }
-        return bookmarks
     }
 
     /**

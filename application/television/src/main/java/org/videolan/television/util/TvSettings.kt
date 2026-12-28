@@ -31,10 +31,10 @@ import org.videolan.resources.AppContextProvider
 import org.videolan.tools.PLAYLIST_MODE_AUDIO
 import org.videolan.tools.PLAYLIST_MODE_VIDEO
 import org.videolan.tools.Settings
-import org.videolan.television.ui.compose.AudioDestination
-import org.videolan.television.ui.compose.MainDestination
-import org.videolan.television.ui.compose.TvRoute
-import org.videolan.television.ui.compose.VideoDestination
+import org.videolan.television.ui.AudioDestination
+import org.videolan.television.ui.MainDestination
+import org.videolan.television.ui.TvRoute
+import org.videolan.television.ui.VideoDestination
 import org.videolan.vlc.gui.helpers.DefaultPlaybackAction
 import org.videolan.vlc.gui.helpers.DefaultPlaybackActionMediaType
 

@@ -84,8 +84,8 @@ internal fun parseFlacStreamInfo(source: InputStream): Pair<Int, Int>? {
     }
 }
 
-private val lyricStamp = Regex("^\\[(?:\\d+:\\d+(?:[.:]\\d+)?)]")
-private val lyricTag = Regex("^\\[[A-Za-z]+:.*]$")
+private val lyricStamp = Regex("^\\[(?:\\d+:\\d+(?:[.:]\\d+)?)\\]")
+private val lyricTag = Regex("^\\[[A-Za-z]+:.*\\]$")
 
 private fun readLrc(uri: Uri): List<String> {
     if (uri.scheme != "file") return emptyList()

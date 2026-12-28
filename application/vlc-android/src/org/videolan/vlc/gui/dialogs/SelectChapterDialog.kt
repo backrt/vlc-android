@@ -25,6 +25,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
 import androidx.core.widget.NestedScrollView
 import androidx.databinding.DataBindingUtil
@@ -34,6 +35,10 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDE
 import org.videolan.medialibrary.Tools
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.ChapterListItemBinding
+import org.videolan.vlc.gui.view.TvPlayerDrawer
+import org.videolan.vlc.gui.view.TvPlayerDrawerRow
+import org.videolan.vlc.gui.view.focusDrawerItem
+import org.videolan.vlc.gui.view.tvPlayerDrawerList
 import org.videolan.vlc.util.TextUtils
 
 class SelectChapterDialog : PlaybackBottomSheetDialogFragment(), IOnChapterSelectedListener {
@@ -48,12 +53,22 @@ class SelectChapterDialog : PlaybackBottomSheetDialogFragment(), IOnChapterSelec
     private lateinit var chapterList: RecyclerView
     private lateinit var chapterAdapter: ChapterAdapter
     private lateinit var nestedScrollView: NestedScrollView
+    private var tvChapters: TvChapterAdapter? = null
+    override val cinemaTvDialog = true
+    override val floatingTvPanel = true
 
     override fun initialFocusedView(): View = chapterList
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?,
                               savedInstanceState: Bundle?): View? {
-        val view = inflater.inflate(R.layout.dialog_select_chapter, container)
+        if (useCinemaTvDialog) {
+            val context = inflater.context
+            val drawer = TvPlayerDrawer(context, getString(R.string.go_to_chapter), onDismiss = ::dismiss)
+            chapterList = context.tvPlayerDrawerList()
+            drawer.body.addView(chapterList, LinearLayout.LayoutParams(-1, -1))
+            return drawer
+        }
+        val view = inflater.inflate(R.layout.dialog_select_chapter, container, false)
         chapterList = view.findViewById(R.id.chapter_list)
         nestedScrollView = view.findViewById(R.id.chapter_nested_scroll)
 
@@ -75,6 +90,19 @@ class SelectChapterDialog : PlaybackBottomSheetDialogFragment(), IOnChapterSelec
             chapterData.add(Chapter(name, Tools.millisToString(chapters[i].timeOffset)))
         }
 
+        if (useCinemaTvDialog) {
+            val current = svc.chapterIdx
+            val existing = tvChapters
+            if (existing?.chapters == chapterData) {
+                existing.select(current)
+                return
+            }
+            val adapter = TvChapterAdapter(chapterData, current)
+            tvChapters = adapter
+            chapterList.adapter = adapter
+            chapterList.focusDrawerItem(chapterFocusIndex(current, chapterData.size))
+            return
+        }
         chapterAdapter = ChapterAdapter(chapterData, svc.chapterIdx, this)
 
         chapterList.layoutManager = object : LinearLayoutManager(activity, VERTICAL, false) {
@@ -104,9 +132,18 @@ class SelectChapterDialog : PlaybackBottomSheetDialogFragment(), IOnChapterSelec
 
     override fun onMediaChanged() {
         initChapterList()
-        playbackService?.let { chapterAdapter.updateSelectedIndex(it.chapterIdx) }
-        chapterList.requestLayout()
+        if (!useCinemaTvDialog && ::chapterAdapter.isInitialized) {
+            playbackService?.let { chapterAdapter.updateSelectedIndex(it.chapterIdx) }
+            chapterList.requestLayout()
+        }
     }
+
+    override fun onDestroyView() {
+        tvChapters = null
+        super.onDestroyView()
+    }
+
+    override fun allowRemote() = useCinemaTvDialog
 
     override fun getDefaultState(): Int {
         return STATE_EXPANDED
@@ -118,6 +155,36 @@ class SelectChapterDialog : PlaybackBottomSheetDialogFragment(), IOnChapterSelec
 
 
     data class Chapter(val name: String, val time: String)
+
+    private inner class TvChapterAdapter(val chapters: List<Chapter>, private var current: Int) :
+        RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = chapters.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val row = TvPlayerDrawerRow(parent.context)
+            return object : RecyclerView.ViewHolder(row) {
+                init {
+                    row.setOnClickListener {
+                        val position = bindingAdapterPosition
+                        if (position != RecyclerView.NO_POSITION) onChapterSelected(position)
+                    }
+                }
+            }
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            val chapter = chapters[position]
+            (holder.itemView as TvPlayerDrawerRow).bind(chapter.name, chapter.time, selected = position == current)
+        }
+
+        fun select(position: Int) {
+            if (position == current) return
+            val former = current
+            current = position
+            if (former in chapters.indices) notifyItemChanged(former)
+            if (position in chapters.indices) notifyItemChanged(position)
+        }
+    }
 
     inner class ChapterAdapter(private val chapters: List<Chapter>, private var selectedIndex: Int, private val listener: IOnChapterSelectedListener) : RecyclerView.Adapter<ChapterViewHolder>() {
 
@@ -155,6 +222,9 @@ class SelectChapterDialog : PlaybackBottomSheetDialogFragment(), IOnChapterSelec
         }
     }
 }
+
+internal fun chapterFocusIndex(current: Int, chapterCount: Int): Int =
+    if (current in 0 until chapterCount) current else 0
 
 interface IOnChapterSelectedListener {
     fun onChapterSelected(position: Int)

@@ -55,7 +55,6 @@ import org.videolan.resources.MOBILE_MAIN_ACTIVITY
 import org.videolan.resources.MOBILE_SEARCH_ACTIVITY
 import org.videolan.resources.PREF_FIRST_RUN
 import org.videolan.resources.TV_MAIN_ACTIVITY
-import org.videolan.resources.TV_ONBOARDING_ACTIVITY
 import org.videolan.resources.TV_SEARCH_ACTIVITY
 import org.videolan.resources.util.getFromMl
 import org.videolan.resources.util.launchForeground
@@ -66,7 +65,6 @@ import org.videolan.tools.BETA_WELCOME
 import org.videolan.tools.KEY_CURRENT_SETTINGS_VERSION
 import org.videolan.tools.KEY_FRAGMENT_ID
 import org.videolan.tools.KEY_NAVIGATOR_SCREEN_UNSTABLE
-import org.videolan.tools.KEY_TV_ONBOARDING_DONE
 import org.videolan.tools.PREF_SHOW_VIDEO_SETTINGS_DISCLAIMER
 import org.videolan.tools.PREF_TV_UI
 import org.videolan.tools.Settings
@@ -122,7 +120,7 @@ class StartActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
 
         try {
-            if (!Settings.showTvUi && BuildConfig.BETA && !Settings.getInstance(this).getBoolean(BETA_WELCOME, false)) {
+            if (!AndroidDevices.isAndroidTv && !Settings.showTvUi && BuildConfig.BETA && !Settings.getInstance(this).getBoolean(BETA_WELCOME, false)) {
                 val intent = Intent(this, BetaWelcomeActivity::class.java)
                 intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
                 startActivityForResult(intent, SEND_CRASH_RESULT)
@@ -214,10 +212,10 @@ class StartActivity : FragmentActivity() {
             settings.putSingle(PREF_TV_UI, true)
         }
         val upgrade = firstRun || savedVersionNumber != currentVersionNumber
-        val tv = showTvUi()
-        if (upgrade && (tv || !firstRun)) settings.putSingle(PREF_FIRST_RUN, currentVersionNumber)
+        val tv = (AndroidDevices.isAndroidTv && action == Intent.ACTION_MAIN) || showTvUi()
+        if (!tv && upgrade && !firstRun) settings.putSingle(PREF_FIRST_RUN, currentVersionNumber)
         val removeOldDevices = savedVersionNumber in 3028201..3028399
-        settings.putSingle(PREF_SHOW_VIDEO_SETTINGS_DISCLAIMER, savedVersionNumber < 3060330 && !firstRun)
+        if (!tv) settings.putSingle(PREF_SHOW_VIDEO_SETTINGS_DISCLAIMER, savedVersionNumber < 3060330 && !firstRun)
         // Route search query
         if (Intent.ACTION_SEARCH == action || ACTION_SEARCH_GMS == action) {
             intent.setClassName(applicationContext, if (tv) TV_SEARCH_ACTIVITY else MOBILE_SEARCH_ACTIVITY)
@@ -278,6 +276,7 @@ class StartActivity : FragmentActivity() {
                     startApplication(tv, firstRun, upgrade, target, removeOldDevices)
             }
         }
+        if (tv && isFinishing) return
         FileUtils.copyLua(applicationContext, upgrade)
         FileUtils.copyHrtfs(applicationContext, upgrade)
         if (AndroidDevices.watchDevices) this.enableStorageMonitoring()
@@ -296,11 +295,25 @@ class StartActivity : FragmentActivity() {
     }
 
     private fun startApplication(tv: Boolean, firstRun: Boolean, upgrade: Boolean, target: Int, removeDevices:Boolean = false) {
+        if (tv) {
+            val action = if (intent.action == Intent.ACTION_MAIN) Intent.ACTION_MAIN else Intent.ACTION_VIEW
+            val homeIntent = Intent(action)
+                .setClassName(applicationContext, TV_MAIN_ACTIVITY)
+                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            if (intent.hasExtra(EXTRA_PATH)) homeIntent.putExtra(EXTRA_PATH, intent.getStringExtra(EXTRA_PATH))
+            if (target != 0) homeIntent.putExtra(EXTRA_TARGET, target)
+            startActivity(homeIntent)
+            finish()
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+            return
+        }
+
         val settings = Settings.getInstance(this@StartActivity)
-        val onboarding = !settings.getBoolean(if (tv) KEY_TV_ONBOARDING_DONE else ONBOARDING_DONE_KEY, false)
+        val onboarding = !settings.getBoolean(ONBOARDING_DONE_KEY, false)
         // Start Medialibrary from background to workaround Dispatchers.Main causing ANR
         // cf https://github.com/Kotlin/kotlinx.coroutines/issues/878
-        if (!onboarding || (!tv && !firstRun)) {
+        if (!onboarding || !firstRun) {
             Thread {
                 AppScope.launch {
                     // workaround for a Android 9 bug
@@ -309,18 +322,17 @@ class StartActivity : FragmentActivity() {
                         return@launch
                     }
                     this@StartActivity.startMedialibrary(firstRun, upgrade, true, removeDevices)
-                    if (onboarding && !tv) settings.putSingle(ONBOARDING_DONE_KEY, true)
+                    if (onboarding) settings.putSingle(ONBOARDING_DONE_KEY, true)
                 }
             }.start()
             val mainIntent = Intent(Intent.ACTION_VIEW)
-                    .setClassName(applicationContext, if (tv) TV_MAIN_ACTIVITY else MOBILE_MAIN_ACTIVITY)
+                    .setClassName(applicationContext, MOBILE_MAIN_ACTIVITY)
                     .putExtra(EXTRA_FIRST_RUN, firstRun)
                     .putExtra(EXTRA_UPGRADE, upgrade)
-            if (tv && intent.hasExtra(EXTRA_PATH)) mainIntent.putExtra(EXTRA_PATH, intent.getStringExtra(EXTRA_PATH))
             if (target != 0) mainIntent.putExtra(EXTRA_TARGET, target)
             startActivity(mainIntent)
         } else {
-            if (!tv) startOnboarding() else startActivity(Intent(Intent.ACTION_VIEW).apply { setClassName(applicationContext, TV_ONBOARDING_ACTIVITY) })
+            startOnboarding()
         }
     }
 

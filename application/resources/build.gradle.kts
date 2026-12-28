@@ -46,6 +46,9 @@ android {
         getByName("main") {
             java.srcDirs(if (vlcMajorVersionVal == 4) listOf("src", "vlc4/src") else listOf("src", "vlc3/src"))
         }
+        getByName("test") {
+            java.srcDirs("test")
+        }
         getByName("debug") {
             res.srcDirs("flavors/debug/res")
         }
@@ -87,5 +90,6 @@ dependencies {
 
     api(libs.androidx.core.ktx)
     testImplementation(libs.androidx.test.core)
+    testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.ext.junit)
 }

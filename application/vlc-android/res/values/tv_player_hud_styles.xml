@@ -69,7 +69,7 @@
 
     <style name="VlcTvPlayerAction" parent="VlcTvPlayerText">
         <item name="android:stateListAnimator">@animator/tv_player_control_scale</item>
-        <item name="android:textColor">@color/tv_player_control_text</item>
+        <item name="android:textColor">@color/tv_drawer_control_text</item>
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginBottom">6dp</item>

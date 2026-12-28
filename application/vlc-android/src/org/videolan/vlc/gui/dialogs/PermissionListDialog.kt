@@ -49,6 +49,15 @@ import org.videolan.tools.setGone
 import org.videolan.tools.setInvisible
 import org.videolan.tools.setVisible
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.addTvModalSection
+import org.videolan.vlc.gui.applyTvModalBody
+import org.videolan.vlc.gui.applyTvModalHeading
+import org.videolan.vlc.gui.applyTvModalIconAction
+import org.videolan.vlc.gui.applyTvModalRow
+import org.videolan.vlc.gui.styleTvModalControls
+import org.videolan.vlc.gui.tvModalActions
+import org.videolan.vlc.gui.tvModalButton
+import org.videolan.vlc.gui.tvModalColumn
 import org.videolan.vlc.databinding.DialogPermissionsBinding
 import org.videolan.vlc.gui.helpers.hf.StoragePermissionsDelegate.Companion.getStoragePermission
 import org.videolan.vlc.util.Permissions
@@ -60,6 +69,8 @@ const val KEY_PERMISSION_CHANGED = "KEY_PERMISSION_CHANGED"
  * Dialog showing the info of the current version
  */
 class PermissionListDialog : VLCBottomSheetDialogFragment() {
+    override val tvModalWidth = 720
+    private lateinit var tvDone: View
 
     private lateinit var binding: DialogPermissionsBinding
     private val defaultBackground: Int
@@ -90,14 +101,30 @@ class PermissionListDialog : VLCBottomSheetDialogFragment() {
         return false
     }
 
-    override fun initialFocusedView(): View = binding.permissionTitle
+    override fun initialFocusedView(): View = if (useTvModal) tvDone else binding.permissionTitle
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View? {
-        binding = DialogPermissionsBinding.inflate(layoutInflater, container, false)
-        return binding.root
+        binding = DialogPermissionsBinding.inflate(contentInflater(inflater), container, false)
+        if (!useTvModal) return binding.root
+        val context = binding.root.context
+        binding.root.styleTvModalControls()
+        binding.permissionTitle.applyTvModalHeading()
+        binding.notificationPermissionContainer.applyTvModalRow()
+        binding.manageMediaAudio.applyTvModalIconAction()
+        binding.manageMediaVideo.applyTvModalIconAction()
+        binding.fileAccessExplanation.applyTvModalBody()
+        binding.fileAccessExplanation.background = context.getDrawable(R.drawable.tv_glass_card_normal)
+        binding.allAccessWarning.background = context.getDrawable(R.drawable.tv_glass_pill_destructive)
+        binding.allAccessWarning.setTextColor(context.getColor(R.color.tv_player_danger))
+        val done = context.tvModalButton(R.string.done) { dismiss() }
+        tvDone = done
+        return context.tvModalColumn().apply {
+            addView(binding.root, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addTvModalSection(context.tvModalActions(done), 12)
+        }
     }
 
     override fun onResume() {
@@ -198,10 +225,11 @@ class PermissionListDialog : VLCBottomSheetDialogFragment() {
                 )
             ) {
                 (it as RadioButton).isChecked = false
-                when {
-                    Permissions.hasAllAccess(requireActivity()) -> binding.manageAllPermsCheck
-                    else -> binding.manageMediaPermsCheck
-                }.background  = ContextCompat.getDrawable(requireActivity(), R.drawable.rounded_corners_permissions_warning)
+                if (!useTvModal) {
+                    val current = if (Permissions.hasAllAccess(requireActivity())) binding.manageAllPermsCheck
+                        else binding.manageMediaPermsCheck
+                    current.setBackgroundResource(R.drawable.rounded_corners_permissions_warning)
+                }
                 showWarning()
             }
         }
@@ -209,7 +237,7 @@ class PermissionListDialog : VLCBottomSheetDialogFragment() {
         binding.manageAllPermsCheck.setOnClickListener {
             if (!Permissions.hasAllAccess(requireActivity()) && Permissions.hasAnyFileFineAccess(requireActivity())) {
                 (it as RadioButton).isChecked = false
-                binding.manageMediaPermsCheck.background  = ContextCompat.getDrawable(requireActivity(), R.drawable.rounded_corners_permissions_warning)
+                if (!useTvModal) binding.manageMediaPermsCheck.setBackgroundResource(R.drawable.rounded_corners_permissions_warning)
                 showWarning()
             } else
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -243,7 +271,7 @@ class PermissionListDialog : VLCBottomSheetDialogFragment() {
                 (it as RadioButton).isChecked = false
             } else if (Permissions.hasAllAccess(requireActivity())) {
                 (it as RadioButton).isChecked = false
-                binding.manageAllPermsCheck.background  = ContextCompat.getDrawable(requireActivity(), R.drawable.rounded_corners_permissions_warning)
+                if (!useTvModal) binding.manageAllPermsCheck.setBackgroundResource(R.drawable.rounded_corners_permissions_warning)
                 showWarning()
             } else
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

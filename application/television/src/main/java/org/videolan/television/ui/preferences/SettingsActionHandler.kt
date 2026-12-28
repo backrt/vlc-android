@@ -29,6 +29,8 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import org.videolan.television.R as TvR
+import org.videolan.television.metadata.PosterMetadataRepository
 import org.videolan.television.update.AppUpdateActivity
 import org.videolan.television.update.AppUpdater
 import android.content.SharedPreferences
@@ -64,6 +66,7 @@ import org.videolan.vlc.gui.dialogs.SleepTimerDialog
 import org.videolan.vlc.gui.dialogs.UPDATE_DATE
 import org.videolan.vlc.gui.dialogs.UPDATE_URL
 import org.videolan.vlc.gui.dialogs.UpdateDialog
+import org.videolan.vlc.gui.showTvModalMessage
 import org.videolan.vlc.gui.helpers.MedialibraryUtils
 import org.videolan.vlc.gui.helpers.hf.StoragePermissionsDelegate.Companion.getWritePermission
 import org.videolan.vlc.gui.preferences.search.PreferenceParser
@@ -83,7 +86,8 @@ import javax.inject.Singleton
  */
 @Singleton
 class SettingsActionHandler @Inject constructor(
-    private val settings: SharedPreferences
+    private val settings: SharedPreferences,
+    private val posters: PosterMetadataRepository,
 ) {
 
     /**
@@ -101,6 +105,16 @@ class SettingsActionHandler @Inject constructor(
         onRefresh: () -> Unit
     ) {
         when (item.key) {
+            PosterSettingKey.Rescrape -> (context as? Activity)?.showPosterRescrape(posters)
+            PosterSettingKey.ClearCache -> scope.launch {
+                val notice = try {
+                    posters.clearPosterCache()
+                    TvR.string.tv_poster_cache_cleared
+                } catch (_: IOException) {
+                    TvR.string.tv_poster_unavailable
+                }
+                Toast.makeText(context, notice, Toast.LENGTH_SHORT).show()
+            }
             KEY_ACTION_APP_UPDATE -> context.startActivity(Intent(context, AppUpdateActivity::class.java))
             KEY_ACTION_EXPORT_SETTINGS -> exportSettings(context, scope)
             KEY_ACTION_RESTORE_SETTINGS -> {
@@ -111,25 +125,20 @@ class SettingsActionHandler @Inject constructor(
             }
             KEY_ACTION_NIGHTLY_INSTALL -> {
                 if (!AppUpdater.isDebugBuild(context)) return
-                android.app.AlertDialog.Builder(context)
-                    .setTitle(context.getString(R.string.install_nightly))
-                    .setMessage(context.getString(R.string.install_nightly_alert))
-                    .setPositiveButton(R.string.ok) { _, _ ->
-                        scope.launch {
-                            val activity = context as FragmentActivity
-                            AutoUpdate.checkUpdate(activity.application, true) { url, date ->
-                                UpdateDialog().apply {
-                                    arguments = Bundle().apply {
-                                        putString(UPDATE_URL, url)
-                                        putLong(UPDATE_DATE, date.time)
-                                        putBoolean(NEW_INSTALL, true)
-                                    }
-                                }.show(activity.supportFragmentManager, "fragment_update")
-                            }
+                val activity = context as? FragmentActivity ?: return
+                activity.showTvModalMessage(R.string.install_nightly, R.string.install_nightly_alert, R.string.ok, frosted = true) {
+                    scope.launch {
+                        AutoUpdate.checkUpdate(activity.application, true) { url, date ->
+                            UpdateDialog().apply {
+                                arguments = Bundle().apply {
+                                    putString(UPDATE_URL, url)
+                                    putLong(UPDATE_DATE, date.time)
+                                    putBoolean(NEW_INSTALL, true)
+                                }
+                            }.show(activity.supportFragmentManager, "fragment_update")
                         }
                     }
-                    .setNegativeButton(R.string.cancel, null)
-                    .show()
+                }
             }
             KEY_ACTION_DIRECTORIES -> {
                 if (Medialibrary.getInstance().isWorking) {
@@ -194,6 +203,8 @@ class SettingsActionHandler @Inject constructor(
             }
         }
     }
+
+    internal suspend fun onPosterPreferencesChanged() = posters.onPreferencesChanged()
 
     private fun exportSettings(context: Context, scope: CoroutineScope) {
         (context as? FragmentActivity)?.let { activity ->
