@@ -24,7 +24,7 @@
 
 package org.videolan.television.ui
 
-import org.videolan.television.ui.nativeview.installCinemaAmbient
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -45,7 +45,7 @@ import org.videolan.television.ui.nativeview.CinemaNativeRowsView
 import org.videolan.television.ui.nativeview.CinemaStyle
 import org.videolan.television.ui.nativeview.CinemaToolPage
 import org.videolan.television.ui.nativeview.CinemaVerticalSelection
-import org.videolan.television.ui.nativeview.cinemaButton
+import org.videolan.television.ui.nativeview.infuseButton
 import org.videolan.television.ui.nativeview.cinemaText
 import org.videolan.television.ui.nativeview.dp
 import org.videolan.television.ui.nativeview.routeToolDirections
@@ -77,10 +77,16 @@ class ColorPickerActivity : TvAutoSizeActivity() {
         grid = CinemaNativeRowsView(this)
         val currentSwatch = View(this)
         val currentLabel = cinemaText(size = 14f, color = CinemaStyle.Muted).apply { maxLines = 2 }
-        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val reset = cinemaButton(getText(R.string.tv_tool_restore_default)) { viewModel.selectExact(defaultColor) }
-        val cancel = cinemaButton(getText(R.string.cancel), onClick = ::finish)
-        val confirm = cinemaButton(getText(R.string.ok), accent = true) {
+        val actions = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = InfuseSurfaceDrawables(context).groupedPanel()
+            clipChildren = false
+            val inset = dp(10)
+            setPaddingRelative(inset, inset, inset, inset)
+        }
+        val reset = infuseButton(getText(R.string.tv_tool_restore_default)) { viewModel.selectExact(defaultColor) }
+        val cancel = infuseButton(getText(R.string.cancel), onClick = ::finish)
+        val confirm = infuseButton(getText(R.string.ok), primary = true) {
             setResult(RESULT_OK, Intent().putExtra(COLOR_PICKER_SELECTED_COLOR, viewModel.getSelectedColor()))
             finish()
         }
@@ -112,7 +118,6 @@ class ColorPickerActivity : TvAutoSizeActivity() {
         page.addView(grid, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         page.addView(actions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
         setContentView(page)
-        installCinemaAmbient()
 
         val hue = viewModel.selection.value.hue
         focus.select("hue:$hue", hue)

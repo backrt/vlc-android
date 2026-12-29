@@ -3,10 +3,8 @@ package org.videolan.vlc.gui.tv.glass
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Resources
-import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import androidx.annotation.DrawableRes
 import androidx.core.content.res.ResourcesCompat
@@ -16,6 +14,7 @@ import kotlin.math.roundToInt
 object TvFrostedGlass {
     const val CANVAS = TvGlassPalette.CANVAS
     const val INK = TvGlassPalette.INK
+    const val CARD_RIM = TvGlassPalette.CARD_RIM
 
     fun drawable(
         context: Context,
@@ -23,13 +22,16 @@ object TvFrostedGlass {
         radiusDp: Float = 16f,
         tone: TvGlassTone = TvGlassTone.NEUTRAL,
         focusable: Boolean = false,
-        focusStrokeDp: Float = 2.5f,
+        focusStrokeDp: Float = TvGlassPalette.CARD_FOCUS_STROKE_DP,
     ): Drawable {
         val compact = level == TvGlassLevel.TROUGH && radiusDp <= 4f
-        val stroke = if (level == TvGlassLevel.CARD) focusStrokeDp else 2.5f
-        return stateDrawable(context, radiusDp, tone, focusable, stroke, { tint, focused ->
-            TvGlassPalette.spec(level, tint, focused)
-        }) { tint, focused ->
+        val customStroke = focusStrokeDp.takeIf {
+            level == TvGlassLevel.CARD && it != TvGlassPalette.CARD_FOCUS_STROKE_DP
+        }
+        return stateDrawable(context, radiusDp, tone, focusable, customStroke,
+            disabledAlpha = if (level == TvGlassLevel.CARD) 230 else 150,
+            fallbackSpec = { tint, focused -> TvGlassPalette.spec(level, tint, focused && !compact) },
+        ) { tint, focused ->
             texture(level, tint, focused, compact)
         }
     }
@@ -52,29 +54,26 @@ object TvFrostedGlass {
         radiusDp: Float,
         tone: TvGlassTone,
         focusable: Boolean,
-        focusStrokeDp: Float = 2.5f,
+        customFocusStrokeDp: Float? = null,
+        disabledAlpha: Int = 150,
         fallbackSpec: (TvGlassTone, Boolean) -> TvGlassSpec,
         textureId: (TvGlassTone, Boolean) -> Int,
     ): Drawable {
         fun load(tint: TvGlassTone, focused: Boolean): Drawable {
+            if (focused && customFocusStrokeDp != null) {
+                return fallback(context, fallbackSpec(tint, true).copy(rimDp = customFocusStrokeDp), radiusDp)
+            }
             val id = textureId(tint, focused)
             return try {
                 ResourcesCompat.getDrawable(context.resources, id, context.theme)?.mutate()
             } catch (_: Resources.NotFoundException) {
                 null
-            } ?: fallback(context, fallbackSpec(tint, focused), focused, radiusDp)
+            } ?: fallback(context, fallbackSpec(tint, focused), radiusDp)
         }
         return TvFrostedGlassDrawable().apply {
             if (focusable) {
-                addState(intArrayOf(-android.R.attr.state_enabled), load(tone, false).apply { alpha = 150 })
-                val focus = if (focusStrokeDp != 2.5f) {
-                    LayerDrawable(arrayOf(load(TvGlassTone.ACCENT, false), GradientDrawable().apply {
-                        setColor(Color.TRANSPARENT)
-                        cornerRadius = radiusDp * context.resources.displayMetrics.density
-                        setStroke((focusStrokeDp * context.resources.displayMetrics.density).roundToInt(), Color.WHITE)
-                    }))
-                } else load(tone, true)
-                addState(intArrayOf(android.R.attr.state_focused), focus)
+                addState(intArrayOf(-android.R.attr.state_enabled), load(tone, false).apply { alpha = disabledAlpha })
+                addState(intArrayOf(android.R.attr.state_focused), load(tone, true))
                 if (tone == TvGlassTone.NEUTRAL) {
                     addState(intArrayOf(android.R.attr.state_pressed), load(TvGlassTone.ACCENT, false))
                     addState(intArrayOf(android.R.attr.state_selected), load(TvGlassTone.ACCENT, false))
@@ -109,12 +108,15 @@ object TvFrostedGlass {
             TvGlassLevel.MODAL -> R.drawable.tv_glass_modal
         }
 
-    private fun fallback(context: Context, spec: TvGlassSpec, focused: Boolean, radiusDp: Float) =
+    private fun fallback(context: Context, spec: TvGlassSpec, radiusDp: Float) =
         GradientDrawable().apply {
             val density = context.resources.displayMetrics.density
             cornerRadius = radiusDp * density
-            setColor(spec.top)
-            setStroke((spec.rimDp * density).roundToInt(), if (focused) Color.WHITE else spec.rimTop)
+            if (spec.fill == spec.bottom) setColor(spec.fill) else {
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                colors = intArrayOf(spec.fill, spec.bottom)
+            }
+            setStroke((spec.rimDp * density).roundToInt().coerceAtLeast(1), spec.rim)
         }
 
     fun buttonText(

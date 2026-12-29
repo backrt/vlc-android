@@ -29,6 +29,7 @@ import org.videolan.vlc.gui.TvModalAction
 import org.videolan.vlc.gui.addTvModalSection
 import org.videolan.vlc.gui.applyTvModalBody
 import org.videolan.vlc.gui.applyTvModalButton
+import org.videolan.vlc.gui.insetTvActionBar
 import org.videolan.vlc.gui.showTvModalChoice
 import org.videolan.vlc.gui.styleTvModalControls
 import org.videolan.vlc.gui.tvModalActions
@@ -70,7 +71,6 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
     }
 
     override val tvModalWidth = 720
-    override val blurTvModal = true
 
     override fun getDefaultState(): Int = BottomSheetBehavior.STATE_EXPANDED
 
@@ -132,6 +132,7 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
             addTvModalSection(url, 10)
             addTvModalSection(LinearLayout(context).apply {
                 gravity = android.view.Gravity.CENTER_VERTICAL
+                insetTvActionBar()
                 addView(protocolButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
                 addView(tvPortField, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginStart = context.drawerPx(10)

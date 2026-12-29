@@ -45,6 +45,7 @@ import org.videolan.tools.Settings
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.TvModalAction
 import org.videolan.vlc.gui.applyTvModalButton
+import org.videolan.vlc.gui.tvModalPanel
 import org.videolan.vlc.gui.tvUiInflater
 import org.videolan.vlc.remoteaccessserver.R as RemoteAccessR
 import org.videolan.vlc.remoteaccessserver.viewmodels.RemoteAccessOnboardingViewModel
@@ -118,7 +119,7 @@ class RemoteAccessOnboardingActivity : AppCompatActivity(), OnboardingFragmentLi
             setBackgroundResource(org.videolan.resources.R.drawable.tv_ambient_frosted_base)
             addView(FrameLayout(context).apply {
                 id = R.id.fragment_onboarding_placeholder
-                setBackgroundResource(R.drawable.tv_drawer_surface)
+                background = context.tvModalPanel()
                 setPadding(px(12), px(8), px(12), px(8))
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(LinearLayout(context).apply {

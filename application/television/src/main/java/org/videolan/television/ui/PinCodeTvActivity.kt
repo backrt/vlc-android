@@ -24,7 +24,8 @@
 
 package org.videolan.television.ui
 
-import org.videolan.television.ui.nativeview.installCinemaAmbient
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import android.os.Bundle
 import android.util.Log
 import android.view.Gravity
@@ -40,7 +41,7 @@ import org.videolan.television.ui.nativeview.CinemaNativeRow
 import org.videolan.television.ui.nativeview.CinemaNativeRowsView
 import org.videolan.television.ui.nativeview.CinemaStyle
 import org.videolan.television.ui.nativeview.CinemaVerticalSelection
-import org.videolan.television.ui.nativeview.cinemaButton
+import org.videolan.television.ui.nativeview.infuseButton
 import org.videolan.television.ui.nativeview.cinemaText
 import org.videolan.television.ui.nativeview.dp
 import org.videolan.vlc.R
@@ -74,7 +75,6 @@ class PinCodeTvActivity : DefaultTvActivity() {
         screen.onDigit = ::addDigit
         screen.onDelete = ::deleteDigit
         setContentView(screen)
-        installCinemaAmbient()
         model.step.observe(this) { step ->
             input.ready()
             when {
@@ -176,12 +176,14 @@ internal class TvPinInput {
 private class PinPadView(activity: PinCodeTvActivity, reason: PinCodeReason) : FrameLayout(activity) {
     var onDigit: (Int) -> Unit = {}
     var onDelete: () -> Unit = {}
-    private val keypad = CinemaNativeRowsView(context)
+    private val keypad = CinemaNativeRowsView(context, infuse = true)
     private val focus = CinemaVerticalSelection()
     private val panel = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
-        background = CinemaStyle.trough(context)
+        background = InfuseSurfaceDrawables(context).groupedPanel()
+        clipChildren = false
+        clipToPadding = false
         val padding = context.dp(18)
         setPadding(padding, padding, padding, padding)
     }
@@ -191,12 +193,13 @@ private class PinPadView(activity: PinCodeTvActivity, reason: PinCodeReason) : F
     }
     private val indicators = LinearLayout(context).apply { gravity = Gravity.CENTER }
     private val dots = List(TV_PIN_LENGTH) { View(context).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO } }
-    private val done = context.cinemaButton(context.getText(R.string.done), accent = true, onClick = activity::finish).apply {
+    private val done = context.infuseButton(context.getText(R.string.done), primary = true, onClick = activity::finish).apply {
         isFocusableInTouchMode = true
         visibility = GONE
     }
 
     init {
+        background = InfuseSurfaceDrawables(context).canvas()
         val safeInset = context.dp(48)
         setPadding(safeInset, safeInset, safeInset, safeInset)
         val reasonTitle = when (reason) {
@@ -249,7 +252,9 @@ private class PinPadView(activity: PinCodeTvActivity, reason: PinCodeReason) : F
         })
         stepLabel.setTextColor(if (step == PinStep.INVALID || step == PinStep.NO_MATCH) CinemaStyle.Danger else CinemaStyle.Text)
         dots.forEachIndexed { index, view ->
-            view.background = CinemaStyle.button(context, 10f, accent = index <= length)
+            view.background = InfuseSurfaceDrawables(context).ghostCircle(
+                if (index < length) InfuseTokens.FOCUS_WHITE else InfuseTokens.SELECTED_SUBTLE,
+            )
         }
     }
 

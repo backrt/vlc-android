@@ -103,10 +103,33 @@ class PosterMetadataRepositoryTest {
         entered.await()
         assertEquals(1, fixture.online.calls.get())
         release.complete(Unit)
-        fixture.repo.snapshotFlow.first { it.containsKey(key) }
         val version = fixture.repo.metadataVersionFlow.first { it > 0L }
         assertEquals(1L, version)
+        assertNotNull(fixture.repo.cachedSnapshot(key))
         assertEquals(1, fixture.online.calls.get())
+    }
+
+    @Test fun bulkRefreshMergesInvalidationsAndEvictedSnapshotsReloadFromDisk() = runTest {
+        val fixture = fixture()
+        val limit = PosterMetadataRepository.SNAPSHOT_CAPACITY
+        val batchSize = PosterMetadataRepository.SNAPSHOT_BATCH_SIZE
+        val movies = (1..limit + 1).map { index ->
+            PosterMedia("file:///library/Film$index.mkv", "Film$index.mkv")
+        }
+        fixture.repo.rescrapeAll(movies.dropLast(1)).join()
+        val first = movies.first().key!!
+        val second = movies[1].key!!
+        assertNotNull(fixture.repo.cachedSnapshot(first)) // Refresh its LRU position.
+        fixture.repo.rescrapeAll(movies.takeLast(1)).join()
+        assertNotNull(fixture.repo.cachedSnapshot(first))
+        assertNull(fixture.repo.cachedSnapshot(second))
+        val version = ((limit + batchSize - 1) / batchSize + 1).toLong()
+        assertEquals(version, fixture.repo.metadataVersionFlow.value)
+        assertEquals("NFO", fixture.repo.snapshot(second)?.metadata?.title)
+        assertNotNull(fixture.repo.cachedSnapshot(second))
+        assertNull(fixture.repo.cachedSnapshot(movies[2].key!!))
+        assertEquals(version, fixture.repo.metadataVersionFlow.value)
+        assertEquals(limit + 1, fixture.online.calls.get())
     }
 
     @Test fun rescrapeCancellationReleasesItsInFlightFetch() = runTest {

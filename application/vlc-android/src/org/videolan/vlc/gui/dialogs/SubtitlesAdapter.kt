@@ -1,6 +1,5 @@
 package org.videolan.vlc.gui.dialogs
 
-import android.content.res.ColorStateList
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -11,6 +10,7 @@ import org.videolan.vlc.R
 import org.videolan.vlc.databinding.SubtitleDownloadItemBinding
 import org.videolan.vlc.gui.applyTvModalBody
 import org.videolan.vlc.gui.applyTvModalListRow
+import org.videolan.vlc.gui.tvModalRowInk
 import org.videolan.vlc.gui.styleTvModalControls
 import org.videolan.vlc.gui.view.drawerPx
 import java.util.Locale
@@ -57,12 +57,13 @@ internal class SubtitlesAdapter(
             }
             if (tvModalRows) {
                 val context = itemView.context
-                val accent = ColorStateList.valueOf(context.getColor(R.color.tv_player_copper))
+                val accent = tvModalRowInk(context.getColor(R.color.tv_player_copper))
                 itemView.applyTvModalListRow()
                 itemView.minimumHeight = context.drawerPx(76)
                 itemView.nextFocusRightId = View.NO_ID
                 itemView.nextFocusForwardId = View.NO_ID
                 binding.downloadSub.background = null
+                binding.downloadSub.isDuplicateParentStateEnabled = true
                 binding.downloadSub.imageTintList = accent
                 binding.loading.styleTvModalControls()
                 binding.subTitle.textSize = 18f
@@ -71,8 +72,13 @@ internal class SubtitlesAdapter(
                 binding.language.applyTvModalBody()
                 binding.textView39.setTextColor(context.getColor(R.color.tv_player_text_muted))
                 binding.textView10.setTextColor(context.getColor(R.color.tv_player_danger))
+                listOf(binding.subTitle, binding.language, binding.textView39, binding.textView10).forEach {
+                    it.isDuplicateParentStateEnabled = true
+                    it.setTextColor(tvModalRowInk(it.currentTextColor))
+                }
                 binding.view3.visibility = View.GONE
                 listOf(binding.star1, binding.star2, binding.star3, binding.star4, binding.star5).forEach {
+                    it.isDuplicateParentStateEnabled = true
                     it.imageTintList = accent
                 }
             }

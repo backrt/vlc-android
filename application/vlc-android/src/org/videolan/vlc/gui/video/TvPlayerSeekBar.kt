@@ -3,23 +3,20 @@ package org.videolan.vlc.gui.video
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.KeyEvent
-import org.videolan.vlc.gui.view.TvEdgeBump
-import org.videolan.vlc.gui.view.TvEdgeDirection
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
-import org.videolan.vlc.R
 import org.videolan.medialibrary.Tools
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.view.TvEdgeBump
+import org.videolan.vlc.gui.view.TvEdgeDirection
 import kotlin.math.roundToInt
 
 /** Draws the timeline without sampling the video surface or allocating shaders on progress ticks. */
@@ -28,11 +25,7 @@ class TvPlayerSeekBar @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
-    private val copperGlow = context.getColor(R.color.tv_player_copper_glow)
-    private val ivoryThumb = context.getColor(R.color.tv_player_ivory)
-    private val rail = requireNotNull(context.getDrawable(R.drawable.tv_glass_trough_compact))
-    private val glassBubble = requireNotNull(context.getDrawable(R.drawable.tv_glass_chip_normal))
-    private val chapterColor = context.getColor(R.color.tv_player_text)
+    private val glassBubble = InfuseSurfaceDrawables(context).playbackPanel()
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -41,11 +34,6 @@ class TvPlayerSeekBar @JvmOverloads constructor(
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
-    private val copperFill = LinearGradient(
-        0f, 0f, 1f, 0f, context.getColor(R.color.tv_player_copper_start),
-        context.getColor(R.color.tv_player_copper_end), Shader.TileMode.CLAMP,
-    )
-    private val copperMatrix = Matrix()
     private var position = 0L
     private var duration = 0L
     private var preview: Long? = null
@@ -55,10 +43,8 @@ class TvPlayerSeekBar @JvmOverloads constructor(
     private val clearPreview = Runnable { clearPreview() }
     internal var onSeekBy: ((Long) -> Unit)? = null
 
-    private val focusRim = android.graphics.RectF()
-
-    private val trackStart get() = 10 * density
-    private val trackEnd get() = (width - trackStart).coerceAtLeast(trackStart)
+    private val thumbRadius get() = 7f * density
+    private val trackEnd get() = width.toFloat()
 
     internal fun update(time: Long, length: Long, seekable: Boolean, previewAvailable: Boolean) {
         val nextDuration = length.coerceAtLeast(0L)
@@ -96,60 +82,34 @@ class TvPlayerSeekBar @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val y = height - 13 * density
-        val radius = 2.5f * density
-        rail.setBounds(trackStart.roundToInt(), (y - radius).roundToInt(),
-            trackEnd.roundToInt(), (y + radius).roundToInt())
-        rail.draw(canvas)
-        if (duration <= 0 || trackEnd <= trackStart) return
+        val y = height - thumbRadius
+        val active = isFocused || preview != null
+        val radius = (if (active) 4f else 3f) * density
+        paint.color = 0x3DFFFFFF
+        canvas.drawRoundRect(0f, y - radius, trackEnd, y + radius, radius, radius, paint)
+        if (duration <= 0 || trackEnd <= 0f) return
 
-        val x = positionX(position)
-        if (x > trackStart) {
-            paint.color = withGlowAlpha(0x40)
-            canvas.drawRoundRect(trackStart, y - 4 * density, x, y + 4 * density, radius, radius, paint)
-            copperMatrix.setScale(x - trackStart, 1f)
-            copperMatrix.postTranslate(trackStart, 0f)
-            copperFill.setLocalMatrix(copperMatrix)
-            paint.color = Color.WHITE
-            paint.shader = copperFill
-            canvas.drawRoundRect(trackStart, y - radius, x, y + radius, radius, radius, paint)
-            paint.shader = null
-        }
-        paint.color = chapterColor
+        val x = positionX((preview ?: position).coerceIn(0L, duration))
+        paint.color = Color.WHITE
+        if (x > 0f) canvas.drawRoundRect(0f, y - radius, x, y + radius, radius, radius, paint)
+
+        paint.color = 0xA6FFFFFF.toInt()
         for (offset in chapters) {
-            if (offset > 0 && offset < duration)
-                canvas.drawCircle(positionX(offset), y, 1.35f * density, paint)
+            if (offset > 0 && offset < duration) canvas.drawCircle(positionX(offset), y, density, paint)
         }
         if (!isEnabled) return
 
-        val active = isFocused || preview != null
-        val thumbRadius = if (active) 5.5f * density else 3.6f * density
-        if (active) {
-            paint.color = withGlowAlpha(0x38)
-            canvas.drawCircle(x, y, 8 * density, paint)
-            paint.color = withGlowAlpha(0x8C)
-            canvas.drawCircle(x, y, 6.8f * density, paint)
-        }
-        paint.color = ivoryThumb
-        canvas.drawCircle(x, y, thumbRadius, paint)
+        paint.color = Color.WHITE
+        val inset = thumbRadius.coerceAtMost(trackEnd / 2)
+        val thumbX = x.coerceIn(inset, trackEnd - inset)
+        canvas.drawCircle(thumbX, y, thumbRadius, paint)
         if (active && canPreview) {
             val target = (preview ?: position).coerceIn(0L, duration)
-            drawTimeBubble(canvas, positionX(target), target, y)
-        }
-        if (isFocused) {
-            val inset = 1.75f * density
-            focusRim.set(inset, y - 10.5f * density, width - inset, height - inset)
-            paint.color = ivoryThumb
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2.5f * density
-            canvas.drawRoundRect(focusRim, 7f * density, 7f * density, paint)
-            paint.style = Paint.Style.FILL
+            drawTimeBubble(canvas, thumbX, target, y)
         }
     }
 
-    private fun withGlowAlpha(alpha: Int) = (alpha shl 24) or (copperGlow and 0xFFFFFF)
-
-    private fun positionX(time: Long) = trackStart + (trackEnd - trackStart) * (time.toDouble() / duration).toFloat()
+    private fun positionX(time: Long) = trackEnd * (time.toDouble() / duration).toFloat()
 
     private fun drawTimeBubble(canvas: Canvas, x: Float, time: Long, trackY: Float) {
         val label = Tools.millisToString(time)

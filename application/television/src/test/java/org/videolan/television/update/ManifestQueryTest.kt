@@ -1,6 +1,5 @@
 package org.videolan.television.update
 
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.*
@@ -15,6 +14,7 @@ import kotlin.io.encoding.Base64
 
 class ManifestQueryTest {
     private val sources = manifestSources("")
+    private val officialThenMirrors = listOf(sources.first(), sources.last()) + sources.drop(1).dropLast(1)
     private val workers = Executors.newFixedThreadPool(4)
     private val seen = ConcurrentLinkedQueue<UpdateRequest>()
 
@@ -26,81 +26,72 @@ class ManifestQueryTest {
         assertEquals(sources.take(1), seen.map(UpdateRequest::uri))
     }
 
-    @Test fun fastlyStartsDuringSlowRawAndLosingReadIsCancelled() {
-        val rawStarted = CountDownLatch(1)
+    @Test fun officialHedgeCancelsSlowRawWithoutStartingMirrors() {
         val rawCancelled = CountDownLatch(1)
         val match = check(transport { request, cancel ->
             if (request.uri == sources.first()) {
-                rawStarted.countDown()
                 try {
                     cancel.pause(10_000)
                 } finally {
                     rawCancelled.countDown()
                 }
             }
-            assertTrue(rawStarted.await(1, TimeUnit.SECONDS))
+            assertEquals(sources.last(), request.uri)
             json(request.uri)
         })
-        assertEquals("fastly.jsdelivr.net", match.source.host)
+        assertEquals("api.github.com", match.source.host)
         assertTrue(rawCancelled.await(1, TimeUnit.SECONDS))
-        assertEquals(sources.take(2), seen.map(UpdateRequest::uri))
+        assertEquals(listOf(sources.first(), sources.last()), seen.map(UpdateRequest::uri))
     }
 
-    @Test fun staleFastlyManifestForInstalledAbiDoesNotCancelSlowerRawUpdate() {
-        val fastlyParsed = CountDownLatch(1)
-        val stale = updateJson("abis" to JsonObject(mapOf("arm64-v8a" to JsonObject(mapOf(
-            "versionCode" to JsonPrimitive(installed.versionCode),
-            "url" to JsonPrimitive(RELEASE_PREFIX + "vlc-tv-v3.80.0-Alpha-7/vlc-tv-arm64-v8a.apk"),
-            "sha256" to JsonPrimitive(digest(payload)),
-            "sizeBytes" to JsonPrimitive(payload.size),
-        )))))
-        val match = check(transport { request, cancel ->
+    @Test fun fastMirrorWithHigherVersionCannotReplaceSlowSuccessfulOfficialManifest() {
+        val apiStarted = CountDownLatch(1)
+        val officialBody = updateJson("versionCode" to JsonPrimitive(100),
+            "sha256" to JsonPrimitive("a".repeat(64)))
+        val match = check(transport { request, _ ->
             when (request.uri) {
                 sources.first() -> {
-                    assertTrue(fastlyParsed.await(1, TimeUnit.SECONDS))
-                    cancel.pause(75)
-                    json(request.uri)
+                    assertTrue(apiStarted.await(1, TimeUnit.SECONDS))
+                    response(request.uri, bytes = officialBody.encodeToByteArray())
                 }
-                sources[1] -> response(request.uri, bytes = stale.encodeToByteArray())
-                else -> error("Unexpected fallback: ${request.uri}")
-            }
-        }, parse = { uri, body ->
-            parse(uri, body).also {
-                if (uri == sources[1]) {
-                    assertEquals(installed.versionCode, it.artifact.versionCode)
-                    fastlyParsed.countDown()
+                sources.last() -> {
+                    apiStarted.countDown()
+                    response(request.uri, 404)
                 }
+                else -> json(request.uri, 999)
             }
         })
         assertEquals(sources.first(), match.source)
-        assertEquals(106L, match.value.artifact.versionCode)
+        assertEquals(installed.versionCode, match.value.artifact.versionCode)
+        assertEquals("a".repeat(64), match.value.artifact.sha256)
+        assertEquals(listOf(sources.first(), sources.last()), seen.map(UpdateRequest::uri))
     }
 
-    @Test fun staleMirrorsStillReachContentsApiAndHighestVersionBecomesFallback() {
+    @Test fun highestStaleMirrorIsUsedOnlyWhenBothOfficialSourcesFail() {
         val match = check(transport { request, _ ->
             when (request.uri) {
-                sources[0] -> response(request.uri, 404)
+                sources.first(), sources.last() -> response(request.uri, 404)
                 sources[1] -> json(request.uri, 90)
                 sources[2] -> json(request.uri, 99)
-                sources.last() -> json(request.uri, 98)
                 else -> json(request.uri, 89)
             }
         })
-        assertEquals(sources, seen.map(UpdateRequest::uri))
+        assertEquals(officialThenMirrors, seen.map(UpdateRequest::uri))
         assertEquals(sources[2], match.source)
         assertEquals(99L, match.value.artifact.versionCode)
     }
 
-    @Test fun staleMirrorsDoNotPreventAnUpdateFromContentsApi() {
+    @Test fun contentsApiWinsBeforeAnyMirrorAfterRawFails() {
         val match = check(transport { request, _ ->
             when (request.uri) {
                 sources.first() -> response(request.uri, 404)
                 sources.last() -> json(request.uri)
-                else -> json(request.uri, installed.versionCode)
+                else -> json(request.uri, 999)
             }
         })
         assertEquals(sources.last(), match.source)
         assertEquals(106L, match.value.artifact.versionCode)
+        assertEquals(officialThenMirrors.take(2), seen.map(UpdateRequest::uri))
     }
 
     @Test fun secondaryJsDelivrFollowsFailedFirstPair() {
@@ -108,10 +99,10 @@ class ManifestQueryTest {
             if (request.uri == sources[2]) json(request.uri) else response(request.uri, 404)
         })
         assertEquals("cdn.jsdelivr.net", match.source.host)
-        assertEquals(sources.take(3), seen.map(UpdateRequest::uri))
+        assertEquals(officialThenMirrors.take(4), seen.map(UpdateRequest::uri))
     }
 
-    @Test fun proxyManifestFallbacksFollowJsDelivrBeforeContentsApi() {
+    @Test fun proxyManifestFallbacksFollowOfficialAndJsDelivrFailures() {
         for ((index, prefix) in defaultProxyPrefixes.asReversed().withIndex()) {
             seen.clear()
             val target = URI.create(prefix + RAW_MANIFEST_URL)
@@ -119,7 +110,7 @@ class ManifestQueryTest {
                 if (request.uri == target) json(request.uri) else response(request.uri, 404)
             })
             assertEquals(target, match.source)
-            assertEquals(sources.take(4 + index), seen.map(UpdateRequest::uri))
+            assertEquals(officialThenMirrors.take(5 + index), seen.map(UpdateRequest::uri))
             assertEquals(prefix, seen.last().proxyPrefix)
             assertTrue(UpdateHttp.validProxyRequest(seen.last()))
             assertFalse(trustedManifestSource(match.source))
@@ -138,7 +129,7 @@ class ManifestQueryTest {
             } else response(request.uri, 404)
         })
         assertEquals(sources.last(), match.source)
-        assertEquals(sources, seen.map(UpdateRequest::uri))
+        assertEquals(officialThenMirrors.take(2), seen.map(UpdateRequest::uri))
         assertEquals("播放\n修复", match.value.notes)
         assertEquals(tag, match.etag)
         val cached = check(transport { request, _ ->
@@ -158,10 +149,10 @@ class ManifestQueryTest {
             sources[0] -> response(request.uri, bytes = ByteArray(MAX_MANIFEST_BYTES + 1))
             sources[1] -> response(request.uri, bytes = updateJson("sha256" to kotlinx.serialization.json.JsonPrimitive("wrong")).encodeToByteArray())
             sources[2] -> response(request.uri, open = { ByteArrayInputStream(byteArrayOf(0xc3.toByte(), 0x28)) })
-            sources[3], sources[4] -> response(request.uri, 404)
+            sources.last() -> response(request.uri, 404)
             else -> json(request.uri)
         } })
-        assertEquals(sources.last(), match.source)
+        assertEquals(sources[3], match.source)
         val error = assertThrows(UpdateFailure::class.java) {
             check(transport { request, _ -> response(request.uri, bytes = "[]".encodeToByteArray()) })
         }

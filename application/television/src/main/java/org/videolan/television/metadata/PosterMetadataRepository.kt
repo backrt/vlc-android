@@ -72,10 +72,16 @@ class PosterMetadataRepository internal constructor(
         CoroutineScope(SupervisorJob() + Dispatchers.IO),
     )
 
-    private val snapshots = MutableStateFlow<Map<MediaKey, PosterMetadataSnapshot>>(emptyMap())
+    private val snapshotGate = Any()
+    private val snapshots = object : LinkedHashMap<MediaKey, PosterMetadataSnapshot>(64, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<MediaKey, PosterMetadataSnapshot>?) =
+            size > SNAPSHOT_CAPACITY
+    }
+    private var activeBatches = 0
+    private var pendingChanges = 0
+    private var lastPublication = 0L
     private val versions = MutableStateFlow(0L)
     private val cacheVersions = MutableStateFlow(0L)
-    val snapshotFlow: StateFlow<Map<MediaKey, PosterMetadataSnapshot>> = snapshots.asStateFlow()
     val metadataVersionFlow: StateFlow<Long> = versions.asStateFlow()
     internal val artworkCacheVersion: Long get() = cacheVersions.value
 
@@ -97,7 +103,17 @@ class PosterMetadataRepository internal constructor(
         var background = false
     }
 
-    fun snapshot(mediaKey: MediaKey): PosterMetadataSnapshot? = snapshots.value[mediaKey]
+    internal fun cachedSnapshot(mediaKey: MediaKey): PosterMetadataSnapshot? =
+        synchronized(snapshotGate) { snapshots[mediaKey] }
+
+    suspend fun snapshot(mediaKey: MediaKey): PosterMetadataSnapshot? = readSnapshot(mediaKey, knownMedia(mediaKey))
+
+    internal suspend fun readSnapshot(mediaKey: MediaKey, media: PosterMedia?): PosterMetadataSnapshot? =
+        cachedSnapshot(mediaKey) ?: withContext(Dispatchers.IO) {
+            val record = mutex(mediaKey).withLock { runtime.value.store.read(mediaKey) }
+            if (record == StoredPosterMetadata()) return@withContext null
+            resolveAndPublish(mediaKey, media, record, runtime.value.config(), allowDownload = false, notify = false)
+        }
 
     fun enqueueIfNeeded(media: PosterMedia) {
         val key = media.key ?: return
@@ -125,7 +141,8 @@ class PosterMetadataRepository internal constructor(
                 val previous = dependencies.store.read(mediaKey)
                 commit(mediaKey, previous.copy(manual = candidate), previous)
             }
-            val selected = resolveAndPublish(mediaKey, media, initial, config, allowDownload = false)
+            val selected = resolveAndPublish(mediaKey, media, initial, config,
+                allowDownload = false, changedRecord = true, immediate = true)
             val detailJob = scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     val identity = initial.onlineIdentity ?: media?.let {
@@ -139,7 +156,7 @@ class PosterMetadataRepository internal constructor(
                         if (previous.manual != candidate) return@launch
                         commit(mediaKey, previous.copy(manual = enriched), previous)
                     }
-                    resolveAndPublish(mediaKey, media, record, config)
+                    resolveAndPublish(mediaKey, media, record, config, immediate = true)
                 } catch (_: IOException) {
                     // The selected candidate is already durable and can be enriched during a later refresh.
                 }
@@ -169,7 +186,8 @@ class PosterMetadataRepository internal constructor(
                 synchronized(gate) { manualDetails.remove(mediaKey)?.cancel() }
             }
         }
-        val snapshot = resolveAndPublish(mediaKey, media, record, dependencies.config(), allowDownload = false)
+        val snapshot = resolveAndPublish(mediaKey, media, record, dependencies.config(),
+            allowDownload = false, changedRecord = true, immediate = true)
         if (media != null) {
             synchronized(gate) { recent.remove(mediaKey) }
             enqueueIfNeeded(media)
@@ -183,20 +201,29 @@ class PosterMetadataRepository internal constructor(
     fun rescrapeAll(medias: Collection<PosterMedia>, skipLocked: Boolean = true): PosterRescrape {
         val progress = MutableStateFlow(PosterRescrapeProgress(medias.size))
         val job = scope.launch {
-            val scanSince = clock()
-            for (media in medias) {
-                try {
-                    val result = awaitRefresh(media, force = true, skipLocked = skipLocked, scanSince = scanSince)
-                    val failed = result.snapshot == null && !result.skippedLocked || result.attempts.values.any {
-                        it.status != PosterSearchStatus.Success && it.status != PosterSearchStatus.Empty
-                    } && result.attempts.values.none { it.status == PosterSearchStatus.Success }
-                    progress.update { it.copy(completed = it.completed + 1,
-                        skippedLocked = it.skippedLocked + if (result.skippedLocked) 1 else 0,
-                        failed = it.failed + if (failed) 1 else 0) }
-                } catch (_: IOException) {
-                    progress.update { it.copy(completed = it.completed + 1, failed = it.failed + 1) }
-                } catch (_: SecurityException) {
-                    progress.update { it.copy(completed = it.completed + 1, failed = it.failed + 1) }
+            synchronized(snapshotGate) {
+                if (activeBatches++ == 0) lastPublication = clock()
+            }
+            try {
+                val scanSince = clock()
+                for (media in medias) {
+                    try {
+                        val result = awaitRefresh(media, force = true, skipLocked = skipLocked, scanSince = scanSince)
+                        val failed = result.snapshot == null && !result.skippedLocked || result.attempts.values.any {
+                            it.status != PosterSearchStatus.Success && it.status != PosterSearchStatus.Empty
+                        } && result.attempts.values.none { it.status == PosterSearchStatus.Success }
+                        progress.update { it.copy(completed = it.completed + 1,
+                            skippedLocked = it.skippedLocked + if (result.skippedLocked) 1 else 0,
+                            failed = it.failed + if (failed) 1 else 0) }
+                    } catch (_: IOException) {
+                        progress.update { it.copy(completed = it.completed + 1, failed = it.failed + 1) }
+                    } catch (_: SecurityException) {
+                        progress.update { it.copy(completed = it.completed + 1, failed = it.failed + 1) }
+                    }
+                }
+            } finally {
+                synchronized(snapshotGate) {
+                    if (--activeBatches == 0) publishSnapshotChanges()
                 }
             }
         }
@@ -308,7 +335,7 @@ class PosterMetadataRepository internal constructor(
         val previous = mutex(key).withLock { dependencies.store.read(key) }
         if (skipLocked && previous.manual != null) return PosterRefreshResult(snapshot(key), skippedLocked = true)
         val cfg = dependencies.config()
-        if (snapshot(key) == null && (previous.revision != null || previous.manual != null)) {
+        if (cachedSnapshot(key) == null && (previous.revision != null || previous.manual != null)) {
             resolveAndPublish(key, media, previous, cfg, allowDownload = false)
         }
         val local = dependencies.sidecars.scan(media, cfg.settings.localSidecars, scanSince)
@@ -364,7 +391,8 @@ class PosterMetadataRepository internal constructor(
             )
             commit(key, next, current)
         }
-        return PosterRefreshResult(resolveAndPublish(key, media, record, cfg, force || cfg.settings.onlineAutomatic),
+        return PosterRefreshResult(resolveAndPublish(key, media, record, cfg, force || cfg.settings.onlineAutomatic,
+            changedRecord = record != previous),
             result?.attempts.orEmpty())
     }
 
@@ -385,7 +413,7 @@ class PosterMetadataRepository internal constructor(
 
     private suspend fun resolveAndPublish(
         key: MediaKey, media: PosterMedia?, record: StoredPosterMetadata, config: PosterScraperConfig,
-        allowDownload: Boolean = true,
+        allowDownload: Boolean = true, notify: Boolean = true, changedRecord: Boolean = false, immediate: Boolean = false,
     ): PosterMetadataSnapshot? {
         val local = if (config.settings.localSidecars) record.local else PosterMetadata()
         val manual = record.manual?.metadata ?: PosterMetadata()
@@ -422,19 +450,34 @@ class PosterMetadataRepository internal constructor(
             .fillFrom(filename).copy(poster = poster, backdrop = backdrop)
         val snapshot = PosterMetadataSnapshot(merged, record.manual, quality == PosterImageQuality.Portrait)
         return mutex(key).withLock {
-            if (runtime.value.store.read(key) != record) return@withLock snapshots.value[key]
-            if (snapshots.value[key] != snapshot) {
-                snapshots.update { it + (key to snapshot) }
-                versions.update { it + 1 }
+            if (runtime.value.store.read(key) != record) return@withLock cachedSnapshot(key)
+            synchronized(snapshotGate) {
+                if (!notify) snapshots[key]?.let { return@synchronized it }
+                val previous = snapshots.put(key, snapshot)
+                if (notify && (previous != snapshot || changedRecord)) {
+                    pendingChanges++
+                    if (immediate || activeBatches == 0 || pendingChanges >= SNAPSHOT_BATCH_SIZE ||
+                        clock() - lastPublication >= SNAPSHOT_PUBLISH_INTERVAL_MS) publishSnapshotChanges()
+                }
+                snapshot
             }
-            snapshot
         }
+    }
+
+    private fun publishSnapshotChanges() {
+        if (pendingChanges == 0) return
+        pendingChanges = 0
+        lastPublication = clock()
+        versions.update { it + 1 }
     }
 
     private fun knownMedia(key: MediaKey): PosterMedia? = synchronized(gate) { mediaByKey[key] }
     private fun mutex(key: MediaKey) = writes[(key.hashCode() and Int.MAX_VALUE) % writes.size]
 
     companion object {
+        internal const val SNAPSHOT_CAPACITY = 512
+        internal const val SNAPSHOT_BATCH_SIZE = 32
+        private const val SNAPSHOT_PUBLISH_INTERVAL_MS = 1_000L
         private const val foregroundScanInterval = 30_000L
         private const val refreshInterval = 7 * 24 * 60 * 60_000L
 

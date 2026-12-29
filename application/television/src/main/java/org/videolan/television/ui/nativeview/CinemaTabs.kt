@@ -1,5 +1,7 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -48,7 +50,9 @@ internal enum class CinemaTabLevel(
     }
 }
 
-private class CinemaTabView(context: Context, label: CharSequence, private val level: CinemaTabLevel) : TextView(context) {
+private class CinemaTabView(
+    context: Context, label: CharSequence, private val level: CinemaTabLevel, private val infuse: Boolean,
+) : TextView(context) {
     private val indicator = Paint(Paint.ANTI_ALIAS_FLAG)
     private val focused = level.appearance(selected = false, focused = true)
     private val selected = level.appearance(selected = true, focused = false)
@@ -79,6 +83,13 @@ private class CinemaTabView(context: Context, label: CharSequence, private val l
         val horizontalPadding = context.dp(level.paddingDp)
         setPaddingRelative(horizontalPadding, 0, horizontalPadding, 0)
         useCinemaFocus()
+        if (infuse) {
+            styleInfuseControl(normalColor = Color.TRANSPARENT, scale = 1.03f)
+            setTextColor(ColorStateList(
+                arrayOf(focusedState, selectedState, idleState),
+                intArrayOf(InfuseTokens.INK_DARK, InfuseTokens.TEXT_PRIMARY, InfuseTokens.TEXT_SECONDARY),
+            ))
+        }
     }
 
     private fun tabBackground(surface: CinemaTabSurface?) = when (surface) {
@@ -90,6 +101,7 @@ private class CinemaTabView(context: Context, label: CharSequence, private val l
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (infuse) return
         val appearance = when {
             isFocused -> focused
             isSelected -> selected
@@ -110,10 +122,11 @@ internal class CinemaTabRail(
     context: Context,
     labels: List<CharSequence>,
     level: CinemaTabLevel,
+    infuse: Boolean = false,
 ) : LinearLayout(context) {
     private val itemPadding = context.dp(level.paddingDp)
     private val itemSpacing = context.dp(level.spacingDp)
-    private val tabs = labels.map { CinemaTabView(context, it, level) }
+    private val tabs = labels.map { CinemaTabView(context, it, level, infuse) }
     private var selected = -1
     var onActivate: (Int) -> Unit = {}
 

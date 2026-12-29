@@ -57,7 +57,7 @@ class AudioQueueFocusTest {
         assertTrue(edit.indexOf("onFinalQueueRemoval()") in 0 until edit.indexOf("model.remove(index)"))
         assertTrue(edit.contains("page.focusQueueEntry()"))
         val page = mediaPageSource("nativeview/AudioPlayerPage.kt")
-        assertTrue(page.contains("val queue = CinemaNativeRowsView(activity)"))
+        assertTrue(page.contains("val queue = CinemaNativeRowsView(activity, infuse = true, grouped = true)"))
         assertTrue(page.contains("fun focusQueueEntry() = queueButton.requestCinemaNativeFocus()"))
     }
 }

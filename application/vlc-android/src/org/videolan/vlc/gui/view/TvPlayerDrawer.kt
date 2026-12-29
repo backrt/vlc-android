@@ -15,6 +15,11 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.applyTvModalRow
+import org.videolan.vlc.gui.tvModalPanel
+import org.videolan.vlc.gui.tvModalRowInk
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 
 class TvPlayerDrawer(
     context: Context,
@@ -24,7 +29,11 @@ class TvPlayerDrawer(
     onDismiss: () -> Unit,
 ) : FrameLayout(context) {
     private val panel = TvDrawerPanel(context, title)
-    val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    val body = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        clipChildren = false
+        clipToPadding = false
+    }
 
     init {
         setOnClickListener { onDismiss() }
@@ -35,6 +44,11 @@ class TvPlayerDrawer(
             topMargin = context.drawerPx(12)
         })
         panel.attachTo(this, widthDp, marginDp, LayoutParams.MATCH_PARENT)
+    }
+
+    fun applyTvModalPanel(usesWindowBackdrop: Boolean = false) {
+        panel.background = context.tvModalPanel()
+        if (usesWindowBackdrop) background = null
     }
 
     fun mount(host: FrameLayout) {
@@ -52,6 +66,7 @@ class TvPlayerDrawer(
 }
 
 internal fun Context.tvPlayerDrawerList(): RecyclerView = RecyclerView(this).apply {
+    insetTvDrawerRows()
     layoutManager = LinearLayoutManager(context)
     itemAnimator = null
     isVerticalScrollBarEnabled = false
@@ -75,7 +90,7 @@ internal fun RecyclerView.focusDrawerItem(position: Int) {
 internal fun View.requestDrawerFocus(): Boolean =
     if (isInTouchMode) requestFocusFromTouch() else requestFocus()
 
-internal class TvPlayerDrawerRow(context: Context) : LinearLayout(context) {
+internal class TvPlayerDrawerRow(context: Context, infuse: Boolean = false) : LinearLayout(context) {
     private val titleView = context.drawerText("", 17f).apply {
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
@@ -92,13 +107,29 @@ internal class TvPlayerDrawerRow(context: Context) : LinearLayout(context) {
 
     init {
         layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = context.drawerPx(6)
+            if (!infuse) bottomMargin = context.drawerPx(6)
         }
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = context.drawerPx(46)
         setPaddingRelative(context.drawerPx(12), context.drawerPx(6), context.drawerPx(12), context.drawerPx(6))
-        drawerRowChrome()
+        titleView.isDuplicateParentStateEnabled = true
+        detailView.isDuplicateParentStateEnabled = true
+        current.isDuplicateParentStateEnabled = true
+        if (infuse) {
+            id = View.generateViewId()
+            isFocusable = true
+            titleView.setTextColor(tvModalRowInk())
+            detailView.setTextColor(tvModalRowInk(detailView.currentTextColor))
+            current.imageTintList = tvModalRowInk()
+            applyTvModalRow()
+        } else {
+            drawerRowChrome()
+            titleView.setTextColor(InfuseSurfaceDrawables.controlText())
+            detailView.setTextColor(InfuseSurfaceDrawables.controlText(InfuseTokens.TEXT_SECONDARY, InfuseTokens.INK_DARK_SECONDARY))
+            current.imageTintList = InfuseSurfaceDrawables.controlText()
+        }
         addView(LinearLayout(context).apply {
+            isDuplicateParentStateEnabled = true
             orientation = VERTICAL
             addView(titleView)
             addView(detailView)

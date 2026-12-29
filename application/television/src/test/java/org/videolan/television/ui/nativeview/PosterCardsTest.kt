@@ -1,5 +1,6 @@
 package org.videolan.television.ui.nativeview
 
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import org.videolan.television.metadata.ArtworkRole
@@ -34,7 +35,7 @@ class PosterCardsTest {
         assertEquals("2021", portrait.badge)
     }
 
-    @Test fun pagingDefersExistingAspectChangesAndIdleCommitOnlyChangesTheMatch() {
+    @Test fun pagingDefersExistingAspectChangesAndIdleCommitOnlyChangesTheMatch() = runTest {
         val projection = PosterTileMetadata()
         val base = listOf(CinemaGridItem(card("movie"), 4), CinemaGridItem(card("capture"), 5))
         val inputs = mapOf("movie" to film, "capture" to recording)

@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import javax.imageio.ImageIO
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -38,7 +39,7 @@ class OnlinePosterScraperTest {
             tmdbImageBase = "https://covers.example/custom/t/p/")
         val cache = cache(http, StandardTestDispatcher(testScheduler))
         val result = OnlinePosterScraper(http).match(identity.copy(isTv = true, season = 1, episode = 2, year = 2021),
-            PosterScraperConfig(settings, TmdbCredentials(apiKey = "secret-api-key"))) {
+            PosterScraperConfig(settings, TmdbCredentials(apiKey = "secret-api-key", origin = "https://api-mirror.example"))) {
             cache.inspect(it, ArtworkRole.Poster, true) == PosterImageQuality.Portrait
         }
         assertEquals("剧集", result.tmdb.title)
@@ -58,6 +59,38 @@ class OnlinePosterScraperTest {
             }
             assertTrue(it.wifiOnly)
         }
+    }
+
+    @Test fun changingHostOrPortNeverSendsStoredCredentialsUntilAuthorized() = runTest {
+        val calls = mutableListOf<PosterHttpRequest>()
+        val scraper = OnlinePosterScraper(fake(calls) { Reply(body = empty) })
+        val oldCredentials = listOf(
+            Json.decodeFromString<TmdbCredentials>("""{"apiKey":"old-key"}"""),
+            Json.decodeFromString<TmdbCredentials>("""{"bearer":"old-token"}"""),
+        )
+        for (old in oldCredentials) {
+            for (base in listOf("https://new-mirror.example/3", "https://api.themoviedb.org:8443/3")) {
+                calls.clear()
+                val config = PosterScraperConfig(PosterScraperSettings(tmdbApiBase = base), old)
+                val result = scraper.search("Film", null, true, config)
+                assertEquals(PosterSearchStatus.InvalidConfiguration, result.attempts[PosterSource.TMDB]?.status)
+                assertTrue(calls.isEmpty())
+            }
+            calls.clear()
+            val official = PosterScraperConfig(PosterScraperSettings(tmdbApiBase = "https://API.THEMOVIEDB.ORG:443/proxy"), old)
+            scraper.search("Film", null, true, official)
+            assertTrue(calls.isNotEmpty())
+            calls.forEach {
+                assertEquals(old.apiKey, it.url.queryParameter("api_key"))
+                assertEquals(old.bearer?.let { token -> "Bearer $token" }, it.headers["Authorization"])
+            }
+        }
+        calls.clear()
+        val mirror = "https://new-mirror.example:8443/proxy"
+        val authorized = TmdbCredentials(bearer = "new-token", origin = posterHttpsBase(mirror)!!.posterOrigin())
+        scraper.search("Film", null, true, PosterScraperConfig(PosterScraperSettings(tmdbApiBase = mirror), authorized))
+        assertTrue(calls.isNotEmpty())
+        assertTrue(calls.all { it.url.port == 8443 && it.headers["Authorization"] == "Bearer new-token" })
     }
 
     @Test fun itunesCascadesPastConflictAndInvalidLargeImageFallsBackToOriginal() = runTest {

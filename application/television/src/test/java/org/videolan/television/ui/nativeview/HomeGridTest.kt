@@ -1,89 +1,115 @@
 package org.videolan.television.ui.nativeview
 
-import android.graphics.Bitmap
+import android.view.View
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import io.mockk.mockk
+import org.videolan.television.ui.TvRoute
+import org.videolan.television.ui.TvSection
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens.TilePreset
 import org.videolan.vlc.gui.view.TvEdgeDirection
 
 class HomeGridTest {
-    private val empty = HomeHeroHeader(
-        HomeHeroCopy("Welcome", "Library", emptyList(), "Choose a source", 1, HomeHeroActions.Empty),
-        artwork = null,
-    )
-    private val resume = empty.copy(copy = HomeHeroCopy(
-        "Film", "12 min left", listOf("4K", "1:40:00"), "", 2, HomeHeroActions.WithDetails,
-    ))
-
-    @Test fun headerStaysAtPositionZeroWhenTheFirstMediaShelfArrives() {
-        val sources = shelf("sources")
-        val initial = homeGridItems(empty, listOf(sources))
-        val refreshed = homeGridItems(resume, listOf(shelf("continue"), shelf("video"), shelf("music"), sources))
-
-        assertTrue(HomeGridDiff.areItemsTheSame(initial[HomeHeroPosition], refreshed[HomeHeroPosition]))
-        assertFalse(HomeGridDiff.areItemsTheSame(refreshed[HomeHeroPosition], refreshed[1]))
-        assertTrue(HomeGridDiff.areItemsTheSame(initial[1], refreshed.last()))
-        assertEquals(listOf("continue", "video", "music", "sources"), refreshed.drop(1).map { (it as HomeGridItem.Shelf).row.key })
+    @Test fun upNextKeepsResumeItemsFirstAndFillsFromRecentWithoutDuplicates() {
+        val merged = mergeUpNext(listOf("b", "b", "a"), listOf("d", "a", "c", "b", "e"), 4) { it }
+        assertEquals(listOf("b", "a", "d", "c"), merged)
+        assertEquals(listOf("recent"), mergeUpNext(emptyList(), listOf("recent"), 4) { it })
+        assertEquals(listOf("b"), mergeUpNext(listOf("b"), listOf("a"), 1) { it })
     }
 
-    @Test fun artworkAndCopyRefreshCarryIndependentPayloadsForTheSameHeader() {
-        val first = HomeGridItem.Hero(empty)
-        val copy = HomeGridItem.Hero(resume)
-        val art = HomeGridItem.Hero(resume.copy(artwork = mockk<Bitmap>()))
-        assertTrue(HomeGridDiff.areItemsTheSame(first, art))
-        assertFalse(HomeGridDiff.areContentsTheSame(first, art))
-        assertTrue(HomeGridDiff.areContentsTheSame(art, art.copy()))
-        assertEquals(HomeHeroPayload(true, false), HomeGridDiff.getChangePayload(first, copy))
-        assertEquals(HomeHeroPayload(false, true), HomeGridDiff.getChangePayload(copy, art))
-        assertEquals(HomeHeroPayload(true, true), HomeGridDiff.getChangePayload(art, first))
+    @Test fun homeRowsIncludeUpNextAndFavoritesWhileAllLibraryBeginsWithMedia() {
+        val upNext = shelf(HomeUpNext)
+        val favorites = shelf(HomeFavorites)
+        val library = listOf(shelf(HomeRecent), shelf("video"), shelf("music"))
+        assertEquals(listOf(HomeUpNext, HomeFavorites, HomeRecent, "video", "music"),
+            TvRoute.Home.homeShelves(upNext, favorites, library).map(HomeShelf::key))
+        assertEquals(listOf(HomeRecent, "video", "music"),
+            TvRoute.AllLibrary.homeShelves(upNext, favorites, library).map(HomeShelf::key))
     }
 
-    @Test fun detailsAndAddUseTheSameFirstRowAsPlayEvenWithOnlyOneCard() {
-        val first = shelf("continue")
-        val rows = homeGridItems(resume, listOf(first, shelf("video"), shelf("music")))
-        val down = TvEdgeDirection.Down
-        val up = TvEdgeDirection.Up
-
-        assertEquals(listOf(HomeHeroAction.Primary, HomeHeroAction.Info, HomeHeroAction.Add), resume.copy.actions.visible)
-        assertEquals(HomeGridItem.Shelf(first), rows[requireNotNull(homeAdjacentPosition(HomeHeroPosition, rows.size, down))])
-        assertEquals("continue-0", first.cards.single().key)
-        assertEquals(2, homeAdjacentPosition(1, rows.size, down))
-        assertEquals(3, homeAdjacentPosition(2, rows.size, down))
-        assertEquals(HomeHeroPosition, homeAdjacentPosition(1, rows.size, up))
-        assertNull(homeAdjacentPosition(HomeHeroPosition, rows.size, up))
-        assertNull(homeAdjacentPosition(rows.lastIndex, rows.size, down))
+    @Test fun favoritesOwnTheFiveColoredSectionsAndFirstEmptyLibraryFocus() {
+        assertEquals(listOf(TvSection.ALL_LIBRARY, TvSection.MOVIES, TvSection.SOURCES, TvSection.MUSIC, TvSection.STREAM),
+            homeFavoriteTiles.map { it.section })
+        assertEquals(listOf(TilePreset.LIBRARY, TilePreset.MOVIES, TilePreset.FILES, TilePreset.MUSIC, TilePreset.STREAM),
+            homeFavoriteTiles.map { it.preset })
+        assertTrue(homeFavoriteTiles.all { it.icon != 0 && it.title != 0 })
+        val favorites = shelf(HomeFavorites).copy(hint = "Open Files & NAS")
+        val rows = TvRoute.Home.homeShelves(null, favorites, emptyList())
+        assertEquals(HomeFavorites, rows.single().key)
+        assertEquals("Open Files & NAS", rows.single().hint)
     }
 
-    @Test fun anEmptyShelfCannotBecomeTheFirstFocusTarget() {
-        val sources = shelf("sources")
-        val rows = homeGridItems(empty, listOf(shelf("continue").copy(cards = emptyList()), sources))
-        assertEquals(HomeGridItem.Shelf(sources), rows[1])
+    @Test fun populatedHomeKeepsStableShelfKeysWhenUpNextAppears() {
+        val favorites = shelf(HomeFavorites)
+        val full = TvRoute.Home.homeShelves(shelf(HomeUpNext), favorites, listOf(shelf(HomeRecent), shelf("video"), shelf("music")))
+        assertEquals(listOf(HomeUpNext, HomeFavorites, HomeRecent, "video", "music"), full.map(HomeShelf::key))
+        assertTrue(HomeGridDiff.areItemsTheSame(favorites, full[1]))
+        assertFalse(HomeGridDiff.areItemsTheSame(favorites, full[0]))
     }
 
-    @Test fun horizontalNavigationStopsAtVisibleEdgesAndFollowsLayoutDirection() {
-        val actions = HomeHeroActions.WithDetails
-        val left = TvEdgeDirection.Left
-        val right = TvEdgeDirection.Right
-        assertNull(actions.neighbor(HomeHeroAction.Primary, left, rtl = false))
-        assertEquals(HomeHeroAction.Info, actions.neighbor(HomeHeroAction.Primary, right, rtl = false))
-        assertEquals(HomeHeroAction.Add, actions.neighbor(HomeHeroAction.Info, right, rtl = false))
-        assertNull(actions.neighbor(HomeHeroAction.Add, right, rtl = false))
-        assertEquals(HomeHeroAction.Info, actions.neighbor(HomeHeroAction.Primary, left, rtl = true))
-        assertNull(actions.neighbor(HomeHeroAction.Add, left, rtl = true))
-        assertEquals(HomeHeroAction.Stream, HomeHeroActions.Empty.neighbor(HomeHeroAction.Primary, right, rtl = false))
-        assertNull(HomeHeroActions.Empty.neighbor(HomeHeroAction.Stream, right, rtl = false))
+    @Test fun coldStartRealignsToTheNewFirstCardOnlyBeforeDirectionInput() {
+        val topRow = mockk<View> {
+            every { top } returns 8
+            every { bottom } returns 494
+        }
+        val target = homeColdStartFocusTarget(HomeFavorites, HomeUpNext, hasUserNavigated = false)
+        assertEquals(HomeFocusTarget(HomeUpNext, firstCard = true, coldStart = true), target)
+        assertTrue(homeRowNeedsAlignment(topRow, viewportHeight = 896, coldStart = requireNotNull(target).coldStart))
+        assertFalse(homeRowNeedsAlignment(topRow, viewportHeight = 896, coldStart = false))
+        assertNull(homeColdStartFocusTarget(HomeFavorites, HomeUpNext, hasUserNavigated = true))
+        assertNull(homeColdStartFocusTarget(HomeUpNext, HomeUpNext, hasUserNavigated = false))
+        assertNull(homeColdStartFocusTarget(null, HomeFavorites, hasUserNavigated = false))
     }
 
-    @Test fun disappearingActionFallsBackToPrimaryWhileVisibleActionKeepsFocus() {
-        assertEquals(HomeHeroAction.Primary, HomeHeroActions.Playable.retainedFocus(HomeHeroAction.Info))
-        assertEquals(HomeHeroAction.Add, HomeHeroActions.Playable.retainedFocus(HomeHeroAction.Add))
-        assertEquals(HomeHeroAction.Primary, HomeHeroActions.Empty.retainedFocus(HomeHeroAction.Add))
-        assertEquals(HomeHeroAction.Primary, HomeHeroActions.WithDetails.retainedFocus(HomeHeroAction.Stream))
+    @Test fun headerFollowsTheFocusedCardAndFallsBackWhenThatCardDisappears() {
+        val first = HomeFocusInfo("Resume", 2025, 22_000L, listOf("1080P", "H.264"))
+        val second = HomeFocusInfo("Recent", 2024, null, listOf("4K"))
+        val row = shelf(HomeUpNext, "a", "b").copy(headers = mapOf("a" to first, "b" to second))
+        assertEquals(first, row.headerFor(""))
+        assertEquals(second, row.headerFor("b"))
+        assertEquals(first, row.headerFor("removed"))
+        assertFalse(HomeGridDiff.areContentsTheSame(row, row.copy(headers = mapOf("a" to first))))
+        assertNull(shelf(HomeFavorites).headerFor("a"))
     }
 
-    private fun shelf(key: String) =
-        CinemaNativeShelf(key, key, listOf(CinemaShelfCard("$key-0", key, 177f, 0)), 99f) {}
+    @Test fun firstRowHandoffAndVerticalNeighboursDoNotWrap() {
+        assertNull(homeAdjacentPosition(0, 3, TvEdgeDirection.Up))
+        assertEquals(1, homeAdjacentPosition(0, 3, TvEdgeDirection.Down))
+        assertEquals(0, homeAdjacentPosition(1, 3, TvEdgeDirection.Up))
+        assertNull(homeAdjacentPosition(2, 3, TvEdgeDirection.Down))
+        assertNull(homeAdjacentPosition(1, 3, TvEdgeDirection.Right))
+    }
+
+    @Test fun focusDownFromFavoritesEntersTheFirstRecentCard() {
+        val rows = listOf(HomeUpNext, HomeFavorites, HomeRecent, "videos", "albums")
+        assertEquals(HomeFocusTarget(HomeRecent, firstCard = true), homeVerticalFocusTarget(rows, 1, View.FOCUS_DOWN))
+        assertEquals(HomeFocusTarget("videos", firstCard = true),
+            homeVerticalFocusTarget(rows - HomeRecent, 1, View.FOCUS_DOWN))
+        rows.zipWithNext().forEachIndexed { index, (above, below) ->
+            assertEquals(below, homeVerticalFocusTarget(rows, index, View.FOCUS_DOWN)?.row)
+            assertEquals(above, homeVerticalFocusTarget(rows, index + 1, View.FOCUS_UP)?.row)
+        }
+        assertNull(homeVerticalFocusTarget(rows, 0, View.FOCUS_UP))
+        assertNull(homeVerticalFocusTarget(rows, rows.lastIndex, View.FOCUS_DOWN))
+    }
+
+    @Test fun downAlignsAnAttachedRecentRowClippedAtTheViewportBottom() {
+        val recent = mockk<View> {
+            every { top } returns 647
+            every { bottom } returns 946
+        }
+        val rows = listOf(HomeUpNext, HomeFavorites, HomeRecent)
+        val target = requireNotNull(homeVerticalFocusTarget(rows, 1, View.FOCUS_DOWN))
+        assertEquals(HomeRecent, target.row)
+        assertTrue(target.firstCard)
+        assertTrue(homeRowNeedsAlignment(recent, viewportHeight = 896, coldStart = target.coldStart))
+    }
+
+    private fun shelf(key: String, vararg cards: String) = HomeShelf(CinemaNativeShelf(
+        key, key, cards.ifEmpty { arrayOf(key) }.map { CinemaShelfCard(it, it, 177f, 0) }, 99f,
+    ) {})
 }

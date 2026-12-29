@@ -20,6 +20,9 @@ import org.videolan.vlc.databinding.DialogDuplicationWarningBinding
 import org.videolan.vlc.gui.TvModalAction
 import org.videolan.vlc.gui.applyTvModalBody
 import org.videolan.vlc.gui.applyTvModalButton
+import org.videolan.vlc.gui.addTvModalSection
+import org.videolan.vlc.gui.tvModalActions
+import org.videolan.vlc.gui.tvModalColumn
 import org.videolan.vlc.gui.applyTvModalHeading
 import org.videolan.vlc.gui.tvModalScroll
 
@@ -56,10 +59,15 @@ class DuplicationWarningDialog : VLCBottomSheetDialogFragment(), View.OnClickLis
         if (!useTvModal) return binding.root
         binding.primaryTextview.applyTvModalHeading()
         binding.secondaryTextview.applyTvModalBody()
-        binding.cancelButton.applyTvModalButton()
-        binding.addNewButton.applyTvModalButton(TvModalAction.PRIMARY)
-        binding.addAllButton.applyTvModalButton()
-        return binding.root.tvModalScroll()
+        return binding.root.context.tvModalColumn().apply {
+            with(binding) {
+                (root as ViewGroup).removeAllViews()
+                addTvModalSection(primaryTextview)
+                addTvModalSection(secondaryTextview, 8)
+                addTvModalSection(context.tvModalActions(cancelButton, addNewButton, addAllButton), 16)
+                addNewButton.applyTvModalButton(TvModalAction.PRIMARY)
+            }
+        }.tvModalScroll()
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {

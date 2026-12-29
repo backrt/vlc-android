@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <color name="tv_cinema_window">#070A10</color>
+    <color name="tv_cinema_window">#080A0F</color>
     <color name="tv_cinema_accent">@color/tv_player_copper</color>
 
     <style name="Theme.VLC.TV.Copper" parent="Theme.CineVault.Tv">

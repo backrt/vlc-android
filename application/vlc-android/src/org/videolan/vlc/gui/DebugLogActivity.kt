@@ -20,9 +20,13 @@
  */
 package org.videolan.vlc.gui
 
-import org.videolan.vlc.gui.tv.glass.TvGlassTone
-import org.videolan.vlc.gui.tv.glass.TvGlassLevel
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.StateListDrawable
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Typeface
@@ -134,30 +138,25 @@ class DebugLogActivity : AppCompatActivity(), DebugLogService.Client.Callback {
         root.removeAllViews()
         root.background = null
         root.addTvModalSection(context.tvModalActions(*actions).apply {
-            background = TvFrostedGlass.drawable(context, radiusDp = 20f)
             val pad = context.drawerPx(8)
             setPadding(pad, pad, pad, pad)
         })
         binding.startLog.applyTvModalButton(TvModalAction.PRIMARY)
         actions.forEach { button ->
-            val tone = when (button) {
-                binding.startLog -> TvGlassTone.ACCENT
-                binding.clearLog -> TvGlassTone.DANGER
-                else -> TvGlassTone.NEUTRAL
-            }
-            button.background = TvFrostedGlass.drawable(context, TvGlassLevel.BUTTON, tone = tone, focusable = true)
-            button.setTextColor(TvFrostedGlass.buttonText())
+            button.styleInfuseControl(textColor = if (button === binding.clearLog) 0xFFFFB4BC.toInt() else InfuseTokens.TEXT_PRIMARY)
         }
         binding.logList.apply {
-            background = TvFrostedGlass.drawable(context, radiusDp = 20f, focusable = true)
-            divider = null
-            val pad = context.drawerPx(12)
+            background = InfuseSurfaceDrawables(context).groupedPanel()
+            setSelector(ColorDrawable(Color.TRANSPARENT))
+            divider = ColorDrawable(InfuseTokens.DIVIDER_HAIRLINE)
+            dividerHeight = 1
+            val pad = context.drawerPx(22)
             setPadding(pad, pad, pad, pad)
         }
         root.addView(binding.logList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
             topMargin = context.drawerPx(12)
         })
-        setTvDocumentContent(R.string.debug_logs, root, binding.startLog)
+        setTvDocumentContent(R.string.debug_logs, root, binding.startLog, infuse = true)
     }
 
     override fun onDestroy() {
@@ -191,10 +190,16 @@ class DebugLogActivity : AppCompatActivity(), DebugLogService.Client.Callback {
             val row = convertView as? TextView ?: TextView(context).apply {
                 typeface = Typeface.MONOSPACE
                 textSize = 14f
-                setTextColor(context.getColor(R.color.tv_player_text))
+                setTextColor(ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()),
+                    intArrayOf(InfuseTokens.INK_DARK, InfuseTokens.TEXT_PRIMARY),
+                ))
                 val pad = context.drawerPx(6)
                 setPaddingRelative(pad, pad, pad, pad)
-                background = TvFrostedGlass.drawable(context, radiusDp = 8f, focusable = true)
+                background = StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_selected), InfuseSurfaceDrawables(context).whiteFocusBar())
+                    addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
+                }
             }
             row.text = getItem(position)
             return row

@@ -32,10 +32,11 @@ import org.videolan.television.ui.nativeview.dp
 import org.videolan.television.ui.nativeview.restoreCinemaWindowFocus
 import org.videolan.vlc.R as SharedR
 import org.videolan.vlc.gui.TvModalDialog
+import org.videolan.vlc.gui.applyTvModalAction
 
 internal fun Activity.showPosterRescrape(repository: PosterMetadataRepository) {
     val owner = this as? LifecycleOwner ?: return
-    val dialog = TvModalDialog(this, 520).apply { useFrostedGlass() }
+    val dialog = TvModalDialog(this, 520)
     val context = dialog.contentInflater.context
     val origin = currentFocus
     var work: Job? = null
@@ -51,6 +52,7 @@ internal fun Activity.showPosterRescrape(repository: PosterMetadataRepository) {
         work?.cancel()
         dialog.dismiss()
     }
+    cancel.applyTvModalAction()
     dialog.setContentView(LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         addView(context.cinemaText(context.getText(R.string.tv_poster_rescrape), 22f),

@@ -48,11 +48,11 @@ import org.videolan.vlc.databinding.DialogAddToGroupBinding
 import org.videolan.vlc.gui.SimpleAdapter
 import org.videolan.vlc.gui.addTvModalSection
 import org.videolan.vlc.gui.applyTvModalBody
-import org.videolan.vlc.gui.applyTvModalButton
 import org.videolan.vlc.gui.applyTvModalHeading
 import org.videolan.vlc.gui.helpers.UiTools.showPinIfNeeded
 import org.videolan.vlc.gui.styleTvModalControls
 import org.videolan.vlc.gui.tvModalButton
+import org.videolan.vlc.gui.tvModalActions
 import org.videolan.vlc.gui.tvModalColumn
 import org.videolan.vlc.viewmodels.mobile.VideoGroupingType
 import org.videolan.vlc.viewmodels.mobile.VideosViewModel
@@ -121,8 +121,7 @@ class AddToGroupDialog : VLCBottomSheetDialogFragment(), SimpleAdapter.ClickHand
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
             ))
             val cancel = context.tvModalButton(R.string.cancel) { dismiss() }
-            cancel.applyTvModalButton()
-            addTvModalSection(cancel, 12)
+            addTvModalSection(context.tvModalActions(cancel), 12)
         }
     }
 

@@ -1,5 +1,10 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.view.InfuseListDecoration
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
+import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
 import android.app.Dialog
 import android.content.ClipboardManager
 import android.content.Context
@@ -49,12 +54,11 @@ internal class StreamPaneView(context: Context) : LinearLayout(context) {
     var onExitUp: (() -> Boolean)? = null
     var onExitDown: (() -> Boolean)? = null
 
-    private val history = CinemaCatalogGridView(context)
+    private val history = CinemaCatalogGridView(context).apply { addItemDecoration(InfuseListDecoration()) }
     private val selection = CinemaVerticalSelection()
     private val address = context.cinemaButton(context.getString(R.string.tv_stream_url_hint)) { startEditing() }.apply {
         gravity = Gravity.CENTER_VERTICAL
-        background = CinemaStyle.trough(context, 12f, focusable = true)
-        setTextColor(CinemaStyle.Text)
+        styleInfuseControl(InfuseTokens.INPUT_SURFACE, 12f, scale = 1f)
     }
     private val editor = object : EditText(context) {
         override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
@@ -72,22 +76,22 @@ internal class StreamPaneView(context: Context) : LinearLayout(context) {
         setHintTextColor(CinemaStyle.Muted)
         textSize = 16f
         setPaddingRelative(context.dp(12), 0, context.dp(12), 0)
-        background = CinemaStyle.trough(context, 12f, focusable = true)
-        if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
+        styleInfuseControl(InfuseTokens.INPUT_SURFACE, 12f, scale = 1f)
+        setHintTextColor(InfuseSurfaceDrawables.controlText(InfuseTokens.TEXT_SECONDARY, InfuseTokens.INK_DARK_SECONDARY))
         visibility = GONE
     }
     private val field = FrameLayout(context).apply {
         addView(address, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(editor, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
-    private val paste = context.cinemaButton(context.getString(android.R.string.paste)) { readClipboard(automatic = false) }
-    private val play = context.cinemaButton(context.getString(R.string.tv_cinema_open_stream), accent = true) { submit() }
+    private val paste = context.infuseButton(context.getString(android.R.string.paste)) { readClipboard(automatic = false) }
+    private val play = context.infuseButton(context.getString(R.string.tv_cinema_open_stream), primary = true) { submit() }
     private val message = context.cinemaText(size = 13f).apply {
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
         visibility = GONE
     }
     private val empty = context.cinemaText(context.getString(R.string.tv_cinema_stream_empty), 14f, CinemaStyle.Muted).apply {
-        background = CinemaStyle.card(context, 18f)
+        background = InfuseSurfaceDrawables(context).groupedPanel()
         setPaddingRelative(context.dp(14), context.dp(10), context.dp(14), context.dp(10))
     }
     private val ime by lazy { context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager }
@@ -125,11 +129,14 @@ internal class StreamPaneView(context: Context) : LinearLayout(context) {
 
     init {
         orientation = VERTICAL
+        clipChildren = false
+        clipToPadding = false
         addView(context.cinemaText(context.getString(R.string.tv_cinema_add_stream), 28f))
         addView(context.cinemaText(context.getString(R.string.tv_cinema_stream_hint), 15f, CinemaStyle.Muted),
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(6) })
         val actions = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
             addView(field, LayoutParams(0, context.dp(50), 1f))
             listOf(paste, play).forEach { control ->
                 addView(control, LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(48)).apply { marginStart = context.dp(10) })
@@ -145,11 +152,10 @@ internal class StreamPaneView(context: Context) : LinearLayout(context) {
         history.addOnLayoutChangeListener { _, l, _, r, _, oldL, _, oldR, _ ->
             val width = r - l
             if (width > 0 && width != oldR - oldL) {
-                val gap = context.dp(12)
-                val columns = if (width >= context.dp(690)) 3 else 1
-                val cell = (width - (columns + 1) * gap) / columns
-                history.configure(columns, cell, gap, gap, gap, gap)
-                history.sizeCells(cell, 0, context.dp(70), rows = false, browserRows = false)
+                val inset = context.dp(8)
+                val cell = (width - 2 * inset).coerceAtLeast(1)
+                history.configure(1, cell, 0, 0, inset, inset)
+                history.sizeCells(cell, 0, context.dp(56), rows = true, browserRows = true)
             }
         }
         history.onTop = {
@@ -176,7 +182,10 @@ internal class StreamPaneView(context: Context) : LinearLayout(context) {
                 true
             } else false
         }
-        editor.onFocusChangeListener = OnFocusChangeListener { _, focused -> if (!focused && editing) finishEditing(restore = false) }
+        editor.onFocusChangeListener = OnFocusChangeListener { _, focused ->
+            InfuseFocusAnimator.applyPillLift(editor, focused, scale = 1f)
+            if (!focused && editing) finishEditing(restore = false)
+        }
         listOf(address, paste, play).forEach { control ->
             val keys = TvEdgeKeys()
             control.setOnKeyListener { view, _, event ->
@@ -333,12 +342,12 @@ internal class StreamPaneView(context: Context) : LinearLayout(context) {
     private fun showHistory(media: List<MediaWrapper>) {
         realHistory = media
         items = media.associateBy { it.uri.toString() }
-        val tiles = if (items.isEmpty()) previewHistory.mapIndexed { index, card -> CinemaGridItem(card, index) }
+        val tiles = if (items.isEmpty()) previewHistory.mapIndexed { index, card -> CinemaGridItem(card.copy(device = null), index) }
         else items.entries.mapIndexed { index, (key, stream) ->
             val detail = listOfNotNull(stream.uri.scheme?.uppercase(Locale.ROOT), stream.uri.host)
                 .joinToString(" · ").ifEmpty { key }
             CinemaGridItem(CinemaShelfCard(key, stream.title.orEmpty(), 0f, R.drawable.ic_stream_big,
-                detail = detail, device = CinemaShelfDevice()), index)
+                detail = detail), index)
         }
         if (tiles.isEmpty() && history.hasFocus()) focusEntry()
         empty.visibility = if (tiles.isEmpty()) VISIBLE else GONE

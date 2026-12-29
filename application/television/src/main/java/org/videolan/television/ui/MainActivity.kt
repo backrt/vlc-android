@@ -27,6 +27,7 @@ package org.videolan.television.ui
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -48,6 +49,7 @@ import org.videolan.resources.ACTIVITY_RESULT_PREFERENCES
 import org.videolan.resources.AndroidDevices
 import org.videolan.resources.EXTRA_PARSE
 import org.videolan.resources.EXTRA_REMOVE_DEVICE
+import org.videolan.resources.EXTRA_TARGET
 import org.videolan.resources.EXTRA_UPGRADE
 import org.videolan.resources.util.canReadStorage
 import org.videolan.resources.util.launchForeground
@@ -101,7 +103,8 @@ class MainActivity : DefaultTvActivity() {
         val updater = AppUpdater.session(this)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         mainView = TvMainView(
-            this, model, startOnHome = intent.action == Intent.ACTION_MAIN, saved = savedInstanceState,
+            this, model, saved = savedInstanceState,
+            intentRoute = intent.sectionRoute(),
             openPreferences = ::openPreferences,
         )
         setContentView(mainView)
@@ -131,6 +134,17 @@ class MainActivity : DefaultTvActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        mainView.navigate(intent.sectionRoute() ?: TvRoute.Home)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        (::mainView.isInitialized && mainView.dispatchLibraryBackKey(event)) || super.dispatchKeyEvent(event)
+
+    private fun Intent.sectionRoute() = tvIntentRoute(getStringExtra(EXTRA_TV_SECTION), getIntExtra(EXTRA_TARGET, 0))
 
     override fun onPostResume() {
         super.onPostResume()

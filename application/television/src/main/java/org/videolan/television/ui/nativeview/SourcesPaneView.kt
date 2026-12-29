@@ -1,5 +1,6 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -74,10 +75,10 @@ internal class SourcesPaneView(
 ) : FilterPaneView(activity, listOf(
     activity.getString(R.string.tv_cinema_all_devices), "SMB",
     activity.getString(R.string.tv_cinema_local_storage), "UPnP",
-), 0, onUp, SourceContentInsetDp) {
+), 0, onUp, SourceContentInsetDp, infuse = true) {
     private var snapshot = sources.value
 
-    private val addSource = activity.cinemaHeaderAction("+ ${activity.getString(R.string.tv_cinema_add_source)}", accent = true) {
+    private val addSource = activity.infuseButton("+ ${activity.getString(R.string.tv_cinema_add_source)}") {
         val manager = activity.supportFragmentManager
         if (!manager.isStateSaved && manager.findFragmentByTag(AddSourceTag) == null) {
             NetworkServerDialog().show(manager, AddSourceTag)
@@ -108,7 +109,7 @@ internal class SourcesPaneView(
             onBottom = this@SourcesPaneView.onBottom
         }
         private val empty = activity.cinemaText(activity.getString(R.string.tv_cinema_no_sources), color = CinemaStyle.Muted).apply {
-            background = CinemaStyle.card(context, 18f)
+            background = InfuseSurfaceDrawables(context).groupedPanel()
             setPaddingRelative(context.dp(18), context.dp(12), context.dp(18), context.dp(12))
         }
 

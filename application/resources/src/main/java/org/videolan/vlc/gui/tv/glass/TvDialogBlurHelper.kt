@@ -20,8 +20,11 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.widget.FrameLayout
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -109,49 +112,44 @@ object TvDialogBlurHelper {
             if (!TvGlassPalette.dialogCaptureAllowed(secure, hasSurface(decor), decor.width, decor.height)) return
             val (w, h) = TvGlassPalette.scaledSize(decor.width, decor.height, divisor = 8) ?: return
             val generation = ++captureGeneration
-            try {
-                val target = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val target = try {
+                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            } catch (_: OutOfMemoryError) {
+                return
+            }
+            submitDialogCapture(target, Bitmap::recycle, request = { complete ->
                 if (Build.VERSION.SDK_INT >= 26) {
                     PixelCopy.request(activity.window, target, { result ->
-                        if (result == PixelCopy.SUCCESS && generation == captureGeneration) process(target, generation)
-                        else target.recycle()
+                        complete(result == PixelCopy.SUCCESS)
                     }, Handler(Looper.getMainLooper()))
                 } else {
-                    // View drawing must remain on the UI thread. Only legacy devices use this one-off path.
+                    // Legacy view drawing stays on the UI thread.
                     Canvas(target).apply {
                         scale(w.toFloat() / decor.width, h.toFloat() / decor.height)
                         decor.draw(this)
                     }
-                    process(target, generation)
+                    complete(true)
                 }
-            } catch (_: RuntimeException) {
-                // Keep the dim glass veil when the window is unavailable.
-            } catch (_: OutOfMemoryError) {
-                // Keep the dim glass veil.
+            }) {
+                if (generation == captureGeneration && isAttachedToWindow) process(target, generation)
+                else target.recycle()
             }
         }
 
         private fun process(target: Bitmap, generation: Int) {
-            processing = main.launch {
-                val blurred = withContext(tvGlassWorker) {
-                    try {
-                        val w = target.width
-                        val h = target.height
-                        val pixels = IntArray(w * h)
-                        target.getPixels(pixels, 0, w, 0, 0, w, h)
-                        FastStackBlur.blur(pixels, w, h, (w / 16).coerceIn(2, 12))
-                        Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
-                    } catch (_: RuntimeException) {
-                        null
-                    } catch (_: OutOfMemoryError) {
-                        null
-                    } finally {
-                        target.recycle()
-                    }
-                }
-                if (generation == captureGeneration && isAttachedToWindow) {
+            processing = main.launchDialogBlur(target, tvGlassWorker, Bitmap::recycle, blur = {
+                val w = target.width
+                val h = target.height
+                val pixels = IntArray(w * h)
+                target.getPixels(pixels, 0, w, 0, 0, w, h)
+                FastStackBlur.blur(pixels, w, h, (w / 16).coerceIn(2, 12))
+                Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+            }) { blurred ->
+                if (generation != captureGeneration || !isAttachedToWindow) false
+                else {
                     photo = blurred
                     invalidate()
+                    true
                 }
             }
         }
@@ -183,5 +181,52 @@ object TvDialogBlurHelper {
             }
             return false
         }
+    }
+}
+
+/** The caller owns the target until submission completes or the result callback claims it. */
+internal fun <T> submitDialogCapture(
+    target: T,
+    recycle: (T) -> Unit,
+    request: ((Boolean) -> Unit) -> Unit,
+    accept: () -> Unit,
+) {
+    var pending = true
+    fun finish(success: Boolean) {
+        if (!pending) return
+        pending = false
+        if (success) accept() else recycle(target)
+    }
+    try {
+        request(::finish)
+    } catch (_: RuntimeException) {
+        finish(false)
+    } catch (_: OutOfMemoryError) {
+        finish(false)
+    }
+}
+
+
+internal fun <T : Any> CoroutineScope.launchDialogBlur(
+    target: T,
+    worker: CoroutineDispatcher,
+    recycle: (T) -> Unit,
+    blur: () -> T,
+    show: (T) -> Boolean,
+): Job = launch(start = CoroutineStart.UNDISPATCHED) {
+    // Acquire cleanup before dispatching, and keep the result reachable during the return to Main.
+    var result: T? = null
+    try {
+        withContext(worker) { result = blur() }
+        result?.let { if (show(it)) result = null }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: RuntimeException) {
+        // Keep the dim veil.
+    } catch (_: OutOfMemoryError) {
+        // Keep the dim veil.
+    } finally {
+        recycle(target)
+        result?.let(recycle)
     }
 }

@@ -17,16 +17,20 @@ internal abstract class FilterPaneView(
     private val onUp: () -> Boolean,
     contentInsetDp: Int,
     contentTopInsetDp: Int = 0,
+    infuse: Boolean = false,
 ) : CinemaPane(context) {
-    private val rail = CinemaTabRail(context, labels, CinemaTabLevel.Secondary).apply {
+    private val rail = CinemaTabRail(context, labels, CinemaTabLevel.Secondary, infuse).apply {
         select(initial)
         onActivate = { index ->
             selectFilter(index)
             focusContent()
         }
     }
-    private val header = CinemaTabHeader(context, rail)
-    private val content = FrameLayout(context)
+    private val header = CinemaTabHeader(context, rail, showTrack = !infuse)
+    private val content = FrameLayout(context).apply {
+        clipChildren = false
+        clipToPadding = false
+    }
     private val pages = mutableMapOf<Int, CinemaPane>()
     private val endActions = mutableListOf<View>()
     var filter = initial

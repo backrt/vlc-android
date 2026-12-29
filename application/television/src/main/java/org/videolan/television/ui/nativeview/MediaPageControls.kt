@@ -1,7 +1,10 @@
 package org.videolan.television.ui.nativeview
 
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
+import org.videolan.vlc.gui.TvModalAction
+import org.videolan.vlc.gui.applyTvModalAction
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import android.content.Context
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.text.format.DateUtils
 import android.view.View
 import android.widget.ImageView
@@ -10,24 +13,20 @@ import org.videolan.vlc.gui.view.TvEdgeDirection
 
 internal fun Context.mediaPrimaryButton(label: CharSequence, action: () -> Unit) =
     cinemaButton(label, accent = true, onClick = action).apply {
-        background = CinemaStyle.button(context, 24f, accent = true, focusable = true)
+        styleInfuseControl()
         setPaddingRelative(context.dp(18), 0, context.dp(18), 0)
     }
 
 internal fun Context.mediaCircleButton(icon: Int, label: Int, action: () -> Unit) =
     cinemaIconButton(icon, label, action).apply {
-        if (label == org.videolan.vlc.R.string.delete) {
-            background = CinemaStyle.button(context, 24f, danger = true, focusable = true)
-            imageTintList = TvFrostedGlass.buttonText(CinemaStyle.Danger)
-        } else {
-            imageTintList = TvFrostedGlass.buttonText(selected = CinemaStyle.AccentLight)
-        }
+        if (label == org.videolan.vlc.R.string.delete) applyTvModalAction(TvModalAction.DANGER)
+        else styleInfuseControl()
     }
 
 internal fun Context.mediaArtwork(fallback: Int) = ImageView(this).apply {
     scaleType = ImageView.ScaleType.CENTER_INSIDE
     setImageResource(fallback)
-    background = CinemaStyle.card(context, 16f)
+    background = InfuseSurfaceDrawables(context).groupedPanel(14f)
     clipToOutline = true
 }
 

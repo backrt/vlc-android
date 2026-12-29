@@ -66,12 +66,14 @@ class TvPlayerPanelsTest {
     }
 
     @Test
-    fun tvStatsUseObsidianDrawerAndTwoPaletteSeries() {
+    fun tvStatsUseNonModalChartAndTwoPaletteSeries() {
         val stats = gui.resolve("video/VideoStatsDelegate.kt").readText()
         val tvPanel = stats.substringAfter("internal fun showTv").substringBefore("fun initPlotView")
-        assertTrue(tvPanel.contains("TvPlayerDrawer") && tvPanel.contains("marginDp = 48"))
+        assertTrue(tvPanel.contains("playbackPanel()") && tvPanel.contains("host.addView(chart"))
+        assertFalse(tvPanel.contains("requestFocus"))
+        assertFalse(tvPanel.contains("TvPlayerDrawer"))
         assertTrue(tvPanel.contains("R.color.tv_player_copper, R.color.tv_player_text_muted"))
-        assertTrue(stats.contains("drawerText(heading, 16f, R.color.tv_player_copper)"))
+        assertTrue(stats.contains("internal fun describeTrack("))
         assertFalse(stats.contains("orange500"))
         assertFalse(module.resolve("res/layout/tv_player_stats_chart.xml").readText().contains("orange500"))
     }

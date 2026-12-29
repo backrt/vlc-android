@@ -77,20 +77,22 @@ object SettingsFactory {
     )
 
     // General → Media library. Add settings for this section before the following Video header.
-    private fun generalMediaLibraryItems(): List<SettingItem> = listOf(
-        SettingItem.Header(R.string.medialibrary),
-        SettingItem.Action(
+    private fun generalMediaLibraryItems(): List<SettingItem> = buildList {
+        add(SettingItem.Header(org.videolan.television.R.string.tv_settings_library_group))
+        add(SettingItem.Action(
             key = KEY_ACTION_DIRECTORIES,
             title = R.string.medialibrary_directories,
-            summary = R.string.directories_summary
-        ),
-        SettingItem.Toggle(
+            summary = R.string.directories_summary,
+        ))
+        addAll(posterSettingsItems().filterNot { it is SettingItem.Header })
+        add(SettingItem.Header(R.string.medialibrary))
+        add(SettingItem.Toggle(
             key = KEY_MEDIALIBRARY_AUTO_RESCAN,
             title = R.string.auto_rescan,
             summary = R.string.auto_rescan_summary,
-            defaultValue = true
-        ),
-    ) + posterSettingsItems()
+            defaultValue = true,
+        ))
+    }
 
     private fun createGeneralCategory(context: Context) = SettingCategory(
         title = R.string.general,

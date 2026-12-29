@@ -1,8 +1,7 @@
 package org.videolan.vlc.remoteaccessserver.gui.remoteaccess
 
-import org.videolan.vlc.gui.tv.glass.TvGlassLevel
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
 import android.app.Dialog
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.View
 import android.widget.ImageView
@@ -10,36 +9,60 @@ import android.widget.TextView
 import androidx.core.os.bundleOf
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.videolan.vlc.gui.TvModalDialog
+import org.videolan.vlc.gui.applyTvModalAction
 import org.videolan.vlc.remoteaccessserver.R
 import org.videolan.vlc.util.UrlUtils
 
 internal class TvRemoteAccessQrDialog : DialogFragment() {
+    private var qrJob: Job? = null
+
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val activity = requireActivity()
         val address = requireNotNull(requireArguments().getString(ADDRESS))
-        val content = activity.layoutInflater.inflate(R.layout.tv_remote_access_qr, null)
+        val dialog = TvModalDialog(activity, 460)
+        val content = dialog.contentInflater.inflate(R.layout.tv_remote_access_qr, null)
         content.findViewById<TextView>(R.id.tv_remote_access_qr_address).text = address
-        content.findViewById<ImageView>(R.id.tv_remote_access_qr_image)
-            .setImageBitmap(UrlUtils.generateQRCode(address))
         content.background = null
         content.findViewById<TextView>(R.id.tv_remote_access_qr_close).apply {
-            background = TvFrostedGlass.drawable(context, TvGlassLevel.BUTTON, focusable = true)
-            setTextColor(TvFrostedGlass.buttonText())
+            applyTvModalAction()
             setOnClickListener { dismiss() }
         }
 
-        return TvModalDialog(activity, 460).apply {
-            useFrostedGlass()
-            setContentView(content)
-        }
+        dialog.setContentView(content)
+        return dialog
     }
 
     override fun onStart() {
         super.onStart()
-        requireDialog().apply {
-            findViewById<View>(R.id.tv_remote_access_qr_close).requestFocus()
+        val current = requireDialog()
+        current.findViewById<View>(R.id.tv_remote_access_qr_close).requestFocus()
+        val image = current.findViewById<ImageView>(R.id.tv_remote_access_qr_image)
+        val address = requireNotNull(requireArguments().getString(ADDRESS))
+        qrJob = lifecycleScope.launch {
+            var bitmap: Bitmap? = null
+            try {
+                // Keep ownership across the cancellable return to Main.
+                withContext(Dispatchers.Default) { bitmap = UrlUtils.generateQRCode(address) }
+                if (dialog === current && current.isShowing && image.isAttachedToWindow) {
+                    image.setImageBitmap(bitmap)
+                    bitmap = null
+                }
+            } finally {
+                bitmap?.recycle()
+            }
         }
+    }
+
+    override fun onStop() {
+        qrJob?.cancel()
+        qrJob = null
+        super.onStop()
     }
 
     companion object {

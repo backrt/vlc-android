@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.videolan.vlc.gui.TvModalAppearance
 import org.w3c.dom.Element
 
 class TvSecondaryDialogsTest {
@@ -14,14 +15,14 @@ class TvSecondaryDialogsTest {
         .first { it.resolve("res").isDirectory }
 
     @Test
-    fun directContextSheetUsesGlassRowsWithASeparateDestructiveState() {
+    fun contextSheetUsesOnePanelWithWhiteFocusForEveryAction() {
         val code = source("dialogs/ContextSheet")
         usesTvModal(code)
-        assertTrue("applyTvModalListRow()" in code && "TvModalAction.DANGER" in code)
+        assertTrue("applyTvModalListRow()" in code && "binding.ctxList.applyTvModalGroup()" in code)
         assertTrue(code.indexOf("menuItems = populateMenuItems") < code.indexOf("binding.ctxList.adapter ="))
         val tvBranch = code.substringAfter("val danger = menuItems[position].id == CTX_DELETE")
             .substringBefore("companion object")
-        assertTrue("R.color.tv_player_text" in tvBranch && "R.color.tv_player_danger" in tvBranch)
+        assertTrue("R.color.tv_player_text" in tvBranch && "tvModalRowInk" in tvBranch)
         assertNoLegacyColors(tvBranch)
     }
 
@@ -35,6 +36,24 @@ class TvSecondaryDialogsTest {
         val rows = source("dialogs/SubtitlesAdapter")
         assertTrue("R.color.tv_player_copper" in rows && "itemView.isSelected = subtitleItem?.state == State.Downloaded" in rows)
         assertNoLegacyColors(code + rows + source("view/LanguageSelector"))
+    }
+
+    @Test
+    fun subtitleResultRowsAndDeleteActionsHaveRoomInsideTheirContainers() {
+        val subtitles = source("dialogs/SubtitleDownloaderDialogFragment").substringAfter("private fun createTvSearchView")
+        assertTrue("listOf(binding.subsDownloadList, binding.subsHistoryList)" in subtitles)
+        val horizontal = Regex("val horizontal = context.drawerPx\\((\\d+)\\)").find(subtitles)!!.groupValues[1].toInt()
+        val vertical = Regex("val vertical = context.drawerPx\\((\\d+)\\)").find(subtitles)!!.groupValues[1].toInt()
+        assertTrue((720 - 2 * horizontal) * .009f < horizontal)
+        assertTrue(vertical >= 6)
+        assertTrue("list.setPaddingRelative(horizontal, vertical, horizontal, vertical)" in subtitles)
+
+        val layout = xml("layout/tv_dialog_confirm_delete.xml")
+        val row = elementWithId(layout, "Button", "delete_button").parentNode as Element
+        for (edge in listOf("Start", "End")) assertEquals("10dp", row.getAttribute("android:padding$edge"))
+        for (edge in listOf("Top", "Bottom")) assertEquals("6dp", row.getAttribute("android:padding$edge"))
+        assertEquals("false", row.getAttribute("android:clipChildren"))
+        assertEquals("false", row.getAttribute("android:clipToPadding"))
     }
 
     @Test
@@ -118,29 +137,39 @@ class TvSecondaryDialogsTest {
     }
 
     @Test
-    fun sharedModalKeepsTheActivityTokenAndLiquidObsidianTokens() {
+    fun activityOwnsTheWindowAndModalBlurSkipsVideoSurfaces() {
         val bottomSheet = source("dialogs/VLCBottomSheetDialogFragment")
-        assertTrue("TvModalDialog(requireActivity(), width)" in bottomSheet)
+        assertTrue("TvModalDialog(requireActivity(), tvModalWidth ?: 620)" in bottomSheet)
         assertTrue("BottomSheetDialog(requireActivity(), R.style.Theme_CineVault_Tv_BottomSheet)" in bottomSheet)
         val modal = source("TvModalDialog")
         assertTrue("AppCompatDialog(activity, R.style.Theme_CineVault_Tv_Modal)" in modal)
         assertTrue("val safeInset = context.drawerPx(48)" in modal)
-        assertTrue("R.color.tv_player_top_scrim" in modal && "setBackgroundResource(R.drawable.tv_drawer_surface)" in modal)
+        assertTrue("R.color.tv_player_top_scrim" in modal && "background = context.tvModalPanel()" in modal)
 
-        val palette = xml("values/tv_player_palette.xml").getElementsByTagName("color")
-        val values = (0 until palette.length).map { palette.item(it) as Element }
-            .associate { it.getAttribute("name") to it.textContent.trim() }
-        val expected = mapOf(
-            "onyx" to "#080A0F", "glass" to "#141821", "rim" to "#1CFFFFFF", "glass_focus" to "#1F2636",
-            "copper" to "#7EB6FF", "text" to "#F5F7FA", "text_muted" to "#A4B0C2",
-            "text_weak" to "#6C778A", "danger" to "#F26D7D", "danger_surface" to "#2D171C",
-        )
-        expected.forEach { (name, value) -> assertEquals(name, value, values["tv_player_$name"]) }
+        assertTrue("activity !is VideoPlayerActivity" in modal)
+        assertTrue("TvDialogBlurHelper.modalFrame(activity, panel, widthDp)" in modal)
+        assertTrue("TvDialogBlurHelper.applyWindow(window)" in modal)
+    }
 
-        val chrome = source("TvDialogChrome").substringAfter("enum class TvModalAction")
-        assertTrue("TvFrostedGlass.drawable(context, level" in chrome && "TvGlassLevel.BUTTON" in chrome)
-        assertTrue("TvGlassTone.DANGER" in chrome && "TvGlassLevel.TROUGH" in chrome)
-        assertNoLegacyColors(chrome + modal)
+    @Test
+    fun modalActionsUseExactFocusColorsAndKeepTheDestructiveTextLegible() {
+        val colors = TvModalAppearance
+        assertEquals(0x1FFFFFFF, colors.actionSurface(focused = false, danger = false))
+        assertEquals(0xFFFFFFFF.toInt(), colors.actionSurface(focused = true, danger = false))
+        assertEquals(0xFF0A0C10.toInt(), colors.actionInk(focused = true, danger = false))
+        assertEquals(0x2EF26D7D, colors.actionSurface(focused = false, danger = true))
+        assertEquals(0xFFFF8B99.toInt(), colors.actionInk(focused = false, danger = true))
+        assertEquals(0xFFF25468.toInt(), colors.actionSurface(focused = true, danger = true))
+        assertEquals(0xFFFFFFFF.toInt(), colors.actionInk(focused = true, danger = true))
+        assertEquals(0x0CFFFFFF, colors.GROUP)
+        assertEquals(0x14FFFFFF, colors.INPUT)
+
+        val chrome = source("TvDialogChrome")
+        assertTrue("context.modalShape(InfuseTokens.FOCUS_WHITE, 14f)" in chrome)
+        assertTrue("InfuseFocusAnimator.applyGroupedRowLift" in chrome)
+        assertTrue("y + 1f" in chrome)
+        assertTrue("boxStrokeWidth = 0" in chrome)
+        assertTrue("boxStrokeWidthFocused = (1.5f" in chrome)
     }
 
     private fun usesTvModal(code: String) {

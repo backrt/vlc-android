@@ -10,9 +10,9 @@ import org.videolan.medialibrary.media.Storage
 import java.io.File
 import java.util.Locale
 
-internal const val BrowserListWeight = .66f
-internal const val BrowserRowGap = 6
-internal const val BrowserListInset = 4
+internal const val BrowserListWeight = .64f
+internal const val BrowserRowGap = 0
+internal const val BrowserListInset = 8
 internal fun browserRowHeight(bodyHeight: Float): Float =
     ((bodyHeight - 2 * BrowserListInset - 7 * BrowserRowGap) / 8).coerceIn(42f, 74f)
 

@@ -8,11 +8,11 @@ import org.videolan.television.ui.TvRoute
 
 class MainTabContentSpacingTest {
     @Test
-    fun allFivePrimaryTabsStartAtTheSecondaryHeaderBaseline() {
-        val tabs = listOf(TvRoute.Home, TvRoute.Video, TvRoute.Audio, TvRoute.Browse, TvRoute.Streams)
-        assertEquals(tabs, TvRoute.topLevel)
+    fun homeAndLibrarySectionsKeepTheContentBaseline() {
+        val sections = listOf(TvRoute.AllLibrary, TvRoute.Video, TvRoute.Audio, TvRoute.Browse, TvRoute.Streams)
+        assertEquals(24, TvRoute.Home.contentTopGapDp())
         assertEquals(34, MainTabContentGapDp)
-        tabs.forEach { assertEquals(it.name, MainTabContentGapDp, it.contentTopGapDp()) }
+        sections.forEach { assertEquals(it.name, MainTabContentGapDp, it.contentTopGapDp()) }
     }
 
     @Test
@@ -23,8 +23,10 @@ class MainTabContentSpacingTest {
 
         val filterHeader = nativeSource("FilterPaneView.kt").substringAfter("addView(header,").substringBefore("addView(content,")
         assertFalse("topMargin" in filterHeader)
-        assertFalse("setPadding" in nativeSource("HomeGridView.kt"))
-        assertTrue("addView(controls, LayoutParams(0, WRAP_CONTENT, Gravity.TOP or Gravity.START))" in nativeSource("HomeHeroHeaderView.kt"))
+        val home = nativeSource("HomeGridView.kt")
+        assertTrue(": VerticalGridView(context)" in home)
+        assertTrue("InfuseTokens.SCREEN_MARGIN_H" in home)
+        assertFalse("HomeHero" in home)
         assertTrue("setPaddingRelative(context.dp(35), 0," in main.substringAfter("private class EmbeddedStreamPane"))
     }
 }

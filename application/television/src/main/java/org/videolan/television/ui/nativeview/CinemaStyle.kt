@@ -1,5 +1,7 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.ClipDrawable
 import org.videolan.vlc.gui.tv.glass.TvGlassTone
@@ -17,11 +19,11 @@ import android.widget.TextView
 import kotlin.math.roundToInt
 
 internal object CinemaStyle {
-    val Canvas = 0xFF080A0F.toInt()
+    const val Canvas = TvFrostedGlass.CANVAS
     val Glass = 0xFF141821.toInt()
     val Raised = 0xFF1F2636.toInt()
     val Depth = 0xFF0D1017.toInt()
-    const val Rim = 0x1CFFFFFF
+    const val Rim = TvFrostedGlass.CARD_RIM
     val Accent = 0xFF7EB6FF.toInt()
     val AccentLight = 0xFFA8CCFF.toInt()
     val AccentSurface = 0xFF1B283D.toInt()
@@ -113,4 +115,13 @@ internal fun Context.cinemaButton(
     setTextColor(TvFrostedGlass.buttonText(currentTextColor, CinemaStyle.AccentLight))
     useCinemaFocus()
     setOnClickListener { onClick() }
+}
+
+internal fun Context.infuseButton(
+    label: CharSequence,
+    primary: Boolean = false,
+    normalColor: Int = if (primary) InfuseTokens.SELECTED_SUBTLE else InfuseTokens.GHOST_SURFACE,
+    onClick: () -> Unit,
+) = cinemaButton(label, onClick = onClick).apply {
+    styleInfuseControl(normalColor)
 }

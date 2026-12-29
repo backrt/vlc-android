@@ -23,7 +23,7 @@
     <color name="tv_player_text">#F5F7FA</color>
     <color name="tv_player_text_muted">#A4B0C2</color>
     <color name="tv_player_tab_idle">@color/tv_player_text_muted</color>
-    <color name="tv_player_rim">#1CFFFFFF</color>
+    <color name="tv_player_rim">#11FFFFFF</color>
     <color name="tv_player_specular">@color/tv_player_rim</color>
     <color name="tv_player_rail">@color/tv_player_depth</color>
     <color name="tv_player_top_scrim">#C4080A0F</color>

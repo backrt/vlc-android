@@ -25,6 +25,7 @@ import org.videolan.tools.Settings
 import org.videolan.tools.putSingle
 import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.gui.helpers.DefaultPlaybackAction
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import org.videolan.vlc.gui.helpers.DefaultPlaybackActionMediaType
 import org.videolan.vlc.media.MediaUtils
 import org.videolan.vlc.media.PlaylistManager
@@ -40,14 +41,20 @@ internal abstract class MediaFilterPane(
     labels: List<CharSequence>,
     initial: Int,
     onUp: () -> Boolean,
-) : FilterPaneView(activity, labels, initial, onUp, CinemaCatalogInsetDp, CinemaCatalogTopInsetDp) {
+) : FilterPaneView(activity, labels, initial, onUp, CinemaCatalogInsetDp, CinemaCatalogTopInsetDp, infuse = true) {
     protected val settings = Settings.getInstance(activity)
 
     protected fun addMediaTools(resumeType: Int?) {
         val options = activity.cinemaHeaderAction(activity.getString(R.string.display_settings), R.drawable.ic_display_settings) {}
+        options.styleInfuseControl()
         options.setOnClickListener { catalog()?.showSettings(options) }
         addHeaderAction(options)
+        val sort = activity.cinemaHeaderIconAction(R.drawable.ic_sort, R.string.sortby) {}
+        sort.styleInfuseControl()
+        sort.setOnClickListener { catalog()?.showSort(sort) }
+        addHeaderAction(sort, activity.dp(CinemaTabHeaderStyle.ActionHeightDp))
         val more = activity.cinemaHeaderIconAction(R.drawable.ic_nav_more, R.string.more) {}
+        more.styleInfuseControl()
         more.setOnClickListener {
             CinemaOptionsDialog.show(activity, activity.getString(R.string.more), more::requestCinemaNativeFocus) { dialog, column ->
                 if (resumeType != null) column.addCinemaOption(activity.cinemaButton(activity.getString(R.string.tv_cinema_continue_playing)) {

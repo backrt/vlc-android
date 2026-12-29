@@ -1,6 +1,9 @@
 package org.videolan.television.viewmodel
 
 import android.app.Application
+import android.util.LruCache
+import kotlinx.coroutines.CancellationException
+import org.videolan.libvlc.interfaces.IMedia
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -22,7 +25,6 @@ import org.videolan.resources.util.getFromMl
 import org.videolan.television.metadata.ArtworkRole
 import org.videolan.television.metadata.MediaArtwork
 import org.videolan.television.metadata.MediaMetadataProvider
-import org.videolan.television.metadata.MediaPresentation
 import org.videolan.television.metadata.PosterMetadataRepository
 import org.videolan.television.ui.nativeview.CinemaShelfCard
 import org.videolan.television.ui.nativeview.cardMetadata
@@ -32,6 +34,7 @@ import org.videolan.television.ui.nativeview.posterInput
 import org.videolan.television.util.homeMediaKey
 import org.videolan.tools.PLAYBACK_HISTORY
 import org.videolan.tools.Settings
+import org.videolan.vlc.getAllTracks
 import org.videolan.vlc.util.Permissions
 
 @HiltViewModel
@@ -48,8 +51,7 @@ class HomeViewModel @Inject constructor(
     private val _libraryState = MutableStateFlow(HomeLibraryState())
     val libraryState = _libraryState.asStateFlow()
 
-    private val _hero = MutableStateFlow<HomeHeroState?>(null)
-    val hero = _hero.asStateFlow()
+    private val focusedTracks = LruCache<String, List<TrackData>>(24)
 
     private val libraryListener = object : Medialibrary.MediaCb, Medialibrary.AlbumsCb, Medialibrary.HistoryCb {
         override fun onMediaAdded() = requestRefresh()
@@ -116,6 +118,8 @@ class HomeViewModel @Inject constructor(
                     songs = getPagedAudio(Medialibrary.SORT_DEFAULT, false, false, false, LANE_LIMIT, 0)
                         .filterNotNull(),
                     loading = false,
+                    videoCount = videoCount,
+                    albumCount = albumsCount,
                 )
             }
         }
@@ -125,7 +129,7 @@ class HomeViewModel @Inject constructor(
 
     internal val metadataVersion = posters.metadataVersionFlow
 
-    internal fun posterCardMetadata(item: MediaLibraryItem) = item.posterInput()?.let(posters::cardMetadata)
+    internal suspend fun posterCardMetadata(item: MediaLibraryItem) = item.posterInput()?.let { posters.cardMetadata(it) }
 
     internal fun enqueuePosters(state: HomeLibraryState) {
         (state.continueWatching + state.videos).mapNotNull { it.posterInput() }.forEach(posters::enqueueIfNeeded)
@@ -135,31 +139,24 @@ class HomeViewModel @Inject constructor(
         if (card.artworkRole == null) metadata.loadArtwork(item, ArtworkRole.Thumbnail, pixels)
         else metadata.loadVideoCardArtwork(item, card, pixels)
 
-    suspend fun selectHero(
-        media: MediaWrapper?,
-        allowResume: Boolean,
-        targetPixels: Int,
-        awaitIdle: suspend () -> Unit,
-    ) {
-        if (media == null) {
-            _hero.value = null
-            return
-        }
+    internal suspend fun loadFocusedArtwork(media: MediaWrapper): MediaArtwork? =
+        metadata.loadArtwork(media, ArtworkRole.Backdrop, 480) ?: media.catalogArtwork(wide = true)
 
-        val details = HomeHeroDetails(media, metadata.describe(media), allowResume)
-        val previous = _hero.value
-        val sameSelection = previous?.details?.media?.homeMediaKey() == media.homeMediaKey()
-        if (sameSelection) _hero.value = HomeHeroState(details, previous?.artwork)
-        val isFirstArtwork = previous?.artwork == null
-        val preview = if (isFirstArtwork) metadata.loadArtwork(media, ArtworkRole.Backdrop, 320) else null
-        if (preview != null && isFirstArtwork) {
-            awaitIdle()
-            _hero.value = HomeHeroState(details, preview)
+    internal suspend fun focusedVideoTrack(media: MediaWrapper): TrackData? {
+        if (media.uri.scheme !in setOf("file", "content")) return null
+        val key = "${media.homeMediaKey()}:${media.length}:${media.lastModified}"
+        focusedTracks.get(key)?.let { return it.firstOrNull() }
+        val track = withContext(Dispatchers.IO) {
+            try {
+                parseTvMedia(app, media) { it.getAllTracks().firstOrNull { track -> track.type == IMedia.Track.Type.Video }?.toTrackData() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
         }
-        val fullArtwork = metadata.loadArtwork(media, ArtworkRole.Backdrop, targetPixels)
-            ?: media.catalogArtwork(wide = true)?.takeIf { it.bitmap.width > it.bitmap.height }
-        awaitIdle()
-        _hero.value = HomeHeroState(details, fullArtwork ?: preview)
+        focusedTracks.put(key, listOfNotNull(track))
+        return track
     }
 
     private companion object {
@@ -179,7 +176,7 @@ internal class HomeSnapshots<F> {
 }
 
 private fun HomeLibraryState.fingerprint() = HomeLibraryFingerprint(
-    loading,
+    loading, videoCount, albumCount,
     listOf(continueWatching, videos, albums, artists, songs).map { lane ->
         lane.map { item ->
             val video = item as? MediaWrapper
@@ -192,7 +189,9 @@ private fun HomeLibraryState.fingerprint() = HomeLibraryFingerprint(
     },
 )
 
-private data class HomeLibraryFingerprint(val loading: Boolean, val lanes: List<List<HomeItemFingerprint>>)
+private data class HomeLibraryFingerprint(
+    val loading: Boolean, val videoCount: Int, val albumCount: Int, val lanes: List<List<HomeItemFingerprint>>,
+)
 
 private data class HomeItemFingerprint(
     val key: String,
@@ -217,20 +216,9 @@ data class HomeLibraryState(
     val revision: Long = 0,
     val artists: List<Artist> = emptyList(),
     val songs: List<MediaWrapper> = emptyList(),
+    val videoCount: Int = videos.size,
+    val albumCount: Int = albums.size,
 )
-
-data class HomeHeroState(
-    val details: HomeHeroDetails,
-    val artwork: MediaArtwork?,
-)
-
-data class HomeHeroDetails(
-    val media: MediaWrapper,
-    val metadata: MediaPresentation,
-    val allowResume: Boolean,
-) {
-    val remainingMs get() = if (allowResume && media.resumeProgress != null) media.length - media.displayTime else null
-}
 
 val MediaWrapper.resumeProgress: Float?
     get() = if (displayTime > 0 && displayTime < length) (displayTime.toDouble() / length).toFloat() else null

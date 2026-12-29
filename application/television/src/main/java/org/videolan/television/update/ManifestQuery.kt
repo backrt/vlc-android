@@ -73,7 +73,7 @@ internal class ManifestQuery(
         var failure: Throwable? = null
         var best: ManifestMatch? = null
 
-        fun race(group: List<URI>, end: Long): ManifestMatch? {
+        fun race(group: List<URI>, end: Long, official: Boolean = false): ManifestMatch? {
             val completion = ExecutorCompletionService<Result<ManifestMatch>>(executor)
             val attempts = mutableListOf<Attempt>()
             fun start(source: URI) {
@@ -89,11 +89,9 @@ internal class ManifestQuery(
                 if (error != null && failure?.updateError() != UpdateError.INCOMPATIBLE) failure = error
                 val match = result.getOrNull() ?: return null
                 val version = match.value.artifact.versionCode
-                if (version > installedVersionCode) return match
+                if (official || version > installedVersionCode) return match
                 val previous = best
-                if (previous == null || version > previous.value.artifact.versionCode ||
-                    version == previous.value.artifact.versionCode &&
-                    trustedManifestSource(match.source) && !trustedManifestSource(previous.source)) {
+                if (previous == null || version > previous.value.artifact.versionCode) {
                     best = match
                 }
                 return null
@@ -119,15 +117,16 @@ internal class ManifestQuery(
             }
         }
 
-        val first = sources.take(2)
-        val firstEnd = if (first.size == 1) deadline else minOf(deadline, deadlineAfter(pairMillis))
-        race(first, firstEnd)?.let { return it }
-        for (index in 2 until sources.size) {
+        // Fastly and proxies may have newer-looking data. A successful GitHub response sets the version and hash.
+        val (official, mirrors) = sources.partition(::trustedManifestSource)
+        official.chunked(2).forEach { group ->
+            val end = if (mirrors.isEmpty()) deadline else minOf(deadline, deadlineAfter(pairMillis))
+            race(group, end, official = true)?.let { return it }
+        }
+        for (source in mirrors) {
             if (remainingMillis(deadline) == 0L) break
-            val source = sources[index]
             val budget = if (manifestProxyPrefix(source) == null) cdnMillis else proxyMillis
-            val end = if (index == sources.lastIndex) deadline else minOf(deadline, deadlineAfter(budget))
-            race(listOf(source), end)?.let { return it }
+            race(listOf(source), minOf(deadline, deadlineAfter(budget)))?.let { return it }
         }
         return best ?: throw (failure ?: SocketTimeoutException("Update check timed out"))
     }

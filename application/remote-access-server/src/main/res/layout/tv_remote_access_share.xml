@@ -80,7 +80,10 @@
 
                 <TextView
                         android:id="@+id/tv_remote_access_toggle"
-                        style="@style/VlcTvRemoteAccessAction" />
+                        style="@style/VlcTvRemoteAccessAction"
+                        android:maxWidth="240dp"
+                        android:maxLines="2"
+                        android:ellipsize="end" />
             </LinearLayout>
 
             <LinearLayout
@@ -98,6 +101,8 @@
                         android:id="@+id/tv_remote_access_links"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
                         android:orientation="vertical" />
             </LinearLayout>
 

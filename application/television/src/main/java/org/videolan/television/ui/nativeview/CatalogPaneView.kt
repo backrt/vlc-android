@@ -1,5 +1,7 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -18,10 +20,14 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.paging.LoadState
 import androidx.recyclerview.widget.DiffUtil
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.videolan.medialibrary.interfaces.Medialibrary
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.television.R
@@ -144,16 +150,19 @@ internal class CatalogPaneView(
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(context.dp(20), context.dp(14), context.dp(20), context.dp(16))
-        background = CinemaStyle.card(context, 18f)
+        background = InfuseSurfaceDrawables(context).groupedPanel(18f)
         addView(stateTitle)
         addView(stateHint, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = context.dp(6) })
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER
             for (button in listOf(browse, directories, permission, retry)) {
+                button.styleInfuseControl()
                 addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, context.dp(38)).apply { marginStart = context.dp(6) })
             }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) })
     }
+
+    private val posterProjection = Mutex()
 
     init {
         addView(grid, LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -223,9 +232,13 @@ internal class CatalogPaneView(
         )
     }
 
-    private fun submitPosterTiles(refreshExisting: Boolean) {
-        val next = if (posters == null) baseTiles else
-            posterTileMetadata.project(baseTiles, mediaInputs, refreshExisting, posters::cardMetadata)
+    private suspend fun submitPosterTiles(refreshExisting: Boolean) = posterProjection.withLock {
+        val source = baseTiles
+        val inputs = mediaInputs
+        val next = if (posters == null) source else withContext(Dispatchers.Default) {
+            posterTileMetadata.project(source, inputs, refreshExisting, posters::cardMetadata)
+        }
+        if (source !== baseTiles) return@withLock
         if (next != displayedTiles || showingDemo) {
             displayedTiles = next
             grid.update(next, memory)
@@ -282,7 +295,9 @@ internal class CatalogPaneView(
         return super.dispatchKeyEvent(event)
     }
 
-    fun showSettings(origin: View) {
+    fun showSort(origin: View) = showSettings(origin, sortOnly = true)
+
+    fun showSettings(origin: View, sortOnly: Boolean = false) {
         val currentProvider = provider
         val playbackType = entry.defaultPlaybackActionMediaType
         val actions = playbackType.getDefaultPlaybackActions(settings)
@@ -324,7 +339,9 @@ internal class CatalogPaneView(
         }
         dialog = DisplaySettings.show(
             activity, origin, Sorts.filter(currentProvider::canSortBy), currentProvider.sort, currentProvider.desc,
-            toggles = toggles, choices = choices,
+            toggles = if (sortOnly) emptyList() else toggles,
+            title = if (sortOnly) R.string.sortby else R.string.display_settings,
+            choices = if (sortOnly) emptyList() else choices,
         ) { sort, descending ->
             currentProvider.sort = sort
             currentProvider.desc = descending

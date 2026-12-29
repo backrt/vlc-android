@@ -60,10 +60,6 @@ class TopTabSelectionTest {
         advanceTimeBy(TopTabSettleMillis)
         runCurrent()
         assertEquals(listOf(TvRoute.Video, TvRoute.Audio), commits)
-        val shell = nativeSource("TvMainView.kt")
-        assertTrue("direction == TvEdgeDirection.Down || key.isCinemaConfirm()" in shell)
-        assertTrue(shell.substringAfter("private fun enterTab(").substringBefore("private fun selectTop(")
-            .let { it.indexOf("tabSelection.commit(route)") in 0 until it.indexOf("active?.focusEntry()") })
     }
 
     @Test

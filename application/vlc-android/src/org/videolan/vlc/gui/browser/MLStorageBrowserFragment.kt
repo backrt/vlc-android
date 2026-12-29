@@ -24,6 +24,7 @@
 
 package org.videolan.vlc.gui.browser
 
+import android.app.Dialog
 import android.content.DialogInterface
 import android.os.Bundle
 import android.text.InputType
@@ -44,8 +45,11 @@ import org.videolan.medialibrary.media.Storage
 import org.videolan.tools.NetworkMonitor
 import org.videolan.tools.setGone
 import org.videolan.tools.stripTrailingSlash
+import org.videolan.tools.Settings
 import org.videolan.vlc.R
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
+import org.videolan.vlc.gui.applyTvModalInput
+import org.videolan.vlc.gui.showTvModalMessage
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.databinding.BrowserItemBinding
 import org.videolan.vlc.gui.AudioPlayerContainerActivity
 import org.videolan.vlc.gui.BaseFragment
@@ -77,7 +81,7 @@ class MLStorageBrowserFragment : BaseFragment(), IStorageFragmentDelegate by Sto
     private lateinit var networkViewModel: BrowserModel
     private lateinit var storageBrowserAdapter: StorageBrowserAdapter
 
-    private var alertDialog: AlertDialog? = null
+    private var alertDialog: Dialog? = null
 
     override fun getTitle() = getString(if (arguments?.getBoolean(FROM_ONBOARDING, false) == true) R.string.medialibrary_directories else  R.string.directories_summary)
 
@@ -167,9 +171,9 @@ class MLStorageBrowserFragment : BaseFragment(), IStorageFragmentDelegate by Sto
     }
 
     private fun applyTvStorageSection(entry: TitleListView) {
-        entry.findViewById<View>(R.id.title_content).background = TvFrostedGlass.drawable(entry.context)
+        entry.findViewById<View>(R.id.title_content).background = null
         entry.findViewById<TextView>(R.id.title).apply {
-            setTextColor(context.getColor(R.color.tv_player_text_muted))
+            setTextColor(InfuseTokens.TEXT_SECONDARY)
             textSize = 16f
         }
         entry.list.applyTvStorageList()
@@ -219,15 +223,9 @@ class MLStorageBrowserFragment : BaseFragment(), IStorageFragmentDelegate by Sto
     }
 
     internal fun showAddDirectoryDialog() {
-        val context = activity
-        val builder = AlertDialog.Builder(context!!)
-        val input = AppCompatEditText(context)
-        input.inputType = InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        builder.setTitle(R.string.add_custom_path)
-        builder.setMessage(R.string.add_custom_path_description)
-        builder.setView(input)
-        builder.setNegativeButton(R.string.cancel) { _, _ -> }
-        builder.setPositiveButton(R.string.ok, DialogInterface.OnClickListener { _, _ ->
+        val activity = requireActivity()
+        val input = AppCompatEditText(activity).apply { inputType = InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS }
+        val savePath = DialogInterface.OnClickListener { _, _ ->
             val path = input.text.toString().trim { it <= ' ' }
             val f = File(path)
             if (!f.exists() || !f.isDirectory) {
@@ -239,8 +237,23 @@ class MLStorageBrowserFragment : BaseFragment(), IStorageFragmentDelegate by Sto
                 localViewModel.addCustomDirectory(f.canonicalPath).join()
                 localViewModel.browseRoot()
             }
-        })
-        alertDialog = builder.show()
+        }
+        alertDialog = if (Settings.showTvUi) {
+            input.applyTvModalInput()
+            input.minHeight = (48 * input.resources.displayMetrics.density).toInt()
+            activity.showTvModalMessage(
+                getText(R.string.add_custom_path), getText(R.string.add_custom_path_description),
+                R.string.ok, extra = input,
+            ) { savePath.onClick(it, DialogInterface.BUTTON_POSITIVE) }
+        } else {
+            AlertDialog.Builder(activity)
+                .setTitle(R.string.add_custom_path)
+                .setMessage(R.string.add_custom_path_description)
+                .setView(input)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.ok, savePath)
+                .show()
+        }
     }
 
     private fun getBrowserContainer(isNetwork: Boolean) = object : BrowserContainer<MediaLibraryItem> {

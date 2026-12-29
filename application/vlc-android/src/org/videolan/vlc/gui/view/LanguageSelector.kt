@@ -41,9 +41,10 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.TvModalDialog
 import org.videolan.vlc.gui.addTvModalSection
-import org.videolan.vlc.gui.applyTvModalButton
 import org.videolan.vlc.gui.applyTvModalCheckBox
+import org.videolan.vlc.gui.applyTvModalGroup
 import org.videolan.vlc.gui.tvModalButton
+import org.videolan.vlc.gui.tvModalActions
 import org.videolan.vlc.gui.tvModalColumn
 import org.videolan.vlc.gui.tvModalTitle
 
@@ -131,6 +132,8 @@ class LanguageSelector: ConstraintLayout, DialogInterface.OnDismissListener, Dia
             layoutManager = LinearLayoutManager(context)
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             adapter = TvLanguagesAdapter()
+            applyTvModalGroup()
+            setPaddingRelative(context.drawerPx(10), context.drawerPx(8), context.drawerPx(10), context.drawerPx(8))
         }
         val content = context.tvModalColumn().apply {
             addTvModalSection(context.tvModalTitle(resources.getString(R.string.language)))
@@ -138,8 +141,7 @@ class LanguageSelector: ConstraintLayout, DialogInterface.OnDismissListener, Dia
                 topMargin = context.drawerPx(12)
             })
             val done = context.tvModalButton(R.string.done) { dialog.dismiss() }
-            done.applyTvModalButton()
-            addTvModalSection(done, 12)
+            addTvModalSection(context.tvModalActions(done), 12)
         }
         dialog.setContentView(content)
         dialog.setOnDismissListener {

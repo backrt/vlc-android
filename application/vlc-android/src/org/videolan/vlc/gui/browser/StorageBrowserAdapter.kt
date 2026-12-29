@@ -23,11 +23,10 @@
 
 package org.videolan.vlc.gui.browser
 
-import org.videolan.vlc.gui.tv.glass.TvGlassLevel
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlassDrawable
+import org.videolan.vlc.gui.view.InfuseListDecoration
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.content.Context
-import android.graphics.Rect
 import android.net.Uri
 import android.view.KeyEvent
 import android.view.View
@@ -64,23 +63,18 @@ class StorageBrowserAdapter(browserContainer: BrowserContainer<MediaLibraryItem>
     var bannedFolders: List<String> = listOf()
     private var updateJob : Job? = null
 
-    private val tvSpacing = object : RecyclerView.ItemDecoration() {
-        override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
-            val gap = parent.context.storagePx(3)
-            outRect.set(0, gap, 0, gap)
-        }
-    }
+    private val tvGroups = InfuseListDecoration()
 
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
         super.onAttachedToRecyclerView(recyclerView)
         if (tvStorage) {
             recyclerView.applyTvStorageList()
-            recyclerView.addItemDecoration(tvSpacing)
+            recyclerView.addItemDecoration(tvGroups)
         }
     }
 
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
-        recyclerView.removeItemDecoration(tvSpacing)
+        recyclerView.removeItemDecoration(tvGroups)
         super.onDetachedFromRecyclerView(recyclerView)
     }
 
@@ -98,17 +92,16 @@ class StorageBrowserAdapter(browserContainer: BrowserContainer<MediaLibraryItem>
         val context = view.context
         view.applyTvStorageChevron()
         view.minimumHeight = context.storagePx(52)
+        view.animateTvStorageRow { focused -> applyTvStorageRowColors(focused, row.title, row.text) }
         view.setPaddingRelative(context.storagePx(8), 0, context.storagePx(30), 0)
         val checkbox = row.browserCheckbox
         checkbox.tvStoragePalette = true
         checkbox.setContentDescription(context.getString(R.string.tv_storage_select_folder))
         checkbox.isFocusable = true
-        checkbox.applyTvStorageFocus(8)
+        checkbox.styleInfuseControl(normalColor = 0, cornerDp = 8f)
         val ban = row.banIcon
-        ban.applyTvStorageFocus(8, TvGlassLevel.BUTTON)
-        ban.imageTintList = TvFrostedGlass.buttonText(context.getColor(R.color.tv_player_text_muted))
-        row.moreIcon.applyTvStorageFocus(8, TvGlassLevel.BUTTON)
-        row.moreIcon.imageTintList = TvFrostedGlass.buttonText()
+        ban.styleInfuseControl(normalColor = InfuseTokens.CANVAS, cornerDp = 8f)
+        row.moreIcon.styleInfuseControl(normalColor = InfuseTokens.CANVAS, cornerDp = 8f)
 
         view.setOnKeyListener { _, key, event ->
             moveStorageFocus(view, key, event, forward = true) {
@@ -161,13 +154,9 @@ class StorageBrowserAdapter(browserContainer: BrowserContainer<MediaLibraryItem>
             vh.bindingContainer.setCheckEnabled(!browserContainer.scannedDirectory)
             if (tvStorage) {
                 val row = vh.bindingContainer
-                val context = vh.itemView.context
                 row.binding.executePendingBindings()
-                // The shared row binding applies its phone background during the first bind.
-                if (row.container.background !is TvFrostedGlassDrawable) row.container.applyTvStorageFocus(12)
+                row.container.bindTvStorageRowSurface(row.title, row.text)
                 row.moreIcon.isFocusable = hasContextMenu
-                row.title.setTextColor(context.getColor(if (banned) R.color.tv_player_text_weak else R.color.tv_player_text))
-                row.text.setTextColor(context.getColor(R.color.tv_player_text_muted))
             }
             if ((AndroidDevices.isTv || tvStorage) && !browserContainer.isRootDirectory) {
                 vh.bindingContainer.banIcon.visibility = View.VISIBLE

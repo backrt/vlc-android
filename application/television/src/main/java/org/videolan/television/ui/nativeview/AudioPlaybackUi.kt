@@ -1,5 +1,7 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.app.Dialog
 import android.net.Uri
 import android.support.v4.media.session.PlaybackStateCompat
@@ -402,7 +404,7 @@ internal class AudioPlaybackUi(
             (lyrics.ifEmpty { listOf(activity.getString(R.string.tv_audio_lyrics_unavailable)) }).forEach {
                 column.addCinemaOption(activity.cinemaText(it).apply {
                     useCinemaFocus()
-                    background = CinemaStyle.focusBackground(context)
+                    styleInfuseControl(normalColor = 0, cornerDp = 14f, scale = 1.018f)
                     setPadding(context.dp(8), context.dp(6), context.dp(8), context.dp(6))
                 })
             }
@@ -507,7 +509,9 @@ internal class AudioPlaybackUi(
         val activity: AudioPlayerActivity, val dialog: Dialog, val column: android.widget.LinearLayout,
     ) {
         fun action(label: Int, icon: Int, run: () -> Unit) {
-            column.addCinemaOption(activity.cinemaOption(activity.getString(label), icon) { dialog.dismiss(); run() })
+            val row = activity.cinemaOption(activity.getString(label), icon) { dialog.dismiss(); run() }
+            row.styleInfuseControl(InfuseTokens.GHOST_SURFACE, cornerDp = 14f, scale = 1.018f)
+            column.addCinemaOption(row)
         }
     }
 }

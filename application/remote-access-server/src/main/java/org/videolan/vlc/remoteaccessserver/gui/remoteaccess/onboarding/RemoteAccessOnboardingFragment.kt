@@ -31,7 +31,9 @@ import android.widget.TextView
 import android.view.accessibility.AccessibilityEvent
 import androidx.fragment.app.Fragment
 import org.videolan.tools.Settings
+import org.videolan.vlc.gui.applyTvModalAction
 import org.videolan.vlc.gui.tvUiInflater
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.remoteaccessserver.R
 import org.videolan.vlc.util.isTalkbackIsEnabled
 
@@ -57,9 +59,9 @@ abstract class RemoteAccessOnboardingFragment: Fragment() {
             textSize = 17f
             setTextColor(context.getColor(R.color.tv_player_text_muted))
         }
-        body.findViewById<View>(R.id.browser_link)?.setBackgroundResource(org.videolan.resources.R.drawable.tv_glass_pill_accent)
+        body.findViewById<View>(R.id.browser_link)?.let { if (it.isClickable) it.applyTvModalAction() }
         listOf(R.id.medialibrary, R.id.files, R.id.playback).forEach {
-            body.findViewById<View>(it)?.setBackgroundResource(org.videolan.resources.R.drawable.tv_glass_card_normal)
+            body.findViewById<View>(it)?.background = InfuseSurfaceDrawables(body.context).groupedPanel(14f)
         }
     }
 

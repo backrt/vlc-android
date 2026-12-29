@@ -77,6 +77,7 @@ import org.videolan.tools.PREF_AUDIOPLAYER_TIPS_SHOWN
 import org.videolan.tools.Settings
 import org.videolan.tools.dp
 import org.videolan.tools.setVisibility
+import android.app.Dialog
 import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.ExternalMonitor
 import org.videolan.vlc.MediaParsingService
@@ -140,7 +141,7 @@ open class AudioPlayerContainerActivity : BaseActivity(), KeycodeListener, Sched
     val playlistTipsDelegate: AudioPlaylistTipsDelegate by lazy(LazyThreadSafetyMode.NONE) { AudioPlaylistTipsDelegate(this) }
     private val playerKeyListenerDelegate: PlayerKeyListenerDelegate by lazy(LazyThreadSafetyMode.NONE) { PlayerKeyListenerDelegate(this@AudioPlayerContainerActivity) }
     val shownTips = ArrayList<Int>()
-    private var currentConfirmationDialog: AlertDialog? = null
+    private var currentConfirmationDialog: Dialog? = null
 
     protected val currentFragment: Fragment?
         get() = supportFragmentManager.findFragmentById(R.id.fragment_placeholder)
@@ -323,40 +324,67 @@ open class AudioPlayerContainerActivity : BaseActivity(), KeycodeListener, Sched
     private fun showConfirmResumeDialog(confirmation: WaitConfirmation) {
         PlaybackService.instance?.pause()
         PlaybackService.waitConfirmation.postValue(confirmation.title)
-        val inflater = this.layoutInflater
-        val dialogView = inflater.inflate(R.layout.dialog_video_resume, null)
-        val resumeAllCheck = dialogView.findViewById<CheckBox>(R.id.video_resume_checkbox)
-        AlertDialog.Builder(this)
-            .setTitle(confirmation.title)
-            .setView(dialogView)
-            .setCancelable(true)
-            .setPositiveButton(R.string.resume) { _, _ ->
-                if (resumeAllCheck.isChecked) PlaybackService.instance?.playlistManager?.audioResumeStatus = ResumeStatus.ALWAYS
-                lifecycleScope.launch { PlaybackService.instance?.playlistManager?.playIndex(confirmation.index, confirmation.flags, forceResume = true) }
+        fun chooseResume(resume: Boolean, remember: Boolean) {
+            if (remember) PlaybackService.instance?.playlistManager?.audioResumeStatus =
+                if (resume) ResumeStatus.ALWAYS else ResumeStatus.NEVER
+            lifecycleScope.launch {
+                PlaybackService.instance?.playlistManager?.playIndex(
+                    confirmation.index, confirmation.flags, forceResume = resume, forceRestart = !resume,
+                )
             }
-            .setNegativeButton(R.string.no) { _, _ ->
-                if (resumeAllCheck.isChecked) PlaybackService.instance?.playlistManager?.audioResumeStatus = ResumeStatus.NEVER
-                lifecycleScope.launch { PlaybackService.instance?.playlistManager?.playIndex(confirmation.index, confirmation.flags, forceRestart = true) }
-            }
-            .setOnDismissListener {
-                currentConfirmationDialog = null
-                PlaybackService.waitConfirmation.postValue(null)
-            }
-            .create().apply {
-                setCancelable(true)
-                setOnCancelListener {
-                    PlaybackService.instance?.playlistManager?.stop()
+        }
+
+        val tvFocus: View?
+        val dialog = if (Settings.showTvUi) {
+            TvModalDialog(this, 570).apply {
+                val context = contentInflater.context
+                val check = context.tvModalCheckBox(R.string.apply_playqueue)
+                val restart = context.tvModalButton(R.string.no) {
+                    dismiss()
+                    chooseResume(false, check.isChecked)
                 }
-                setOnKeyListener { dialog, keyCode, _ ->
-                    if (keyCode == KeyEvent.KEYCODE_BACK) {
-                        dialog.dismiss()
-                        finish()
-                        true
-                    } else false
+                val resume = context.tvModalButton(R.string.resume) {
+                    dismiss()
+                    chooseResume(true, check.isChecked)
                 }
-                currentConfirmationDialog = this
-                show()
+                tvFocus = restart
+                setContentView(context.tvModalColumn().apply {
+                    addTvModalSection(context.tvModalTitle(confirmation.title))
+                    addTvModalSection(context.tvModalColumn().apply {
+                        applyTvModalGroup()
+                        addTvModalSection(check)
+                    }, 12)
+                    addTvModalSection(context.tvModalActions(restart, resume), 16)
+                }.tvModalScroll())
             }
+        } else {
+            tvFocus = null
+            val view = layoutInflater.inflate(R.layout.dialog_video_resume, null)
+            val check = view.findViewById<CheckBox>(R.id.video_resume_checkbox)
+            AlertDialog.Builder(this)
+                .setTitle(confirmation.title)
+                .setView(view)
+                .setPositiveButton(R.string.resume) { _, _ -> chooseResume(true, check.isChecked) }
+                .setNegativeButton(R.string.no) { _, _ -> chooseResume(false, check.isChecked) }
+                .create()
+        }
+        dialog.setOnDismissListener {
+            currentConfirmationDialog = null
+            PlaybackService.waitConfirmation.postValue(null)
+        }
+        dialog.setCancelable(true)
+        dialog.setOnCancelListener { PlaybackService.instance?.playlistManager?.stop() }
+        dialog.setOnKeyListener { target, keyCode, _ ->
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                target.dismiss()
+                finish()
+                true
+            } else false
+        }
+        currentConfirmationDialog = dialog
+        tvFocus?.isFocusableInTouchMode = true
+        tvFocus?.requestFocus()
+        dialog.show()
     }
 
     private fun initAudioPlayer() {

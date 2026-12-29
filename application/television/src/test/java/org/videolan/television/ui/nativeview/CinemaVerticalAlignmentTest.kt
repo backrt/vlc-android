@@ -54,7 +54,7 @@ class CinemaVerticalAlignmentTest {
         assertTrue("configureCinemaVerticalAlignment()" in grids.substringAfter("abstract class CinemaVerticalView"))
         assertTrue("CinemaCatalogGridView(context: Context) : CinemaVerticalView" in grids)
         assertTrue("CinemaShelvesView(context: Context) : CinemaVerticalView" in shelves)
-        assertTrue("CinemaNativeRowsView(context: Context) : CinemaVerticalView" in rows)
+        assertTrue(") : CinemaVerticalView<CinemaNativeRow>" in rows.substringAfter("class CinemaNativeRowsView"))
         assertTrue(": CinemaVerticalView<PosterCandidate>" in posterDialog)
         assertTrue("configureCinemaVerticalAlignment()" in playerOptions)
         for (source in listOf(home, grids, shelves, rows, posterDialog, playerOptions)) {

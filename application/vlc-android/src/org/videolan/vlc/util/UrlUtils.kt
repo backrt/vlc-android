@@ -24,6 +24,7 @@
 
 package org.videolan.vlc.util
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ResolveInfo
@@ -34,7 +35,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.net.toUri
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import org.videolan.tools.Settings
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.showTvModalMessage
 
 
 fun Context.openLinkIfPossible(url: String, size: Int = 512) {
@@ -56,6 +59,13 @@ fun Context.openLinkIfPossible(url: String, size: Int = 512) {
 
 
         image.setImageBitmap(UrlUtils.generateQRCode(url, size))
+        if (Settings.showTvUi && this is Activity) {
+            image.adjustViewBounds = true
+            image.maxHeight = (240 * resources.displayMetrics.density).toInt()
+            showTvModalMessage(getText(R.string.no_web_browser), getString(R.string.no_web_browser_message, url),
+                R.string.ok, cancel = null, extra = image) {}
+            return
+        }
         AlertDialog.Builder(this)
                 .setTitle(getString(R.string.no_web_browser))
                 .setMessage(getString(R.string.no_web_browser_message, url))
@@ -71,12 +81,15 @@ object UrlUtils {
 
     fun generateQRCode(url: String, size: Int = 512): Bitmap {
         val bits = QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, size, size)
-        return Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565).also {
-            for (x in 0 until size) {
-                for (y in 0 until size) {
-                    it.setPixel(x, y, if (bits[x, y]) Color.BLACK else Color.WHITE)
-                }
+        val pixels = IntArray(bits.width * bits.height)
+        for (y in 0 until bits.height) {
+            val row = y * bits.width
+            for (x in 0 until bits.width) {
+                pixels[row + x] = if (bits[x, y]) Color.BLACK else Color.WHITE
             }
+        }
+        return Bitmap.createBitmap(bits.width, bits.height, Bitmap.Config.RGB_565).apply {
+            setPixels(pixels, 0, bits.width, 0, 0, bits.width, bits.height)
         }
     }
 }

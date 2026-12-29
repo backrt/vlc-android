@@ -1,5 +1,13 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.view.InfuseListDecoration
+import android.view.KeyEvent
+import androidx.core.view.ViewCompat
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
+import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
+import org.videolan.vlc.gui.tv.infuse.InfuseRowAppearance
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
 import android.content.Context
 import android.content.res.ColorStateList
@@ -50,9 +58,9 @@ internal data class CinemaNativeRow(
     val focusStroke: Float = CinemaStyle.FocusStroke,
 )
 
-internal class CinemaNativeRowView(context: Context) : FrameLayout(context) {
+internal class CinemaNativeRowView(context: Context, private val infuse: Boolean = false) : FrameLayout(context) {
     private data class Surface(
-        val swatch: Int?, val heading: Boolean, val centered: Boolean, val highlighted: Boolean, val stroke: Float,
+        val swatch: Int?, val heading: Boolean, val centered: Boolean, val highlighted: Boolean, val stroke: Float, val category: Boolean,
     )
 
     private var surface: Surface? = null
@@ -62,10 +70,6 @@ internal class CinemaNativeRowView(context: Context) : FrameLayout(context) {
         imageTintList = ColorStateList.valueOf(CinemaStyle.Accent)
         setPadding(px(3f), px(3f), px(3f), px(3f))
         background = CinemaStyle.chip(context)
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-    private val underline = View(context).apply {
-        background = CinemaStyle.solid(context, CinemaStyle.Accent, 2f)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val body = LinearLayout(context).apply {
@@ -78,7 +82,7 @@ internal class CinemaNativeRowView(context: Context) : FrameLayout(context) {
     private val badges = LinearLayout(context)
     private var boundKey: String? = null
     private var checked: Boolean? = null
-    private val title = label(16f)
+    private val title = label(16f).apply { if (infuse) typeface = android.graphics.Typeface.DEFAULT_BOLD }
     private val subtitle = label(13f, maxLines = 2)
     private val value = label(14f)
     private val switch = CinemaSwitchView(context)
@@ -112,9 +116,6 @@ internal class CinemaNativeRowView(context: Context) : FrameLayout(context) {
         body.addView(actionStrip, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(check, LayoutParams(px(18f), px(18f), Gravity.CENTER))
-        addView(underline, LayoutParams(px(44f), px(2f), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = px(4f)
-        })
     }
 
     fun bind(
@@ -132,6 +133,7 @@ internal class CinemaNativeRowView(context: Context) : FrameLayout(context) {
         boundKey = row.key
         checked = row.checked
         switch.visibility = if (row.checked != null) VISIBLE else GONE
+        switch.alpha = if (row.enabled) 1f else .85f
         switch.bind(row.checked == true, animate = sameRow && row.checked != null)
         if (layoutParams.width != width || layoutParams.height != rowHeight) {
             layoutParams.width = width
@@ -141,9 +143,9 @@ internal class CinemaNativeRowView(context: Context) : FrameLayout(context) {
         body.visibility = if (swatch == null) VISIBLE else GONE
         check.visibility = if (swatch != null && row.highlighted) VISIBLE else GONE
         isSelected = row.highlighted
-        updateCategoryUnderline(row, isFocused)
         val inset = px(if (row.checked != null) 16f else 12f)
-        body.setPaddingRelative(inset, px(4f), inset, px(4f))
+        val horizontalInset = if (infuse) px(22f) else inset
+        body.setPaddingRelative(horizontalInset, px(4f), horizontalInset, px(4f))
         contentDescription = if (swatch != null) row.title else null
         if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = row.heading
         isEnabled = row.enabled
@@ -152,13 +154,14 @@ internal class CinemaNativeRowView(context: Context) : FrameLayout(context) {
         setOnLongClickListener(if (onOptions == null) null else OnLongClickListener { onOptions() })
         isLongClickable = onOptions != null
         isFocusable = row.enabled && !row.heading
-        alpha = if (row.enabled || row.heading) 1f else .55f
 
-        val newSurface = Surface(swatch, row.heading, row.centered, row.highlighted, row.focusStroke)
+        val newSurface = Surface(swatch, row.heading, row.centered, row.highlighted, row.focusStroke, row.category)
         if (surface != newSurface) {
             background = when {
                 swatch != null -> InsetDrawable(cinemaSwatchFocusBackground(context, swatch, row.highlighted), px(4f))
                 row.heading -> null
+                infuse && row.centered -> InfuseSurfaceDrawables(context).control(InfuseTokens.DEVICE_SURFACE, 12f)
+                infuse -> InfuseSurfaceDrawables(context).groupedRow(row.category)
                 row.centered -> CinemaStyle.button(context, accent = row.highlighted, focusable = true)
                 else -> CinemaStyle.focusBackground(context, accent = row.highlighted, stroke = row.focusStroke)
             }
@@ -170,7 +173,10 @@ internal class CinemaNativeRowView(context: Context) : FrameLayout(context) {
             return
         }
         onFocusChangeListener = when {
-            row.category -> OnFocusChangeListener { _, focused -> updateCategoryUnderline(row, focused) }
+            infuse -> OnFocusChangeListener { _, focused ->
+                applyInfuseRowFocus(row, focused)
+                (parent as? View)?.invalidate()
+            }
             row.centered -> OnFocusChangeListener { _, focused -> updateTitleColor(row, focused) }
             else -> null
         }
@@ -181,9 +187,9 @@ internal class CinemaNativeRowView(context: Context) : FrameLayout(context) {
         title.gravity = if (row.centered) Gravity.CENTER else Gravity.START
         updateTitleColor(row, isFocused)
         subtitle.optional(row.subtitle)
-        subtitle.setTextColor(CinemaStyle.Muted)
+        subtitle.setTextColor(if (row.enabled) CinemaStyle.Muted else 0xFF919DB0.toInt())
         value.optional(row.value)
-        value.setTextColor(CinemaStyle.AccentLight)
+        value.setTextColor(if (row.enabled) CinemaStyle.AccentLight else CinemaStyle.Muted)
         progress.visibility = if (row.progress != null) VISIBLE else GONE
         progress.progress = row.progress ?: 0
         setArtwork(row.icon, null)
@@ -203,12 +209,29 @@ internal class CinemaNativeRowView(context: Context) : FrameLayout(context) {
                 setColor(color)
             }
         }
-        if (android.os.Build.VERSION.SDK_INT >= 30) stateDescription = row.value
+        ViewCompat.setStateDescription(this, row.value)
         bindActions(row.actions, onAction)
+        if (infuse) applyInfuseRowFocus(row, isFocused)
     }
 
-    private fun updateCategoryUnderline(row: CinemaNativeRow, focused: Boolean) {
-        underline.visibility = if (categoryUnderlineVisible(row, focused)) VISIBLE else GONE
+    private fun applyInfuseRowFocus(row: CinemaNativeRow, focused: Boolean) {
+        val lifted = focused && row.enabled && !row.heading
+        InfuseFocusAnimator.applyGroupedRowLift(this, lifted, row.category)
+        title.setTextColor(when {
+            row.heading -> InfuseTokens.TEXT_SECONDARY
+            !row.enabled -> InfuseTokens.TEXT_SECONDARY
+            else -> InfuseRowAppearance.primary(lifted)
+        })
+        val secondary = InfuseRowAppearance.secondary(lifted)
+        subtitle.setTextColor(secondary)
+        value.setTextColor(secondary)
+        icon.imageTintList = if (ambientArtwork == null) ColorStateList.valueOf(
+            if (lifted) InfuseTokens.INK_DARK else InfuseTokens.TEXT_SECONDARY,
+        ) else null
+        for (index in 0 until badges.childCount) {
+            (badges.getChildAt(index) as ImageView).imageTintList = ColorStateList.valueOf(secondary)
+        }
+        switch.setOnWhiteSurface(lifted)
     }
 
     fun recycleSwitch() {
@@ -222,6 +245,7 @@ internal class CinemaNativeRowView(context: Context) : FrameLayout(context) {
 
     private fun updateTitleColor(row: CinemaNativeRow, focused: Boolean) {
         title.setTextColor(when {
+            !row.enabled && !row.heading -> 0xFFBCC5D1.toInt()
             row.centered && focused -> TvFrostedGlass.INK
             row.highlighted || row.heading -> CinemaStyle.AccentLight
             else -> CinemaStyle.Text
@@ -234,6 +258,9 @@ internal class CinemaNativeRowView(context: Context) : FrameLayout(context) {
         if (changed && hasFocus()) cinemaAmbient()?.refresh()
         icon.visibility = if (fallback != 0 || artwork != null) VISIBLE else GONE
         icon.scaleType = if (artwork != null) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.CENTER_INSIDE
+        if (infuse) icon.imageTintList = if (artwork == null) ColorStateList.valueOf(
+            if (isFocused) InfuseTokens.INK_DARK else InfuseTokens.TEXT_SECONDARY,
+        ) else null
         if (artwork != null) icon.setImageBitmap(artwork)
         else if (fallback != 0) icon.setImageResource(fallback)
         else icon.setImageDrawable(null)
@@ -276,8 +303,11 @@ internal class CinemaNativeRowView(context: Context) : FrameLayout(context) {
             val button = (actionStrip.getChildAt(index) as? ImageView) ?: ImageView(context).apply {
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
                 setPadding(px(8f), px(8f), px(8f), px(8f))
-                background = CinemaStyle.button(context, radius = 9f, focusable = true)
-                imageTintList = TvFrostedGlass.buttonText()
+                if (infuse) styleInfuseControl(InfuseTokens.CANVAS, cornerDp = 9f)
+                else {
+                    background = CinemaStyle.button(context, radius = 9f, focusable = true)
+                    imageTintList = TvFrostedGlass.buttonText()
+                }
                 actionStrip.addView(this, LinearLayout.LayoutParams(px(36f), px(36f)).apply { marginStart = px(4f) })
             }
             val action = actions.getOrNull(index)
@@ -313,17 +343,18 @@ internal class CinemaNativeRowView(context: Context) : FrameLayout(context) {
     private fun px(dp: Float) = (dp * resources.displayMetrics.density).roundToInt()
 }
 
-internal fun categoryUnderlineVisible(row: CinemaNativeRow, focused: Boolean) =
-    row.category && row.highlighted && !focused
-
-internal class CinemaNativeRowsView(context: Context) : CinemaVerticalView<CinemaNativeRow>(
-    context, CinemaNativeRow::key, { old, new -> old == new },
-) {
+internal class CinemaNativeRowsView(
+    context: Context, private val infuse: Boolean = false, grouped: Boolean = false,
+) : CinemaVerticalView<CinemaNativeRow>(context, CinemaNativeRow::key, { old, new -> old == new }) {
+    init {
+        if (grouped) addItemDecoration(InfuseListDecoration { entries.getOrNull(it)?.heading == true })
+    }
     private var cellWidth = 0
     private var cellHeight = 0
     private var focusableBounds = false
     var onClick: ((String) -> Unit)? = null
     var onOptions: ((String) -> Boolean)? = null
+    var onDetails: ((String, Boolean) -> Boolean)? = null
     var onRowFocus: (String) -> Unit = {}
     var onAction: (String, String) -> Unit = { _, _ -> }
     var loadArtwork: suspend (String) -> MediaArtwork? = { null }
@@ -365,7 +396,7 @@ internal class CinemaNativeRowsView(context: Context) : CinemaVerticalView<Cinem
     }
 
     override fun createHolder(parent: ViewGroup, type: Int): RecyclerView.ViewHolder =
-        NativeHolder(CinemaNativeRowView(parent.context).apply {
+        NativeHolder(CinemaNativeRowView(parent.context, infuse).apply {
             layoutParams = parent.cinemaChildParams(cellWidth, cellHeight)
         })
 
@@ -378,6 +409,18 @@ internal class CinemaNativeRowsView(context: Context) : CinemaVerticalView<Cinem
             onClick?.let { { onClick?.invoke(item.key) } },
             onOptions?.let { { onOptions?.invoke(item.key) == true } },
         ) { onAction(item.key, it) }
+        native.row.setOnKeyListener { _, code, event ->
+            val released = event.action == KeyEvent.ACTION_UP && !event.isCanceled
+            when {
+                onOptions != null && code.isCinemaOptionsKey() -> {
+                    if (released) onOptions?.invoke(item.key)
+                    true
+                }
+                code == KeyEvent.KEYCODE_BUTTON_Y || code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ->
+                    onDetails?.invoke(item.key, released) == true
+                else -> false
+            }
+        }
         native.artCard = artCard
         if (item.artKey != null || prior?.artKey != null) {
             // The row bind restores the placeholder, so reapply any cached artwork.

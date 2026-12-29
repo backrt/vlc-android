@@ -24,8 +24,8 @@ import org.videolan.resources.AndroidDevices
 import org.videolan.tools.Settings
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.TvModalDialog
-import org.videolan.vlc.gui.video.VideoPlayerActivity
 import org.videolan.vlc.gui.applyTvDialogChrome
+import org.videolan.vlc.gui.styleTvModalControls
 import org.videolan.vlc.gui.tvUiConfiguration
 import org.videolan.vlc.gui.video.VideoPlayerActivity.Companion.videoRemoteFlow
 import org.videolan.vlc.util.isTalkbackIsEnabled
@@ -35,8 +35,7 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
     protected open val cinemaTvDialog = false
     protected open val floatingTvPanel = false
     protected open val tvModalWidth: Int? = null
-    protected open val blurTvModal = false
-    protected val useTvModal get() = Settings.showTvUi && tvModalWidth != null
+    protected val useTvModal get() = Settings.showTvUi && (tvModalWidth != null || !cinemaTvDialog)
     protected val useCinemaTvDialog get() = cinemaTvDialog && Settings.showTvUi
     private var tvDialogOrigin: View? = null
 
@@ -95,7 +94,10 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        if (useTvModal) return
+        if (useTvModal) {
+            if (tvModalWidth == null) view.styleTvModalControls()
+            return
+        }
         lifecycleScope.launchWhenStarted {
             if (useCinemaTvDialog) dialog?.applyTvDialogChrome(requireActivity(), floatingTvPanel)
             else dialog?.window?.setLayout(resources.getDimensionPixelSize(R.dimen.default_context_width), ViewGroup.LayoutParams.MATCH_PARENT)
@@ -112,11 +114,7 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
     }
 
     final override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        tvModalWidth?.let { width ->
-            if (Settings.showTvUi) return TvModalDialog(requireActivity(), width).apply {
-                if (blurTvModal && requireActivity() !is VideoPlayerActivity) useFrostedGlass()
-            }
-        }
+        if (useTvModal) return TvModalDialog(requireActivity(), tvModalWidth ?: 620)
         val bottomSheetDialog = if (Settings.showTvUi) {
             BottomSheetDialog(requireActivity(), R.style.Theme_CineVault_Tv_BottomSheet)
         } else super.onCreateDialog(savedInstanceState) as BottomSheetDialog

@@ -22,4 +22,25 @@
     <string name="tv_hud_subtitle_style_message">Opening subtitle settings may interrupt playback. Style changes take effect after the player restarts.</string>
     <string name="tv_hud_open_settings">Open settings</string>
     <string name="tv_hud_settings_unavailable">Subtitle settings are unavailable.</string>
+    <string name="tv_hud_panel_hint">Press Down for audio · subtitles · speed · picture</string>
+    <string name="tv_hud_stats">Stats</string>
+    <string name="tv_infuse_info">Info</string>
+    <string name="tv_infuse_audio">Audio</string>
+    <string name="tv_infuse_stats_switch">Live playback statistics</string>
+    <string name="tv_infuse_media_path">Media path</string>
+    <string name="tv_infuse_audio_delay">Audio delay · %1$+d ms</string>
+    <string name="tv_infuse_sub_delay">Subtitle delay · %1$+d ms</string>
+    <string name="tv_infuse_delay_reset">Reset</string>
+    <string name="tv_infuse_delay_minus">−50 ms</string>
+    <string name="tv_infuse_delay_plus">+50 ms</string>
+    <string name="tv_infuse_download">Download online subtitles</string>
+    <string name="tv_infuse_local_subs">Choose local subtitles</string>
+    <string name="tv_infuse_video_bookmarks">Video bookmarks</string>
+    <string name="tv_infuse_queue">Play queue</string>
+    <string name="tv_infuse_more">More playback settings</string>
+    <string name="tv_infuse_fine_speed">Fine speed controls</string>
+    <string name="tv_infuse_embedded">Embedded · %1$s</string>
+    <string name="tv_infuse_external">External · %1$s</string>
+    <string name="tv_hud_more_glyph" translatable="false">•••</string>
+    <string name="tv_infuse_subtitle_summary">%1$s subtitles</string>
 </resources>

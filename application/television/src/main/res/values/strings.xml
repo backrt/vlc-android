@@ -1,6 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="tv_section_back_home">Back to Home</string>
+    <string name="tv_section_all_library">All Media</string>
+    <string name="tv_section_files_nas">Files &amp; NAS</string>
+    <string name="tv_section_network_streams">Network Streams</string>
     <string name="tv_cinema_home">Home</string>
+    <string name="tv_home_up_next">Up Next</string>
+    <string name="tv_home_favorites">Favorites &amp; Library</string>
+    <string name="tv_home_recent">Recently Added</string>
+    <string name="tv_home_movies">Movies &amp; TV</string>
+    <string name="tv_home_music_albums">Music Albums</string>
+    <string name="tv_home_library_detail">Movies · Shows · Recently added</string>
+    <string name="tv_home_sources_detail">Local storage · SMB · SFTP</string>
+    <string name="tv_home_streams_detail">Live URLs and history</string>
+    <string name="tv_home_empty_hint">Open Files &amp; NAS to browse your library, or Network Streams to play a URL.</string>
+    <string name="tv_home_resume_status">Continue watching · %1$s / %2$s</string>
+    <string name="tv_home_recent_status">Recently added · %1$s</string>
+    <string name="tv_home_seconds_left">%1$d sec left</string>
+    <string name="tv_home_time_left">%1$s left</string>
+    <string name="tv_detail_resume_at">Resume · %1$s</string>
+    <string name="tv_detail_source_path">Source path</string>
+    <string name="tv_detail_subtitle_badge">%1$s subtitles</string>
     <string name="tv_cinema_video">Movies &amp; TV</string>
     <string name="tv_cinema_music">Music</string>
     <string name="tv_cinema_sources">Sources</string>
@@ -98,4 +118,11 @@
     <string name="tv_browser_media_keys">OK play · Hold for more</string>
     <string name="tv_browser_file_keys">OK or Menu for file actions</string>
     <plurals name="tv_browser_item_count"><item quantity="one">%d item</item><item quantity="other">%d items</item></plurals>
+    <string name="tv_settings_app_group">App</string>
+    <string name="tv_settings_update_summary">Check for updates and download from a mirror</string>
+    <string name="tv_settings_library_group">Media library and artwork</string>
+    <plurals name="tv_settings_library_folders">
+        <item quantity="one">%d folder</item>
+        <item quantity="other">%d folders</item>
+    </plurals>
 </resources>

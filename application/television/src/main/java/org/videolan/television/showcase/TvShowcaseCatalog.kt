@@ -62,7 +62,11 @@ internal data class ShowcaseMedia(
     val progress: Float? = null,
     val resumeLabel: String? = null,
     val originalTitle: String? = null,
-)
+    val year: Int? = null,
+    val durationMs: Long? = null,
+) {
+    val resumeMs get() = durationMs?.let { duration -> progress?.let { (duration * it).toLong() } }
+}
 
 internal enum class ShowcaseProtocol { All, Smb, Local, WebDav, Upnp }
 

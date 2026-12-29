@@ -34,6 +34,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
 import org.videolan.medialibrary.Tools
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.applyTvModalGroup
+import org.videolan.vlc.gui.video.VideoPlayerActivity
 import org.videolan.vlc.databinding.ChapterListItemBinding
 import org.videolan.vlc.gui.view.TvPlayerDrawer
 import org.videolan.vlc.gui.view.TvPlayerDrawerRow
@@ -54,6 +56,7 @@ class SelectChapterDialog : PlaybackBottomSheetDialogFragment(), IOnChapterSelec
     private lateinit var chapterAdapter: ChapterAdapter
     private lateinit var nestedScrollView: NestedScrollView
     private var tvChapters: TvChapterAdapter? = null
+    private val infuse get() = requireActivity() !is VideoPlayerActivity
     override val cinemaTvDialog = true
     override val floatingTvPanel = true
 
@@ -64,7 +67,8 @@ class SelectChapterDialog : PlaybackBottomSheetDialogFragment(), IOnChapterSelec
         if (useCinemaTvDialog) {
             val context = inflater.context
             val drawer = TvPlayerDrawer(context, getString(R.string.go_to_chapter), onDismiss = ::dismiss)
-            chapterList = context.tvPlayerDrawerList()
+            if (infuse) drawer.applyTvModalPanel(usesWindowBackdrop = true)
+            chapterList = context.tvPlayerDrawerList().apply { if (infuse) applyTvModalGroup() }
             drawer.body.addView(chapterList, LinearLayout.LayoutParams(-1, -1))
             return drawer
         }
@@ -161,7 +165,7 @@ class SelectChapterDialog : PlaybackBottomSheetDialogFragment(), IOnChapterSelec
         override fun getItemCount() = chapters.size
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            val row = TvPlayerDrawerRow(parent.context)
+            val row = TvPlayerDrawerRow(parent.context, infuse = infuse)
             return object : RecyclerView.ViewHolder(row) {
                 init {
                     row.setOnClickListener {

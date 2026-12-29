@@ -23,7 +23,7 @@
 
 package org.videolan.vlc.gui.browser
 
-import org.videolan.vlc.gui.tv.glass.TvAmbientBackdropView
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.Gravity
@@ -61,8 +61,7 @@ class FilePickerActivity : BaseActivity() {
         if (usesTvChrome) {
             setContentView(R.layout.tv_file_picker_activity)
             val root = findViewById<LinearLayout>(R.id.tv_file_picker)
-            root.background = null
-            TvAmbientBackdropView.install(this)
+            root.background = InfuseSurfaceDrawables(this).canvas()
             val inset = storagePx(TvStorageSafeInset)
             root.updatePaddingRelative(start = inset, top = inset, end = inset, bottom = storagePx(24))
             tvNavigation = TvStorageNavigation(this, supportFragmentManager, getString(R.string.files),

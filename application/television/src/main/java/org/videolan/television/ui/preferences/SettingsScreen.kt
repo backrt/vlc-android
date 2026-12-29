@@ -82,10 +82,10 @@ internal class NativeSettingsScreen(
 ) {
     private val title = activity.getText(TvR.string.preferences)
     val view = CinemaToolPage(activity, title, clock = true)
-    private val sidebar = CinemaNativeRowsView(activity)
-    private val detail = CinemaNativeRowsView(activity)
-    private val results = CinemaNativeRowsView(activity)
-    private val searchField = activity.cinemaEditText().apply {
+    private val sidebar = CinemaNativeRowsView(activity, infuse = true)
+    private val detail = CinemaNativeRowsView(activity, infuse = true, grouped = true)
+    private val results = CinemaNativeRowsView(activity, infuse = true, grouped = true)
+    private val searchField = activity.cinemaEditText(infuse = true).apply {
         hint = activity.getText(R.string.search)
         inputType = InputType.TYPE_CLASS_TEXT
         imeOptions = EditorInfo.IME_ACTION_SEARCH
@@ -102,6 +102,7 @@ internal class NativeSettingsScreen(
     private var enterDetailPending = restoreDetail
     private var settingUpSidebar = false
     private var updater: UpdateStatus? = null
+    private var libraryFolderCount: Int? = null
 
     init {
         view.back.requestCinemaFocusWhenReady()
@@ -186,17 +187,16 @@ internal class NativeSettingsScreen(
         searchPane.addView(results, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
         val body = LinearLayout(activity).apply { clipChildren = false }
-        val content = android.widget.FrameLayout(activity)
+        val content = android.widget.FrameLayout(activity).apply { clipChildren = false; clipToPadding = false }
         content.addView(detail, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         content.addView(searchPane, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        sidebar.background = CinemaStyle.trough(activity, 18f)
-        body.addView(sidebar, LinearLayout.LayoutParams(activity.dp(188), MATCH_PARENT))
-        body.addView(content, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = activity.dp(18) })
+        body.addView(sidebar, LinearLayout.LayoutParams(activity.dp(248), MATCH_PARENT))
+        body.addView(content, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = activity.dp(48) })
         view.addView(body, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
-        sizeRows(sidebar, 36, 3)
-        sizeRows(detail, 62, 6)
-        sizeRows(results, 54, 6)
+        sizeRows(sidebar, 50, 4)
+        sizeRows(detail, 68, 0)
+        sizeRows(results, 58, 0)
     }
 
     private fun sizeRows(grid: CinemaNativeRowsView, rowHeight: Int, gap: Int) {
@@ -211,6 +211,12 @@ internal class NativeSettingsScreen(
         grid.sizeCells(MATCH_PARENT, activity.dp(rowHeight), focusableBounds = true)
     }
 
+    fun setLibraryFolderCount(count: Int) {
+        if (libraryFolderCount == count) return
+        libraryFolderCount = count
+        render()
+    }
+
     fun render(update: UpdateStatus? = updater) {
         updater = update
         val categories = provider.categories.value
@@ -219,8 +225,6 @@ internal class NativeSettingsScreen(
         category = next
         val index = categories.indexOfFirst { it.title == next?.title }
         val search = next?.title == R.string.search
-        view.setSection(title, next?.let { categoryLabel(activity, it.title) })
-
         settingUpSidebar = true
         if (oldTitle != next?.title && index >= 0) categorySelection.select(next?.title.toString(), index)
         sidebar.update(categories.map {
@@ -242,13 +246,22 @@ internal class NativeSettingsScreen(
             results.update(rows, searchSelection)
         } else if (next != null) {
             results.disarmFocus()
-            val rows = next.items.map { item ->
+            val rows = next.items.flatMap { item ->
                 val row = activity.nativeSettingsRow(item, provider)
                 if (item.key == KEY_ACTION_APP_UPDATE) {
-                    row.copy(subtitle = update?.offer?.let { activity.getString(TvR.string.tv_update_found_version, it.versionName) }
-                        ?: activity.getString(TvR.string.tv_update_current,
-                            update?.installedVersion?.ifBlank { null } ?: org.videolan.vlc.BuildConfig.VLC_VERSION_NAME))
-                } else row
+                    val version = update?.offer?.versionName ?: update?.installedVersion?.ifBlank { null }
+                        ?: org.videolan.vlc.BuildConfig.VLC_VERSION_NAME
+                    listOf(
+                        CinemaNativeRow("app-heading", activity.getString(TvR.string.tv_settings_app_group), heading = true),
+                        row.copy(subtitle = activity.getString(TvR.string.tv_settings_update_summary), value = "$version  ›"),
+                    )
+                } else if (item.key == KEY_ACTION_DIRECTORIES) {
+                    val count = libraryFolderCount?.let {
+                        activity.resources.getQuantityString(TvR.plurals.tv_settings_library_folders, it, it)
+                    }
+                    listOf(row.copy(value = count?.let { "$it  ›" } ?: "›"))
+                } else if (item is SettingItem.Action) listOf(row.copy(value = "›"))
+                else listOf(row)
             }
             val selection = memory.selection(next.title)
             val target = provider.pendingFocusKey.value

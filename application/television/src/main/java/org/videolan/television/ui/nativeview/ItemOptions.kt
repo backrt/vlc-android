@@ -1,8 +1,5 @@
 package org.videolan.television.ui.nativeview
 
-import org.videolan.vlc.gui.tv.glass.TvGlassLevel
-import org.videolan.vlc.gui.tv.glass.TvDialogBlurHelper
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
 import android.app.Activity
 import android.app.Dialog
 import android.graphics.Typeface
@@ -10,7 +7,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
-import android.view.Window
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -18,6 +14,11 @@ import androidx.core.content.ContextCompat
 import org.videolan.vlc.R
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.television.viewmodel.withPosterMenuItems
+import org.videolan.vlc.gui.TvModalDialog
+import org.videolan.vlc.gui.applyTvModalAction
+import org.videolan.vlc.gui.applyTvModalGroup
+import org.videolan.vlc.gui.applyTvModalRow
+import org.videolan.vlc.gui.tvModalRowInk
 import org.videolan.vlc.gui.dialogs.CtxMenuItem
 import org.videolan.vlc.gui.view.TvEdgeDirection
 import org.videolan.vlc.gui.view.TvEdgeKeys
@@ -35,21 +36,24 @@ internal object ItemOptions {
     ): Dialog {
         var openingPosterMatch = false
         val posterMedia = media?.posterInput()
-        return CinemaOptionsDialog.show(activity, title, { !openingPosterMatch && onRestoreFocus() }) { dialog, column ->
+        return CinemaOptionsDialog.show(activity, title, { !openingPosterMatch && onRestoreFocus() }, footer = { dialog ->
+            activity.cinemaButton(activity.getString(R.string.close), onClick = dialog::dismiss).apply { applyTvModalAction() }
+        }) { dialog, column ->
             withPosterMenuItems(activity, options, posterMedia != null).forEach { item ->
-                column.addCinemaOption(
-                    activity.cinemaOption(item.title, item.icon, item.id == ContextOption.CTX_DELETE) {
-                        openingPosterMatch = item.id == ContextOption.CTX_MATCH_POSTER && posterMedia != null
-                        dialog.dismiss()
-                        if (posterMedia == null || !activity.handlePosterOption(item.id, posterMedia, onRestoreFocus)) {
-                            onAction(item)
-                        }
-                    },
-                )
+                val option = activity.cinemaOption(item.title, item.icon) {
+                    openingPosterMatch = item.id == ContextOption.CTX_MATCH_POSTER && posterMedia != null
+                    dialog.dismiss()
+                    if (posterMedia == null || !activity.handlePosterOption(item.id, posterMedia, onRestoreFocus)) {
+                        onAction(item)
+                    }
+                }
+                column.addCinemaOption(option)
+                if (item.id == ContextOption.CTX_DELETE) {
+                    option.setTextColor(tvModalRowInk(CinemaStyle.Danger))
+                    option.compoundDrawableTintList = option.textColors
+                }
             }
-            val close = activity.cinemaButton(activity.getString(R.string.close)) { dialog.dismiss() }
-            column.addCinemaOption(close)
-            (column.getChildAt(0) ?: close).requestFocus()
+            column.getChildAt(0)?.requestFocus()
         }
     }
 }
@@ -59,30 +63,41 @@ internal object CinemaOptionsDialog {
         activity: Activity,
         title: CharSequence,
         restoreFocus: () -> Boolean,
+        footer: ((Dialog) -> View)? = null,
         content: (Dialog, LinearLayout) -> Unit,
     ): Dialog {
-        val dialog = Dialog(activity)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val root = LinearLayout(activity).apply {
+        val dialog = TvModalDialog(activity, 550)
+        val context = dialog.contentInflater.context
+        val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(activity.dp(20), activity.dp(18), activity.dp(20), activity.dp(18))
-            background = TvFrostedGlass.drawable(activity, TvGlassLevel.MODAL, 20f)
-            elevation = activity.dp(16).toFloat()
+            clipChildren = false
+            clipToPadding = false
         }
-        val heading = activity.cinemaText(title, 22f).apply {
+        val heading = context.cinemaText(title, 22f).apply {
             maxLines = 2
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
-        root.addView(heading)
-        val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(activity).apply {
+        root.addView(heading, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val column = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            applyTvModalGroup()
+        }
+        val scroll = ScrollView(context).apply {
             isFocusable = false
+            clipChildren = false
+            clipToPadding = false
+            setPaddingRelative(context.dp(10), context.dp(8), context.dp(10), context.dp(8))
             addView(column)
         }
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f,
-        ).apply { topMargin = activity.dp(10) })
-        dialog.setContentView(TvDialogBlurHelper.modalFrame(activity, root, 550, dialog::cancel))
+        ).apply { topMargin = context.dp(10) })
+        footer?.let {
+            root.addView(it(dialog), LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = context.dp(12) })
+        }
+        dialog.setContentView(root)
         val keys = TvEdgeKeys()
         dialog.setOnKeyListener { _, _, event ->
             keys.intercept(event) { direction ->
@@ -95,7 +110,7 @@ internal object CinemaOptionsDialog {
                 }
                 val next = focused.focusSearch(androidDirection)
                 if (next == null || next === focused || next === scroll) {
-                    org.videolan.vlc.gui.view.TvEdgeBump.play(focused, direction)
+                    org.videolan.vlc.gui.view.TvEdgeBump.play(focused, direction, if (direction.horizontal) .7f else 1f)
                     true
                 } else false
             }
@@ -103,15 +118,16 @@ internal object CinemaOptionsDialog {
         dialog.setOnDismissListener { activity.restoreCinemaWindowFocus(restoreFocus) }
         content(dialog, column)
         dialog.show()
-        TvDialogBlurHelper.applyWindow(dialog.window)
         return dialog
     }
 }
 
 internal fun LinearLayout.addCinemaOption(view: View) {
-    addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-        bottomMargin = context.dp(6)
-    })
+    if (view.isFocusable && view.isClickable) {
+        view.applyTvModalRow()
+        if (view is TextView) view.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+    }
+    addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 }
 
 internal fun Activity.cinemaOption(label: CharSequence, icon: Int = 0, danger: Boolean = false, click: () -> Unit): TextView =
@@ -119,10 +135,9 @@ internal fun Activity.cinemaOption(label: CharSequence, icon: Int = 0, danger: B
         gravity = Gravity.CENTER_VERTICAL
         if (icon != 0) {
             val drawable = ContextCompat.getDrawable(this@cinemaOption, icon)?.mutate()
-            drawable?.setTintList(TvFrostedGlass.buttonText(if (danger) CinemaStyle.Danger else CinemaStyle.Accent))
             drawable?.setBounds(0, 0, context.dp(22), context.dp(22))
             setCompoundDrawablesRelative(drawable, null, null, null)
-            compoundDrawableTintList = TvFrostedGlass.buttonText(if (danger) CinemaStyle.Danger else CinemaStyle.Accent)
+            compoundDrawableTintList = tvModalRowInk()
             compoundDrawablePadding = context.dp(12)
         }
     }

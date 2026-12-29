@@ -3,6 +3,7 @@ package org.videolan.television.ui.nativeview
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.videolan.television.metadata.ArtworkRole
 import org.videolan.television.metadata.PosterImage
@@ -50,6 +51,24 @@ class CinemaShelfGeometryTest {
         assertEquals(24, blank.coverLabelHeight(coverBorder = true, ::px))
     }
 
+    @Test fun focusedUpNextCoverClearsBothLabelsAndKeepsThemInsideTheRow() {
+        val card = recording.copy(width = 316f, detail = "Continue watching", upNext = true)
+        for (density in listOf(1f, 1.35f, 2f)) {
+            fun scaled(dp: Float) = (dp * density).roundToInt()
+            val size = card.shelfSize(0, ::scaled)
+            val gap = scaled(cinemaCoverLabelGap(coverBorder = false, upNext = card.upNext))
+            val lift = scaled(cinemaCoverLabelLift(card.upNext))
+            val artworkExpansion = size.artwork * (CinemaCoverFocusScale - 1f) / 2f
+            val focusedLabelBottom = size.artwork + card.coverLabelHeight(coverBorder = false, ::scaled) + lift
+
+            assertEquals(scaled(14f), gap)
+            assertEquals(scaled(8f), lift)
+            assertTrue(gap > artworkExpansion)
+            assertTrue(focusedLabelBottom <= size.height)
+            assertEquals(scaled(CinemaShelfLabelClearance), size.rowHeight - focusedLabelBottom)
+        }
+    }
+
     @Test fun coverLabelsAndDeviceTileEdgesHaveTheSameExternalHeadingClearance() {
         fun scaled(dp: Float) = (dp * 1.35f).roundToInt()
         val coverMargin = album.shelfSize(scaled(120f), ::scaled).bottomMargin
@@ -60,6 +79,26 @@ class CinemaShelfGeometryTest {
         assertEquals(scaled(22f), coverMargin + outside)
         assertEquals(scaled(22f), device.bottomMargin + outside)
         assertEquals(scaled(104f) + device.bottomMargin, cinemaShelfRowHeight(listOf(source), 0, ::scaled))
+    }
+
+    @Test fun viewAllTilesAlignWithTheirNeighboringArtworkAtTvDensities() {
+        val videoWithSubtitle = recording.copy(detail = "Duration")
+        val portrait = recording.copy(width = 146f, artworkRole = ArtworkRole.Poster)
+        for (density in listOf(1f, 1.5f, 2f)) {
+            fun scaled(dp: Float) = (dp * density).roundToInt()
+            val fallback = scaled(120f)
+            for (neighbor in listOf(recording, videoWithSubtitle, album, portrait)) {
+                val category = if (neighbor == album) HomeLibraryCategory.Albums else HomeLibraryCategory.Movies
+                val action = category.viewAllCard("Show all", neighbor)
+                val media = neighbor.shelfSize(fallback, ::scaled)
+                val tile = action.shelfSize(fallback, ::scaled)
+                val row = cinemaShelfRowHeight(listOf(action, neighbor, portrait), fallback, ::scaled)
+                assertEquals(media.width, tile.width)
+                assertEquals(media.artwork, tile.height)
+                assertEquals(row - media.rowHeight, row - tile.rowHeight)
+                assertEquals(media.bottomMargin + media.height - media.artwork, tile.bottomMargin)
+            }
+        }
     }
 
     private fun px(dp: Float) = dp.roundToInt()

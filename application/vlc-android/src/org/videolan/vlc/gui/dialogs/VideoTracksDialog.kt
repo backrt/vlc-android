@@ -70,6 +70,8 @@ class VideoTracksDialog : VLCBottomSheetDialogFragment() {
 
     override fun allowRemote() = true
 
+    internal var initialTvTab = TrackType.SPU
+
     lateinit var menuItemListener: (VideoTrackOption) -> Unit
     lateinit var trackSelectionListener: (String, TrackType) -> Unit
 
@@ -140,7 +142,7 @@ class VideoTracksDialog : VLCBottomSheetDialogFragment() {
             tvTracks = TvVideoTracksView(inflater.context, ::dismiss, { option ->
                 menuItemListener(option)
                 dismiss()
-            }, { id, type -> trackSelectionListener(id, type) })
+            }, { id, type -> trackSelectionListener(id, type) }, initialTvTab)
             return tvTracks.root
         }
         binding = PlayerOverlayTracksBinding.inflate(layoutInflater, container, false)

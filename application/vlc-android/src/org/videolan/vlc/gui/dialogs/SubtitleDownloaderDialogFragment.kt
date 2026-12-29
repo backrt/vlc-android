@@ -307,6 +307,13 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
     private fun createTvSearchView(): View {
         val context = binding.root.context
         binding.root.styleTvModalControls()
+        binding.constraintLayout.clipChildren = false
+        binding.constraintLayout.clipToPadding = false
+        val horizontal = context.drawerPx(10)
+        val vertical = context.drawerPx(8)
+        for (list in listOf(binding.subsDownloadList, binding.subsHistoryList)) {
+            list.setPaddingRelative(horizontal, vertical, horizontal, vertical)
+        }
         binding.movieName.applyTvModalHeading()
         binding.limit.applyTvModalBody()
         binding.message.applyTvModalBody()
@@ -326,12 +333,11 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
         }
 
         binding.resultDescription.removeAllViews()
-        binding.resultDescription.background = context.getDrawable(R.drawable.tv_glass_card_normal)
+        binding.resultDescription.background = null
         val inset = context.drawerPx(12)
         binding.resultDescription.setPadding(inset, inset, inset, inset)
         tvManualSearch = context.tvModalButton(R.string.manual_search) { toggleManualSearch() }.apply {
             id = View.generateViewId()
-            applyTvModalButton()
         }
         val languageButton = context.tvModalButton(R.string.language) { button ->
             binding.languageListSpinner.showTvLanguagePicker(requireActivity()) {
@@ -341,15 +347,9 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
             }
         }
         updateTvLanguageLabel(languageButton)
-        languageButton.applyTvModalButton()
         val form = context.tvModalColumn().apply {
             addTvModalSection(binding.textView38)
-            addTvModalSection(LinearLayout(context).apply {
-                addView(tvManualSearch, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(languageButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = context.drawerPx(10)
-                })
-            }, 10)
+            addTvModalSection(context.tvModalActions(tvManualSearch, languageButton), 10)
             addTvModalSection(binding.nameContainer, 10)
             addTvModalSection(LinearLayout(context).apply {
                 addView(binding.seasonContainer, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -369,10 +369,9 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
         binding.episode.nextFocusRightId = View.NO_ID
         binding.episode.nextFocusDownId = binding.checkBox.id
         val close = context.tvModalButton(R.string.close) { dismiss() }
-        close.applyTvModalButton()
         return context.tvModalColumn().apply {
             addView(binding.root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            addTvModalSection(close, 12)
+            addTvModalSection(context.tvModalActions(close), 12)
         }
     }
 

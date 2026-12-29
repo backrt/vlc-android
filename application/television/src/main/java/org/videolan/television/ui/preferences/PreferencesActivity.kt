@@ -23,7 +23,6 @@
 
 package org.videolan.television.ui.preferences
 
-import org.videolan.television.ui.nativeview.installCinemaAmbient
 import android.content.Intent
 import android.os.Bundle
 import android.view.MenuItem
@@ -40,6 +39,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.videolan.resources.VLCInstance
+import org.videolan.resources.util.getFromMl
 import org.videolan.television.ui.COLOR_PICKER_SELECTED_COLOR
 import org.videolan.television.ui.DefaultTvActivity
 import org.videolan.television.update.AppUpdater
@@ -81,7 +81,6 @@ class PreferencesActivity : DefaultTvActivity() {
         )
         screen.view.visibility = if (pinVerified) View.VISIBLE else View.INVISIBLE
         setContentView(screen.view)
-        installCinemaAmbient()
         onBackPressedDispatcher.addCallback(this) {
             if (!screen.back()) finish()
         }
@@ -102,6 +101,9 @@ class PreferencesActivity : DefaultTvActivity() {
                 }
                 launch { viewModel.searchQuery.collect { screen.render(updater.status.value) } }
                 launch { updater.status.collect { screen.render(it) } }
+                launch {
+                    screen.setLibraryFolderCount(getFromMl { foldersList.size })
+                }
                 launch {
                     try {
                         updater.initialize()
@@ -203,7 +205,7 @@ class PreferencesActivity : DefaultTvActivity() {
 
     fun setRestartApp() {
         showTvModalMessage(R.string.restart_vlc, R.string.restart_message,
-            R.string.restart_message_OK, R.string.restart_message_Later, frosted = true, onConfirm = ::setRestartAppFinal)
+            R.string.restart_message_OK, R.string.restart_message_Later, onConfirm = ::setRestartAppFinal)
     }
 
     fun setRestartAppFinal() {

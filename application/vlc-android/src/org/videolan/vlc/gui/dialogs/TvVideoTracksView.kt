@@ -28,6 +28,7 @@ internal class TvVideoTracksView(
     onDismiss: () -> Unit,
     private val onOption: (VideoTrackOption) -> Unit,
     private val onTrack: (String, TrackType) -> Unit,
+    initialTab: TrackType,
 ) {
     val root = TvPlayerDrawer(context, context.getText(R.string.tv_tracks_panel_title), 410, 32, onDismiss)
     private val close = context.tvModalButton(R.string.close) { onDismiss() }
@@ -40,7 +41,7 @@ internal class TvVideoTracksView(
     private val empty = context.drawerText("", 16f, R.color.tv_player_text_muted)
     private val list = context.tvPlayerDrawerList()
     private val adapter = TracksAdapter()
-    private var currentTab = TrackType.SPU
+    private var currentTab = initialTab
     val initialFocus: View get() = tabs.getValue(currentTab)
     private var tracks = emptyMap<TrackType, List<VlcTrack>>()
     private var selected = emptyMap<TrackType, String>()

@@ -29,7 +29,14 @@ class NativeApi22Test {
         }
         val card = ui.resolve("nativeview/CinemaShelfCardView.kt").readText()
         assertTrue("background = rim.outlineOnly" in card)
-        assertFalse(Regex("\\bforeground\\s*=|setForeground\\s*\\(").containsMatchIn(card))
+        val foreground = Regex("\\bforeground\\s*=|setForeground\\s*\\(")
+        card.lineSequence().filter(foreground::containsMatchIn).forEach {
+            assertTrue(it, "SDK_INT >= 23" in it)
+        }
+        val cover = card.substringAfter("internal class CinemaCoverView").substringBefore("internal class InfuseFavoriteTileView")
+        assertTrue("cardFocusOutline(14f, 1.75f)" in cover)
+        val favorites = card.substringAfter("internal class InfuseFavoriteTileView").substringBefore("internal class CinemaDeviceView")
+        assertTrue("cardFocusOutline(16f, 1.75f)" in favorites)
         assertFalse("Drawable.getLayoutDirection starts at API 23",
             "layoutDirection" in card.substringAfter("class CardFilm(").substringBefore("class CardProgress"))
         assertFalse(card.contains("saveLayer"))

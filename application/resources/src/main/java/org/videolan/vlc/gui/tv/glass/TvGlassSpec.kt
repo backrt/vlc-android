@@ -6,38 +6,52 @@ enum class TvGlassLevel { TROUGH, CARD, BUTTON, MODAL }
 enum class TvGlassTone { NEUTRAL, ACCENT, DANGER }
 
 internal data class TvGlassSpec(
-    val top: Int,
-    val bottom: Int,
-    val rimTop: Int,
-    val rimBottom: Int,
-    val rimDp: Float = 1f,
-    val sheenTop: Int = 0x10FFFFFF,
+    val fill: Int,
+    val rim: Int,
+    val rimDp: Float = .5f,
+    val bottom: Int = fill,
 )
 
 internal object TvGlassPalette {
-    const val CANVAS = 0xFF070A10.toInt()
-    const val INK = 0xFF080A0F.toInt()
+    const val CANVAS = 0xFF080A0F.toInt()
+    const val AMBIENT_PEAK = 0xFF121B2D.toInt()
+    const val INK = CANVAS
     const val TEXT = 0xFFF5F7FA.toInt()
-    const val NOISE_ALPHA = 8
+    const val CARD_RIM = 0x11FFFFFF
+    const val CARD_FOCUS_STROKE_DP = 2.5f
 
-    fun spec(level: TvGlassLevel, tone: TvGlassTone, focused: Boolean): TvGlassSpec = when {
-        focused && level == TvGlassLevel.BUTTON -> TvGlassSpec(
-            0xFFFFFFFF.toInt(), 0xFFF4F7FC.toInt(), -1, -1, 2.5f, 0x26FFFFFF,
-        )
-        focused -> TvGlassSpec(0xC22C3C5C.toInt(), 0xD61A243A.toInt(), -1, -1, 2.5f, 0x257EB6FF)
-        tone == TvGlassTone.DANGER -> TvGlassSpec(0xB44B222F.toInt(), 0xC42A131C.toInt(), 0xA0F26D7D.toInt(), 0x38F26D7D, sheenTop = 0x17FFB9C6)
-        tone == TvGlassTone.ACCENT -> TvGlassSpec(0xAC435F88.toInt(), 0xC3374F71.toInt(), 0x707EB6FF, 0x347EB6FF, sheenTop = 0x18A8CCFF)
-        level == TvGlassLevel.TROUGH -> TvGlassSpec(0x8F101624.toInt(), 0x8F101624.toInt(), 0x26FFFFFF, 0x0FFFFFFF, sheenTop = 0x0BFFFFFF)
-        level == TvGlassLevel.CARD -> TvGlassSpec(0x85182032.toInt(), 0xA30E1320.toInt(), 0x2EFFFFFF, 0x10FFFFFF)
-        level == TvGlassLevel.BUTTON -> TvGlassSpec(0x8F1E283E.toInt(), 0xAD121928.toInt(), 0x3DFFFFFF, 0x14FFFFFF, sheenTop = 0x17FFFFFF)
-        else -> TvGlassSpec(0xC7182032.toInt(), 0xE00E131F.toInt(), 0x63FFFFFF, 0x22FFFFFF, 1.25f, 0x21FFFFFF)
+    // Keep the flat fallback surfaces in sync with the xhdpi NinePatch textures.
+    private val trough = TvGlassSpec(0xBD0F141E.toInt(), 0x1AFFFFFF)
+    private val troughFocused = trough.copy(rim = 0x24FFFFFF)
+    private val card = TvGlassSpec(0xC7131823.toInt(), CARD_RIM)
+    private val cardSelected = TvGlassSpec(0xD1131823.toInt(), CARD_RIM)
+    private val cardFocused = TvGlassSpec(0xE01E283B.toInt(), -1, CARD_FOCUS_STROKE_DP)
+    private val pill = TvGlassSpec(0xC2151B28.toInt(), 0x1CFFFFFF)
+    // #7EB6FF at 18% composited over the neutral pill fill.
+    private val accent = TvGlassSpec(0xCD2D3E58.toInt(), 0x577EB6FF)
+    private val pearl = TvGlassSpec(-1, -1, bottom = TEXT)
+    private val destructive = TvGlassSpec(0xC9341B24.toInt(), 0x4DF26D7D)
+    private val modal = TvGlassSpec(0xE0121722.toInt(), 0x21FFFFFF, 1f)
+
+    fun spec(level: TvGlassLevel, tone: TvGlassTone, focused: Boolean): TvGlassSpec = when (level) {
+        TvGlassLevel.TROUGH -> if (focused) troughFocused else trough
+        TvGlassLevel.CARD -> when {
+            focused -> cardFocused
+            tone == TvGlassTone.ACCENT -> cardSelected
+            tone == TvGlassTone.DANGER -> destructive
+            else -> card
+        }
+        TvGlassLevel.BUTTON -> when {
+            focused -> pearl
+            tone == TvGlassTone.ACCENT -> accent
+            tone == TvGlassTone.DANGER -> destructive
+            else -> pill
+        }
+        TvGlassLevel.MODAL -> modal
     }
 
-    fun chipSpec(tone: TvGlassTone, focused: Boolean) = if (!focused && tone == TvGlassTone.NEUTRAL) {
-        TvGlassSpec(0xA9212D45.toInt(), 0xC0111928.toInt(), 0x55E7F2FF, 0x227F98B7)
-    } else {
-        spec(TvGlassLevel.MODAL, tone, focused)
-    }
+    fun chipSpec(tone: TvGlassTone, focused: Boolean) =
+        spec(TvGlassLevel.BUTTON, if (tone == TvGlassTone.ACCENT) tone else TvGlassTone.NEUTRAL, focused)
 
     fun rimInset(rimPx: Float, width: Float, height: Float) = minOf(rimPx, width, height) / 2f
 

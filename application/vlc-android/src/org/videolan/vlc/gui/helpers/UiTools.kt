@@ -147,6 +147,7 @@ import org.videolan.vlc.MediaParsingService
 import org.videolan.vlc.R
 import org.videolan.vlc.StartActivity
 import org.videolan.vlc.VlcMigrationHelper
+import org.videolan.vlc.gui.TvModalAction
 import org.videolan.vlc.gui.showTvModalMessage
 import org.videolan.vlc.gui.AuthorsActivity
 import org.videolan.vlc.gui.BaseActivity
@@ -425,21 +426,8 @@ object UiTools {
     }
 
     fun showSnackOrDialog(activity: Activity, @StringRes title: Int, message: String, forcedView: View?, listener: () -> Unit) {
-        if (!Settings.showTvUi)
-            snackerConfirm(activity, message, forcedView = forcedView, action = listener)
-        else {
-            AlertDialog.Builder(activity)
-                .setTitle(title)
-                .setMessage(message)
-                .setCancelable(true)
-                .setPositiveButton(R.string.ok) { _, _ ->
-                    listener()
-                }
-                .setNegativeButton(R.string.cancel) { _, _ ->
-
-                }
-                .show()
-        }
+        if (Settings.showTvUi) activity.showTvModalMessage(activity.getText(title), message, R.string.ok) { listener() }
+        else snackerConfirm(activity, message, forcedView = forcedView, action = listener)
     }
 
     /**
@@ -697,13 +685,18 @@ object UiTools {
         }
     }
 
-    fun FragmentActivity.showVideoTrack(menuListener:(VideoTracksDialog.VideoTrackOption) -> Unit, trackSelectionListener:(String, VideoTracksDialog.TrackType) -> Unit) {
+    fun FragmentActivity.showVideoTrack(
+        menuListener: (VideoTracksDialog.VideoTrackOption) -> Unit,
+        trackSelectionListener: (String, VideoTracksDialog.TrackType) -> Unit,
+        initialTvTab: VideoTracksDialog.TrackType = VideoTracksDialog.TrackType.SPU,
+    ) {
         if (!isStarted()) return
         val videoTracksDialog = VideoTracksDialog()
         videoTracksDialog.arguments = bundleOf()
-        videoTracksDialog.show(supportFragmentManager, "fragment_video_tracks")
+        videoTracksDialog.initialTvTab = initialTvTab
         videoTracksDialog.menuItemListener = menuListener
         videoTracksDialog.trackSelectionListener = trackSelectionListener
+        if (!supportFragmentManager.isStateSaved) videoTracksDialog.show(supportFragmentManager, "fragment_video_tracks")
     }
 
     fun FragmentActivity.showDonations() {
@@ -851,6 +844,10 @@ object UiTools {
     }
 
     fun confirmExit(activity: Activity) {
+        if (Settings.showTvUi) {
+            activity.showTvModalMessage(R.string.exit_app, R.string.exit_app_msg, R.string.ok, onConfirm = activity::finish)
+            return
+        }
         AlertDialog.Builder(activity)
                 .setMessage(R.string.exit_app_msg)
                 .setTitle(R.string.exit_app)
@@ -866,6 +863,13 @@ object UiTools {
                 ?: uuid)
         val si = Intent(ACTION_DISCOVER_DEVICE, null, activity, MediaParsingService::class.java)
                 .putExtra(EXTRA_PATH, path)
+        if (Settings.showTvUi) {
+            activity.showTvModalMessage(
+                activity.getText(R.string.ml_external_storage_title), message, R.string.ml_external_storage_accept,
+                R.string.ml_external_storage_decline, cancelable = false,
+            ) { activity.launchForeground(si) }
+            return
+        }
         if (activity is AppCompatActivity) {
             val builder = AlertDialog.Builder(activity)
                     .setTitle(R.string.ml_external_storage_title)
@@ -953,7 +957,16 @@ object UiTools {
 
 
 
-    fun deleteSubtitleDialog(context: Context, positiveListener: DialogInterface.OnClickListener, negativeListener: DialogInterface.OnClickListener) {
+    fun deleteSubtitleDialog(activity: Activity, positiveListener: DialogInterface.OnClickListener, negativeListener: DialogInterface.OnClickListener) {
+        if (Settings.showTvUi) {
+            activity.showTvModalMessage(
+                activity.getText(R.string.delete_sub_title), activity.getText(R.string.delete_sub_message), R.string.delete,
+                action = TvModalAction.DANGER,
+                onCancel = { negativeListener.onClick(it, DialogInterface.BUTTON_NEGATIVE) },
+            ) { positiveListener.onClick(it, DialogInterface.BUTTON_POSITIVE) }
+            return
+        }
+        val context = activity
         AlertDialog.Builder(context)
                 .setTitle(context.resources.getString(R.string.delete_sub_title))
                 .setMessage(context.resources.getString(R.string.delete_sub_message))

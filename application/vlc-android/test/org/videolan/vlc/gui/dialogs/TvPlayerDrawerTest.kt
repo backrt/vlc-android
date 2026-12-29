@@ -1,6 +1,9 @@
 package org.videolan.vlc.gui.dialogs
 
 import android.content.SharedPreferences
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -58,7 +61,7 @@ class TvPlayerDrawerTest {
     }
 
     @Test
-    fun scopeSwitchRestoresEachSavedRateWithoutOverwritingTheOtherScope() {
+    fun scopeSwitchRestoresEachSavedRateWithoutOverwritingTheOtherScope() = runBlocking {
         val editor = mockk<SharedPreferences.Editor>(relaxed = true)
         var global = false
         val settings = mockk<SharedPreferences> {
@@ -74,19 +77,18 @@ class TvPlayerDrawerTest {
         val scope = PlaybackSpeedPreferences(settings, forVideo = true)
         var mediaRate = "0.75"
         assertEquals(.75f, scope.loadRate { mediaRate }, 0f)
-        scope.isGlobal = true
-        assertEquals(1.25f, scope.loadRate { error("Global should read the global rate") }, 0f)
+        every { editor.commit() } returns true
+        assertEquals(1.25f, scope.changeScope(true) { error("Global should read the global rate") }!!)
         scope.saveRate(1.5f) { error("Global should not write metadata") }
         verify { editor.putFloat(KEY_PLAYBACK_SPEED_VIDEO_GLOBAL_VALUE, 1.5f) }
-        scope.isGlobal = false
-        assertEquals(.75f, scope.loadRate { mediaRate }, 0f)
+        assertEquals(.75f, scope.changeScope(false) { mediaRate }!!)
         scope.saveRate(1f) { mediaRate = it }
         assertEquals("1.0", mediaRate)
         verify(exactly = 1) { editor.putFloat(any(), any()) }
     }
 
     @Test
-    fun audioAndVideoHaveSeparateRegularAndIncognitoRates() {
+    fun audioAndVideoHaveSeparateRegularAndIncognitoRates() = runBlocking {
         val rateKeys = listOf(
             KEY_PLAYBACK_SPEED_AUDIO_GLOBAL_VALUE, KEY_INCOGNITO_PLAYBACK_SPEED_AUDIO_GLOBAL_VALUE,
             KEY_PLAYBACK_SPEED_VIDEO_GLOBAL_VALUE, KEY_INCOGNITO_PLAYBACK_SPEED_VIDEO_GLOBAL_VALUE,
@@ -107,6 +109,44 @@ class TvPlayerDrawerTest {
             scope.saveRate(index + 1.5f) { error("Global should not write metadata") }
             verify(exactly = 1) { editor.putFloat(key, index + 1.5f) }
         }
+    }
+
+    @Test
+    fun scopeCommitAndMetadataOperationsRunInOrderOffTheCallerThread() = runBlocking {
+        val caller = Thread.currentThread()
+        var global = true
+        val events = mutableListOf<String>()
+        val editor = mockk<SharedPreferences.Editor>(relaxed = true)
+        val preferences = mockk<SharedPreferences> {
+            every { edit() } returns editor
+            every { getBoolean(KEY_PLAYBACK_SPEED_VIDEO_GLOBAL, false) } answers { global }
+        }
+        every { editor.putBoolean(KEY_PLAYBACK_SPEED_VIDEO_GLOBAL, false) } returns editor
+        every { editor.commit() } answers {
+            assertTrue(Thread.currentThread() !== caller)
+            events += "commit"
+            global = false
+            true
+        }
+        val first = PlaybackSpeedPreferences(preferences, forVideo = true)
+        val second = PlaybackSpeedPreferences(preferences, forVideo = true)
+        val scope = launch(start = CoroutineStart.UNDISPATCHED) {
+            assertEquals(.75f, first.changeScope(false) {
+                assertTrue(Thread.currentThread() !== caller)
+                events += "read"
+                "0.75"
+            }!!)
+        }
+        val rate = launch(start = CoroutineStart.UNDISPATCHED) {
+            second.saveRate(1.5f) {
+                assertTrue(Thread.currentThread() !== caller)
+                assertEquals("1.5", it)
+                events += "write"
+            }
+        }
+        scope.join()
+        rate.join()
+        assertEquals(listOf("commit", "read", "write"), events)
     }
 
     @Test

@@ -28,6 +28,7 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.LinearLayout
 import android.view.inputmethod.EditorInfo
 import android.widget.TextView
@@ -193,10 +194,12 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
             binding.selectedPlaylistCount.applyTvModalBody()
             binding.medias.applyTvModalBody()
             binding.empty.applyTvModalBody()
-            binding.replacePlaylistText.applyTvModalBody()
             binding.dialogPlaylistCreate.applyTvModalButton(TvModalAction.PRIMARY)
-            binding.replacePlaylistConfirm.applyTvModalButton(TvModalAction.DANGER)
-            binding.playlistReplaceContainer.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            binding.playlistReplaceContainer.styleTvPlaylistReplacement(
+                binding.replacePlaylistText, binding.replacePlaylistCancel, binding.replacePlaylistConfirm,
+            )
+            root.clipChildren = false
+            root.clipToPadding = false
             root.removeView(binding.dialogPlaylistSave)
             val cancel = root.context.tvModalButton(R.string.cancel) { dismiss() }
             root.addTvModalSection(root.context.tvModalActions(cancel, binding.dialogPlaylistSave), 12)
@@ -438,6 +441,19 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
 
         const val SELECTED_PLAYLIST = "SELECTED_PLAYLIST"
     }
+}
+
+internal fun LinearLayout.styleTvPlaylistReplacement(message: TextView, cancel: Button, confirm: Button) {
+    removeAllViews()
+    orientation = LinearLayout.VERTICAL
+    gravity = android.view.Gravity.START
+    clipChildren = false
+    clipToPadding = false
+    background = null
+    message.applyTvModalBody()
+    addTvModalSection(message)
+    addTvModalSection(context.tvModalActions(cancel, confirm), 6)
+    confirm.applyTvModalButton(TvModalAction.DANGER)
 }
 
 fun Medialibrary.getPlaylistByName(name: String) = getPlaylists(Playlist.Type.All, false).firstOrNull { it.title == name }

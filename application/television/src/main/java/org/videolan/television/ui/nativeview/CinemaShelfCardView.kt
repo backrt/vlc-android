@@ -1,5 +1,6 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.InfuseRowAppearance
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -12,6 +13,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.SpannableString
 import android.text.Spanned
@@ -33,6 +35,9 @@ import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.television.R
 import org.videolan.television.metadata.ArtworkRole
 import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
+import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.util.fileReplacementMarker
 import org.videolan.vlc.util.folderReplacementMarker
 import kotlin.math.max
@@ -55,7 +60,7 @@ internal fun MediaLibraryItem.shelfAudioDescription(context: Context, fallback: 
 
 internal abstract class CinemaShelfCardView(context: Context) : FrameLayout(context) {
     protected abstract val lift: View
-    protected abstract val rim: CardFilm
+    protected abstract val rim: CardFilm?
     protected open val focusScale = 1.06f
     protected open val focusElevation = 8f
 
@@ -83,10 +88,10 @@ internal abstract class CinemaShelfCardView(context: Context) : FrameLayout(cont
         showArtwork(null)
     }
 
-    fun applyFocus(focused: Boolean, animate: Boolean) {
+    open fun applyFocus(focused: Boolean, animate: Boolean) {
         val scale = if (focused) focusScale else 1f
         val z = if (focused) context.px(focusElevation).toFloat() else 0f
-        rim.focused = focused
+        rim?.focused = focused
         lift.animate().cancel()
         if (animate && (focusScale != 1f || focusElevation != 0f)) {
             lift.animate().scaleX(scale).scaleY(scale).translationZ(z)
@@ -100,14 +105,24 @@ internal abstract class CinemaShelfCardView(context: Context) : FrameLayout(cont
 
 }
 
-internal class CinemaCoverView(context: Context, private val coverBorder: Boolean = false) : CinemaShelfCardView(context) {
-    override val rim = CardFilm(context, 12f)
+internal class CinemaCoverView(
+    context: Context,
+    private val coverBorder: Boolean = false,
+    private val infuse: Boolean = false,
+) : CinemaShelfCardView(context) {
+    override val rim = if (infuse) null else CardFilm(context, 12f)
     private val artwork = FrameLayout(context).apply {
-        background = if (coverBorder) null else rim
-        roundedClip(12f)
+        background = if (infuse) CinemaStyle.solid(context, 0xFF151B24.toInt(), 14f)
+            else if (coverBorder) null else rim
+        if (infuse) clipToOutline = true else roundedClip(12f)
+        if (infuse) {
+            if (Build.VERSION.SDK_INT >= 23) foreground = InfuseSurfaceDrawables(context).cardFocusOutline(14f, 1.75f)
+            isDuplicateParentStateEnabled = true
+        }
     }
     private val cardBody = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
+        isDuplicateParentStateEnabled = infuse
         clipChildren = false
         clipToPadding = false
     }
@@ -125,50 +140,56 @@ internal class CinemaCoverView(context: Context, private val coverBorder: Boolea
     private var folder: FolderArtwork? = null
     private val badge = capsule()
     private val time = capsule()
-    private val progress = CardProgress(context, muted = false)
+    private val progress = CardProgress(context, muted = false, infuse = infuse)
+    private val progressShade = if (infuse) View(context).apply {
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0, 0xCC05070B.toInt()))
+    } else null
     private val seen = ImageView(context).apply {
         icon(R.drawable.ic_check)
         imageTintList = ColorStateList.valueOf(Color.WHITE)
         background = CinemaStyle.chip(context)
         setPadding(context.px(3f), context.px(3f), context.px(3f), context.px(3f))
     }
+    private var upNext = false
     private val favorite = ImageView(context).apply {
         icon(R.drawable.ic_favorite)
         imageTintList = ColorStateList.valueOf(CopperGlow)
     }
-    private val title = label(14f, CinemaCoverTitleHeight, CinemaStyle.Text).apply {
+    private val title = label(if (infuse) 15f else 14f, CinemaCoverTitleHeight, CinemaStyle.Text).apply {
+        if (infuse) setTypeface(typeface, Typeface.BOLD)
         gravity = Gravity.BOTTOM or Gravity.START
     }
     private val subtitle = label(12f, CinemaCoverSubtitleHeight, CinemaStyle.Muted).apply {
         gravity = Gravity.BOTTOM or Gravity.START
+    }
+    private val labels = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(title, LinearLayout.LayoutParams(0, context.px(CinemaCoverTitleHeight), 1f))
+            addView(favorite, LinearLayout.LayoutParams(context.px(14f), context.px(14f)).apply {
+                marginStart = context.px(4f)
+            })
+        })
+        addView(subtitle, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, context.px(CinemaCoverSubtitleHeight)))
     }
     private var round = false
 
     init {
         artwork.addView(image, full())
         artwork.addView(placeholder, at(32f, 32f, Gravity.CENTER))
+        progressShade?.let { artwork.addView(it, at(LayoutParams.MATCH_PARENT.toFloat(), 42f, Gravity.BOTTOM)) }
         artwork.addView(badge, at(-2f, -2f, Gravity.TOP or Gravity.END, 6f))
         artwork.addView(time, at(-2f, -2f, Gravity.BOTTOM or Gravity.END, 6f))
         artwork.addView(seen, at(19f, 19f, Gravity.TOP or Gravity.START, 6f))
-        artwork.addView(progress, LayoutParams(LayoutParams.MATCH_PARENT, context.px(2f), Gravity.BOTTOM).apply {
+        artwork.addView(progress, LayoutParams(LayoutParams.MATCH_PARENT, context.px(if (infuse) 4f else 2f), Gravity.BOTTOM).apply {
             setMargins(context.px(8f), 0, context.px(8f), context.px(7f))
         })
-        if (!coverBorder) artwork.addView(cinemaOutline(context, rim), full())
-        val labels = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(title, LinearLayout.LayoutParams(0, context.px(CinemaCoverTitleHeight), 1f))
-                addView(favorite, LinearLayout.LayoutParams(context.px(14f), context.px(14f)).apply {
-                    marginStart = context.px(4f)
-                })
-            })
-            addView(subtitle, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, context.px(CinemaCoverSubtitleHeight)))
-        }
+        if (!coverBorder) rim?.let { artwork.addView(cinemaOutline(context, it), full()) }
         cardBody.addView(artwork, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0))
         cardBody.addView(labels, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            topMargin = context.px(cinemaCoverLabelGap(coverBorder))
+            topMargin = context.px(cinemaCoverLabelGap(coverBorder, upNext = false))
             if (coverBorder) {
                 marginStart = context.px(9f)
                 marginEnd = context.px(9f)
@@ -178,13 +199,13 @@ internal class CinemaCoverView(context: Context, private val coverBorder: Boolea
             addView(cardBody, full())
         } else {
             coverFrame.addView(cardBody, full())
-            coverFrame.addView(cinemaOutline(context, rim), full())
+            rim?.let { coverFrame.addView(cinemaOutline(context, it), full()) }
             addView(coverFrame, full())
         }
     }
 
     override fun bind(card: CinemaShelfCard, artHeight: Int) {
-        image.scaleType = if (card.artworkRole == ArtworkRole.Poster)
+        image.scaleType = if (!infuse && card.artworkRole == ArtworkRole.Poster)
             ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
         if (artwork.layoutParams.height != artHeight) {
             artwork.layoutParams = artwork.layoutParams.apply { height = artHeight }
@@ -197,12 +218,19 @@ internal class CinemaCoverView(context: Context, private val coverBorder: Boolea
         }
         title.text = card.title
         subtitle.optionalText(if (card.inlineDescription) card.detail?.let(context::sourceDescription) else card.detail)
+        if (upNext != card.upNext) {
+            upNext = card.upNext
+            labels.layoutParams = (labels.layoutParams as LinearLayout.LayoutParams).apply {
+                topMargin = context.px(cinemaCoverLabelGap(coverBorder, upNext))
+            }
+        }
         badge.optionalText(card.badge)
         val badgeGravity = Gravity.TOP or (if (card.badgeAtStart) Gravity.START else Gravity.END)
         val badgeParams = badge.layoutParams as LayoutParams
         if (badgeParams.gravity != badgeGravity) {
             badgeParams.gravity = badgeGravity
-            badge.background = CinemaStyle.chip(context, accent = card.badgeAtStart)
+            badge.background = if (infuse) CinemaStyle.solid(context, 0x990A0C10.toInt(), 9f)
+                else CinemaStyle.chip(context, accent = card.badgeAtStart)
             badge.setTextColor(if (card.badgeAtStart) CinemaStyle.AccentLight else CinemaStyle.Text)
             badge.requestLayout()
         }
@@ -210,12 +238,33 @@ internal class CinemaCoverView(context: Context, private val coverBorder: Boolea
         seen.visibility = if (card.seen) VISIBLE else GONE
         favorite.visibility = if (card.favorite) VISIBLE else GONE
         progress.show(card.progress)
+        progressShade?.visibility = if (card.progress != null) VISIBLE else GONE
         placeholder.icon(card.icon)
         if (card.folderCovers.isNotEmpty() && folder == null) {
             folder = FolderArtwork(context).also { artwork.addView(it, 2, full()) }
         }
         folder?.setCovers(card.folderCovers)
         placeholder.visibility = if (image.visibility != VISIBLE && folder?.visibility != VISIBLE) VISIBLE else GONE
+    }
+
+    override fun applyFocus(focused: Boolean, animate: Boolean) {
+        if (!infuse) {
+            super.applyFocus(focused, animate)
+            return
+        }
+        val labelOffset = if (focused) context.px(cinemaCoverLabelLift(upNext)).toFloat() else 0f
+        title.setTextColor(if (focused) InfuseTokens.FOCUS_WHITE else InfuseTokens.TEXT_PRIMARY)
+        if (animate && Build.VERSION.SDK_INT >= 23) {
+            InfuseFocusAnimator.applyCardLift(artwork, focused, scale = CinemaCoverFocusScale)
+            labels.animate().translationY(labelOffset).setDuration(180L).setInterpolator(FocusCurve).start()
+        } else {
+            artwork.animate().cancel()
+            artwork.scaleX = if (focused) CinemaCoverFocusScale else 1f
+            artwork.scaleY = artwork.scaleX
+            artwork.translationZ = if (focused) context.dp(10).toFloat() else 0f
+            labels.animate().cancel()
+            labels.translationY = labelOffset
+        }
     }
 
     override fun showArtwork(bitmap: Bitmap?) {
@@ -231,20 +280,59 @@ internal class CinemaCoverView(context: Context, private val coverBorder: Boolea
     }
 
     private fun capsule() = label(11f, 15f, Color.WHITE).apply {
-        background = CinemaStyle.chip(context)
+        background = if (infuse) CinemaStyle.solid(context, 0x990A0C10.toInt(), 9f) else CinemaStyle.chip(context)
         setPadding(context.px(7f), context.px(3f), context.px(7f), context.px(3f))
+    }
+}
+
+internal class InfuseFavoriteTileView(context: Context) : CinemaShelfCardView(context) {
+    override val lift = this
+    override val rim = null
+    private val surfaces = InfuseSurfaceDrawables(context)
+    private var preset: InfuseTokens.TilePreset? = null
+    private val icon = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        imageTintList = ColorStateList.valueOf(0xEBFFFFFF.toInt())
+    }
+    private val title = label(16f, 22f, Color.WHITE).apply { setTypeface(typeface, Typeface.BOLD) }
+    private val subtitle = label(12f, 17f, 0xBDFFFFFF.toInt())
+
+    init {
+        if (Build.VERSION.SDK_INT >= 23) foreground = surfaces.cardFocusOutline(16f, 1.75f)
+        addView(icon, at(20f, 20f, Gravity.TOP or Gravity.START, 20f))
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(title, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, context.dp(22)))
+            addView(subtitle, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, context.dp(17)))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+            setMargins(context.dp(20), 0, context.dp(16), context.dp(16))
+        })
+    }
+
+    override fun bind(card: CinemaShelfCard, artHeight: Int) {
+        val next = requireNotNull(card.tilePreset)
+        if (preset != next) {
+            preset = next
+            background = surfaces.favoriteTileBackground(next)
+        }
+        title.text = card.title
+        subtitle.text = card.detail
+        subtitle.visibility = if (card.tileCover == null) VISIBLE else GONE
+        icon.setImageResource(card.icon)
+    }
+
+    override fun applyFocus(focused: Boolean, animate: Boolean) {
+        if (animate && Build.VERSION.SDK_INT >= 23) InfuseFocusAnimator.applyCardLift(this, focused, scale = 1.06f)
+        else super.applyFocus(focused, animate)
     }
 }
 
 internal class CinemaDeviceView(
     context: Context,
-    focusWidth: Float = CinemaStyle.FocusStroke,
 ) : CinemaShelfCardView(context) {
-    override val rim = CardFilm(context, 18f, focusWidth = focusWidth)
-    override val lift = FrameLayout(context).apply {
-        background = rim
-        roundedClip(18f)
-    }
+    override val rim = null
+    override val lift = this
+    private val surfaces = InfuseSurfaceDrawables(context)
     private val icon = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
     private val title = label(16f, 20f, CinemaStyle.Text)
     private val subtitle = label(12f, 16f, CinemaStyle.Muted)
@@ -259,10 +347,8 @@ internal class CinemaDeviceView(
     private val usageLabel = label(11f, 14f, CinemaStyle.Muted)
 
     init {
-        val bezel = FrameLayout(context).apply {
-            background = CinemaStyle.card(context, 13f)
-            addView(icon, at(28f, 28f, Gravity.CENTER))
-        }
+        background = surfaces.control(InfuseTokens.DEVICE_SURFACE, 16f)
+        val bezel = FrameLayout(context).apply { addView(icon, at(28f, 28f, Gravity.CENTER)) }
         val labels = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             listOf(title, subtitle, statusRow, usage, usageLabel).forEach {
@@ -272,15 +358,14 @@ internal class CinemaDeviceView(
                 })
             }
         }
-        lift.addView(LinearLayout(context).apply {
+        addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.px(12f), 0, context.px(12f), 0)
+            setPadding(context.px(16f), 0, context.px(16f), 0)
             addView(bezel, LinearLayout.LayoutParams(context.px(44f), context.px(44f)).apply {
                 marginEnd = context.px(9f)
             })
             addView(labels, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         }, full())
-        addView(lift, full())
     }
 
     override fun bind(card: CinemaShelfCard, artHeight: Int) {
@@ -294,26 +379,32 @@ internal class CinemaDeviceView(
         usage.show(device.usage)
         usageLabel.optionalText(device.usageLabel)
         icon.icon(card.icon)
-        icon.imageTintList = ColorStateList.valueOf(if (device.status != null) DeviceGreen else CinemaStyle.Text)
+        applyDeviceColors(isFocused)
+    }
+
+    override fun applyFocus(focused: Boolean, animate: Boolean) {
+        super.applyFocus(focused, animate)
+        applyDeviceColors(focused)
+    }
+
+    private fun applyDeviceColors(focused: Boolean) {
+        val ink = InfuseRowAppearance.primary(focused)
+        val secondary = InfuseRowAppearance.secondary(focused)
+        title.setTextColor(ink)
+        subtitle.setTextColor(secondary)
+        status.setTextColor(if (focused) ink else DeviceGreen)
+        usageLabel.setTextColor(secondary)
+        icon.imageTintList = ColorStateList.valueOf(ink)
     }
 }
 
 internal class CinemaCatalogRowView(context: Context, private val browserStyle: Boolean = false) : CinemaShelfCardView(context) {
-    override val focusScale = if (browserStyle) 1f else 1.02f
-    override val focusElevation = if (browserStyle) 0f else super.focusElevation
-    override val rim = CardFilm(
-        context, if (browserStyle) 14f else 12f,
-        showMarker = browserStyle,
-        isRtl = { layoutDirection == View.LAYOUT_DIRECTION_RTL },
-    )
-    override val lift = FrameLayout(context).apply {
-        background = rim
-    }
+    override val rim = null
+    override val lift = FrameLayout(context)
     private val section = label(15f, 23f, CinemaStyle.Text)
     private val cover = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     private val art = FrameLayout(context).apply {
-        roundedClip(if (browserStyle) 10f else 6f)
-        background = CinemaStyle.card(context, if (browserStyle) 10f else 6f)
+        roundedClip(if (browserStyle) 10f else 14f)
     }
     private val icon = ImageView(context).apply { imageTintList = ColorStateList.valueOf(CopperGlow) }
     private val title = label(15f, 21f, CinemaStyle.Text)
@@ -331,7 +422,7 @@ internal class CinemaCatalogRowView(context: Context, private val browserStyle: 
         lift.addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             val verticalInset = context.px(if (browserStyle) 3f else 5f)
-            setPaddingRelative(context.px(if (browserStyle) 12f else 10f), verticalInset, context.px(12f), verticalInset)
+            setPaddingRelative(context.px(if (browserStyle) 22f else 10f), verticalInset, context.px(12f), verticalInset)
             addView(art, LinearLayout.LayoutParams(context.px(40f), context.px(if (browserStyle) 34f else 36f)).apply { marginEnd = context.px(12f) })
             addView(copy, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             addView(metadata, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = context.px(12f) })
@@ -352,11 +443,7 @@ internal class CinemaCatalogRowView(context: Context, private val browserStyle: 
         subtitle.optionalText(if (browserStyle) card.detail?.let(context::sourceDescription) else card.detail)
         metadata.optionalText(if (browserStyle) { if (card.device != null) "›" else card.badge }
             else listOfNotNull(card.badge, card.timestamp, "✓".takeIf { card.seen }).joinToString(" · "))
-        if (browserStyle) {
-            val formatBadge = card.device == null && !card.badge.isNullOrBlank()
-            metadata.background = if (formatBadge) CinemaStyle.chip(context, accent = true) else null
-            metadata.setPaddingRelative(if (formatBadge) context.px(7f) else 0, 0, if (formatBadge) context.px(7f) else 0, 0)
-        }
+        if (browserStyle && !card.badge.isNullOrBlank()) metadata.optionalText(normalizeCodecLabel(card.badge))
         val shape = card.artworkRole
         val width = when (shape) {
             ArtworkRole.Poster -> artHeight * 2 / 3
@@ -364,7 +451,7 @@ internal class CinemaCatalogRowView(context: Context, private val browserStyle: 
             else -> context.px(if (card.wideArtwork) if (browserStyle) 60f else 64f else 40f)
         }
         val height = if (shape == null) context.px(if (browserStyle) 34f else 36f) else artHeight
-        cover.scaleType = if (shape == ArtworkRole.Poster) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+        cover.scaleType = ImageView.ScaleType.CENTER_CROP
         if (art.layoutParams.width != width || art.layoutParams.height != height) {
             art.layoutParams.width = width
             art.layoutParams.height = height
@@ -376,6 +463,15 @@ internal class CinemaCatalogRowView(context: Context, private val browserStyle: 
         }
         progress.show(card.progress)
         icon.icon(card.icon)
+    }
+
+    private val primaryLabels = listOf(title)
+    private val secondaryLabels = listOf(subtitle, metadata)
+    private val rowIcons = listOf(icon)
+
+    override fun applyFocus(focused: Boolean, animate: Boolean) {
+        InfuseFocusAnimator.applyRowLift(lift, focused, primaryLabels, secondaryLabels, rowIcons, animate = animate)
+        (parent as? View)?.invalidate()
     }
 
     override fun showArtwork(bitmap: Bitmap?) {
@@ -402,7 +498,7 @@ internal class CardFilm(
     val outlineOnly = object : Drawable() {
         // The poster can cover the baked rim. Draw its outline over the artwork.
         override fun draw(canvas: Canvas) {
-            val stroke = if (focused) focusStroke else density
+            val stroke = if (focused) focusStroke else .5f * density
             outlineArea.set(bounds)
             outlineArea.inset(stroke / 2, stroke / 2)
             outlinePaint.color = if (focused) Color.WHITE else CinemaStyle.Rim
@@ -453,11 +549,15 @@ internal class CardFilm(
     }
 }
 
-private class CardProgress(context: Context, private val muted: Boolean) : View(context) {
+private class CardProgress(
+    context: Context, private val muted: Boolean, private val infuse: Boolean = false,
+) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var fraction = 0f
 
-    init { background = CinemaStyle.trough(context, 2f) }
+    init {
+        background = if (infuse) CinemaStyle.solid(context, 0x45FFFFFF, 2f) else CinemaStyle.trough(context, 2f)
+    }
 
     fun show(progress: Float?) {
         visibility = if (progress != null) VISIBLE else GONE
@@ -467,7 +567,11 @@ private class CardProgress(context: Context, private val muted: Boolean) : View(
 
     override fun onDraw(canvas: Canvas) {
         val radius = height / 2f
-        paint.color = if (muted) DeviceGreen else CinemaStyle.Accent
+        paint.color = when {
+            infuse -> Color.WHITE
+            muted -> DeviceGreen
+            else -> CinemaStyle.Accent
+        }
         canvas.drawRoundRect(0f, 0f, width * fraction, height.toFloat(), radius, radius, paint)
     }
 }

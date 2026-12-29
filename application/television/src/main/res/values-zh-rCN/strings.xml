@@ -1,7 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">VLC 社区版</string>
+    <string name="tv_section_back_home">返回首页</string>
+    <string name="tv_section_all_library">全部媒体库</string>
+    <string name="tv_section_files_nas">文件与 NAS</string>
+    <string name="tv_section_network_streams">网络串流</string>
     <string name="tv_cinema_home">首页</string>
+    <string name="tv_home_up_next">接下来看</string>
+    <string name="tv_home_favorites">媒体库与收藏入口</string>
+    <string name="tv_home_recent">最近添加</string>
+    <string name="tv_home_movies">影视</string>
+    <string name="tv_home_music_albums">音乐专辑</string>
+    <string name="tv_home_library_detail">电影 · 剧集 · 最近添加</string>
+    <string name="tv_home_sources_detail">本地存储 · SMB · SFTP</string>
+    <string name="tv_home_streams_detail">URL 直播与历史</string>
+    <string name="tv_home_empty_hint">打开「文件与 NAS」浏览片源，或进入「网络串流」播放网络地址。</string>
+    <string name="tv_home_resume_status">继续观看 · %1$s / %2$s</string>
+    <string name="tv_home_recent_status">最近添加 · %1$s</string>
+    <string name="tv_home_seconds_left">剩余 %1$d 秒</string>
+    <string name="tv_home_time_left">剩余 %1$s</string>
+    <string name="tv_detail_resume_at">继续播放 · %1$s</string>
+    <string name="tv_detail_source_path">来源路径</string>
+    <string name="tv_detail_subtitle_badge">%1$s 字幕</string>
     <string name="tv_cinema_video">影视</string>
     <string name="tv_cinema_music">音乐</string>
     <string name="tv_cinema_sources">片源</string>
@@ -98,4 +118,10 @@
     <string name="tv_browser_media_keys">OK 播放 · 长按 更多操作</string>
     <string name="tv_browser_file_keys">按确认键或菜单键查看文件操作</string>
     <plurals name="tv_browser_item_count"><item quantity="other">%d 项</item></plurals>
+    <string name="tv_settings_app_group">应用</string>
+    <string name="tv_settings_update_summary">检查新版与镜像加速下载</string>
+    <string name="tv_settings_library_group">媒体库与海报刮削</string>
+    <plurals name="tv_settings_library_folders">
+        <item quantity="other">%d 个目录</item>
+    </plurals>
 </resources>

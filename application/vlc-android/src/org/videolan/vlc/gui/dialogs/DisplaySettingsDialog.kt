@@ -52,6 +52,8 @@ import org.videolan.resources.GROUP_VIDEOS_NAME
 import org.videolan.resources.GROUP_VIDEOS_NONE
 import org.videolan.tools.setGone
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.applyTvModalRow
+import org.videolan.vlc.gui.showTvModalChoice
 import org.videolan.vlc.databinding.DialogDisplaySettingsBinding
 import org.videolan.vlc.databinding.SortDisplaySettingBinding
 import org.videolan.vlc.gui.helpers.DefaultPlaybackAction
@@ -242,8 +244,19 @@ class DisplaySettingsDialog : VLCBottomSheetDialogFragment() {
 
         spinnerArrayAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         binding.videoGroupSpinner.adapter = spinnerArrayAdapter
-        binding.videoGroupsGroup.setOnClickListener {
-            binding.videoGroupSpinner.performClick()
+        val videoGroups = binding.videoGroupsGroup
+        val videoGroupSpinner = binding.videoGroupSpinner
+        if (useTvModal) {
+            videoGroups.isFocusable = true
+            videoGroups.applyTvModalRow()
+            videoGroupSpinner.isFocusable = false
+            videoGroupSpinner.isClickable = false
+        }
+        videoGroups.setOnClickListener {
+            if (useTvModal) requireActivity().showTvModalChoice(
+                binding.videoGroupText.text, VideoGroup.entries.map { it.toString() },
+                videoGroupSpinner.selectedItemPosition, videoGroups, videoGroupSpinner::setSelection,
+            ) else videoGroupSpinner.performClick()
         }
         binding.videoGroupSpinner.setSelection(VideoGroup.entries.indexOf(VideoGroup.findByValue(showVideoGroups)))
         binding.videoGroupSpinner.onItemSelectedListener = object : OnItemSelectedListener {
@@ -260,16 +273,27 @@ class DisplaySettingsDialog : VLCBottomSheetDialogFragment() {
         }
 
         //Default actions
-        defaultPlaybackActions?.let {
-            val defaultActionsArrayAdapter = ArrayAdapter(requireActivity(), android.R.layout.simple_spinner_item, it)
+        defaultPlaybackActions?.let { actions ->
+            val defaultActionsArrayAdapter = ArrayAdapter(requireActivity(), android.R.layout.simple_spinner_item, actions)
 
             defaultActionsArrayAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
             binding.defaultActionsSpinner.adapter = defaultActionsArrayAdapter
-            binding.defaultActionsGroup.setOnClickListener {
-                binding.defaultActionsSpinner.performClick()
+            val actionsGroup = binding.defaultActionsGroup
+            val actionsSpinner = binding.defaultActionsSpinner
+            if (useTvModal) {
+                actionsGroup.isFocusable = true
+                actionsGroup.applyTvModalRow()
+                actionsSpinner.isFocusable = false
+                actionsSpinner.isClickable = false
             }
-            currentDefaultAction = it.find { it.selected }
-            binding.defaultActionsSpinner.setSelection(it.indexOf(currentDefaultAction))
+            actionsGroup.setOnClickListener {
+                if (useTvModal) requireActivity().showTvModalChoice(
+                    defaultActionType.orEmpty(), actions.map { action -> action.toString() },
+                    actionsSpinner.selectedItemPosition, actionsGroup, actionsSpinner::setSelection,
+                ) else actionsSpinner.performClick()
+            }
+            currentDefaultAction = actions.find { it.selected }
+            binding.defaultActionsSpinner.setSelection(actions.indexOf(currentDefaultAction))
             binding.defaultActionsSpinner.onItemSelectedListener = object : OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                     val defaultPlaybackAction = defaultActionsArrayAdapter.getItem(position) as DefaultPlaybackAction

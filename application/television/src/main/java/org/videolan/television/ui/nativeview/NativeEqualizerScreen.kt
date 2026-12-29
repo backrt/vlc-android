@@ -1,5 +1,8 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import org.videolan.television.R as TvR
 import android.app.Activity
 import android.content.res.ColorStateList
@@ -27,12 +30,12 @@ internal class NativeEqualizerScreen(private val activity: Activity) {
 
     val view = CinemaToolPage(activity, activity.getText(R.string.equalizer))
     private val rail = EqualizerPresetRail(activity)
-    private val enable = CinemaToggleRow(activity, activity.getText(R.string.enable_equalizer)) { onEnable() }
-    private val snap = CinemaToggleRow(activity, activity.getText(R.string.eq_snap_bands)) { snapChecked(!snapEnabled) }
-    private val add = activity.cinemaButton(activity.getText(R.string.equalizer_new_preset_name), accent = true) { onNew() }
-    private val manage = activity.cinemaButton(activity.getText(TvR.string.tv_tool_manage)) { onManage() }
-    private val edit = activity.cinemaButton(activity.getText(R.string.edit_eq_preset)) { onEdit() }
-    private val undo = activity.cinemaButton(activity.getText(R.string.undo)) { onUndo() }
+    private val enable = CinemaToggleRow(activity, activity.getText(R.string.enable_equalizer), infuse = true) { onEnable() }
+    private val snap = CinemaToggleRow(activity, activity.getText(R.string.eq_snap_bands), infuse = true) { snapChecked(!snapEnabled) }
+    private val add = activity.infuseButton(activity.getText(R.string.equalizer_new_preset_name), primary = true) { onNew() }
+    private val manage = activity.infuseButton(activity.getText(TvR.string.tv_tool_manage)) { onManage() }
+    private val edit = activity.infuseButton(activity.getText(R.string.edit_eq_preset)) { onEdit() }
+    private val undo = activity.infuseButton(activity.getText(R.string.undo)) { onUndo() }
     private val bandStrip = LinearLayout(activity).apply {
         gravity = Gravity.CENTER
         clipChildren = false
@@ -49,7 +52,7 @@ internal class NativeEqualizerScreen(private val activity: Activity) {
         view.addView(rail, LinearLayout.LayoutParams(MATCH_PARENT, activity.dp(46)))
         val controls = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = CinemaStyle.trough(activity)
+            background = InfuseSurfaceDrawables(context).groupedPanel()
             val inset = activity.dp(12)
             setPadding(inset, inset, inset, inset)
             clipChildren = false
@@ -98,10 +101,10 @@ internal class NativeEqualizerScreen(private val activity: Activity) {
                 useCinemaFocus()
                 contentDescription = label.text
                 trackActiveTintList = ColorStateList.valueOf(CinemaStyle.Accent)
-                trackInactiveTintList = ColorStateList.valueOf(CinemaStyle.Weak)
-                thumbTintList = ColorStateList.valueOf(CinemaStyle.Text)
                 haloTintList = ColorStateList.valueOf(CinemaStyle.AccentSurface)
-                background = CinemaStyle.focusBackground(context, radius = 10f)
+                styleInfuseControl(normalColor = 0, cornerDp = 10f, scale = 1.018f)
+                thumbTintList = InfuseSurfaceDrawables.controlText()
+                trackInactiveTintList = InfuseSurfaceDrawables.controlText(InfuseTokens.TEXT_TERTIARY, InfuseTokens.INK_DARK_SECONDARY)
             }
             band.setSliderId(View.generateViewId())
             band.gravity = Gravity.CENTER

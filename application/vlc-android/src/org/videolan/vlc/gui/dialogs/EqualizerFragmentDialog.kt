@@ -24,6 +24,8 @@
 package org.videolan.vlc.gui.dialogs
 
 import org.videolan.vlc.gui.applyTvActionChrome
+import org.videolan.vlc.gui.applyTvModalAction
+import org.videolan.vlc.gui.TvModalAction
 import org.videolan.vlc.gui.applyTvFocusRing
 import org.videolan.vlc.gui.applyTvFocusableChrome
 import org.videolan.vlc.gui.applyTvSliderChrome
@@ -138,7 +140,8 @@ class EqualizerFragmentDialog : VLCBottomSheetDialogFragment(), Slider.OnChangeL
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         if (useCinemaTvDialog) with(binding) {
-            listOf(equalizerSettings, equalizerAdd, edit, undo, delete).forEach { it.applyTvActionChrome() }
+            listOf(equalizerSettings, equalizerAdd, edit, undo).forEach { it.applyTvModalAction() }
+            delete.applyTvModalAction(TvModalAction.DANGER)
             equalizerButton.applyTvFocusRing()
             val switchInset = equalizerButton.context.drawerPx(16)
             equalizerButton.updatePaddingRelative(start = switchInset, end = switchInset)

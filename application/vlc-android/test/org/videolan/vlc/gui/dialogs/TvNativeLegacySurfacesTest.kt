@@ -1,6 +1,8 @@
 package org.videolan.vlc.gui.dialogs
 
 import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,10 +15,13 @@ class TvNativeLegacySurfacesTest {
     fun completeTracksAndDelayUseTvSurfacesAndPreserveRemoteActions() {
         val tracks = gui("dialogs/VideoTracksDialog")
         val panel = gui("dialogs/TvVideoTracksView")
-        val longPress = gui("video/TvPlayerHudDelegate").substringAfter("subtitles.setOnLongClickListener")
-            .substringBefore("installTrackTab")
+        val longPress = gui("video/TvPlayerHudDelegate")
+            .substringAfter("R.id.tv_hud_subtitles).setOnLongClickListener")
+            .substringBefore("fun returnToOptions")
+        val infuse = gui("video/TvPlayerInfusePanel")
         assertTrue("override val floatingTvPanel = true" in tracks && "override fun allowRemote() = true" in tracks)
         assertTrue("player.overlayDelegate.showTracks()" in longPress)
+        assertTrue("showTracks(TrackType.VIDEO)" in infuse)
         for (action in listOf("AUDIO_DELAY", "SUB_DELAY", "SUB_DOWNLOAD", "SUB_PICK")) {
             assertTrue(action, "VideoTrackOption.$action" in panel)
         }
@@ -63,6 +68,29 @@ class TvNativeLegacySurfacesTest {
         for (name in listOf("LicenseDialog", "WhatsNewDialog")) {
             assertTrue(name, "override val tvModalWidth" in gui("dialogs/$name"))
         }
+    }
+
+    @Test
+    fun playerAlertsAndLicenseShareInfuseFocusSurfaces() {
+        val styles = module.resolve("res/values/tv_dialog_styles.xml").readText()
+        val player = styles.substringAfter("name=\"Theme.VLC.Player.Tv\"").substringBefore("</style>")
+        assertTrue("@style/ThemeOverlay.CineVault.Tv.Alert" in player)
+        assertTrue("@style/Theme.CineVault.Tv.PlatformAlert" in player)
+        assertTrue("@drawable/tv_infuse_modal_button" in styles)
+        val license = gui("dialogs/LicenseDialog")
+        assertTrue("styleInfuseControl(" in license)
+        assertFalse("drawerFocusRing()" in license)
+    }
+
+    @Test
+    fun screenshotEntryDoesNotReachPixelCopyOrControlsOnMarshmallow() {
+        val player = gui("video/VideoPlayerActivity")
+        val screenshot = player.substringAfter("fun takeScreenshot()").substringBefore("PixelCopy.request")
+        assertTrue("if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return" in screenshot)
+        assertTrue("""Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && settings.getString(SCREENSHOT_MODE""" in player)
+        val buttons = gui("video/VideoPlayerOverlayDelegate")
+        assertEquals(2, Regex("playerScreenshot.visibility = +if \\(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N")
+            .findAll(buttons).count())
     }
 
     private fun gui(file: String): String = module.resolve("src/org/videolan/vlc/gui/$file.kt").readText()

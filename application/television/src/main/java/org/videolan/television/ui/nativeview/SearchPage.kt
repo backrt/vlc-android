@@ -1,5 +1,10 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.InfuseGroupedSectionView
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
+import org.videolan.television.metadata.MediaArtwork
+import org.videolan.television.metadata.ArtworkPalette
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -40,8 +45,8 @@ internal class SearchPage(
     private val openMedia: (MediaLibraryItem) -> Unit,
 ) {
     val root = CinemaToolPage(activity, activity.getText(SharedR.string.search))
-    private val memory = CinemaShelvesMemory()
-    private val field = activity.cinemaEditText().apply {
+    private val memory = CinemaVerticalSelection()
+    private val field = activity.cinemaEditText(infuse = true).apply {
         hint = activity.getText(R.string.tv_search_field_hint)
         imeOptions = EditorInfo.IME_ACTION_SEARCH
         isSaveEnabled = false
@@ -49,23 +54,24 @@ internal class SearchPage(
     private val clear = activity.cinemaIconButton(SharedR.drawable.ic_close_small, SharedR.string.clear) {
         field.text.clear()
         focusQuery()
+    }.apply { styleInfuseControl() }
+    private val voice = activity.cinemaIconButton(R.drawable.ic_tv_search_voice, R.string.tv_search_voice, onVoice).apply {
+        styleInfuseControl()
     }
-    private val voice = activity.cinemaIconButton(R.drawable.ic_tv_search_voice, R.string.tv_search_voice, onVoice)
     private val voiceNotice = activity.cinemaText(activity.getText(R.string.tv_search_voice_unavailable)).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         isVisible = false
     }
     private val heading = activity.cinemaText(size = 26f)
     private val hint = activity.cinemaText(size = 16f, color = CinemaStyle.Muted)
-    private val retry = activity.cinemaButton(activity.getText(SharedR.string.retry), accent = true) {
+    private val retry = activity.infuseButton(activity.getText(SharedR.string.retry), primary = true) {
         focusQuery()
         onRetry()
     }
-    private val suggestions = LinearLayout(activity)
-    private val suggestionLabel = activity.cinemaText(activity.getText(R.string.tv_search_suggestions), color = CinemaStyle.AccentLight)
+    private val suggestions = LinearLayout(activity).apply { clipChildren = false }
+    private val suggestionLabel = activity.cinemaText(activity.getText(R.string.tv_search_suggestions), color = InfuseTokens.TEXT_SECONDARY)
     private val status = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        background = CinemaStyle.card(activity, 18f)
         setPaddingRelative(activity.dp(18), activity.dp(18), activity.dp(18), activity.dp(18))
         addView(heading)
         addView(hint, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = activity.dp(8) })
@@ -73,11 +79,13 @@ internal class SearchPage(
         addView(suggestionLabel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = activity.dp(16) })
         addView(suggestions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = activity.dp(8) })
     }
-    private val shelves = CinemaShelvesView(activity).apply {
-        requireFirstCard = true
+    private val statusGroup = InfuseGroupedSectionView(activity).apply { addRow(status) }
+    private val results = CinemaNativeRowsView(activity, infuse = true, grouped = true).apply {
         onTop = ::focusQuery
         fallback = ::focusQuery
     }
+    private data class Hit(val shelf: CinemaNativeShelf, val card: CinemaShelfCard)
+    @Volatile private var hits = emptyMap<String, Hit>()
     private var query = ""
     private var result: TvSearchResult? = null
     private var syncingField = false
@@ -93,8 +101,24 @@ internal class SearchPage(
         root.addHeaderAction(clear)
         root.addHeaderAction(voice)
         root.addView(voiceNotice, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = activity.dp(8) })
-        root.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(shelves, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        root.addView(statusGroup, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        root.addView(results, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        results.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) {
+                val inset = activity.dp(8)
+                val width = (right - left - inset * 2).coerceAtLeast(1)
+                results.configure(1, width, 0, 0, inset, inset)
+                results.sizeCells(width, activity.dp(56), focusableBounds = true)
+            }
+        }
+        results.onClick = { key -> hits[key]?.let { it.shelf.onOpen(it.card.key) } }
+        results.onOptions = { key -> hits[key]?.let { it.shelf.onOptions?.invoke(it.card.key, 0) } == true }
+        results.onDetails = { key, released -> hits[key]?.let { it.shelf.onDetails(it.card.key, released) } == true }
+        results.loadArtwork = { key ->
+            hits[key]?.let { hit ->
+                hit.card.image?.let { MediaArtwork(it, ArtworkPalette.fallback) } ?: hit.shelf.loadArtwork(hit.card)
+            }
+        }
         root.back.nextFocusRightId = field.id
         field.nextFocusLeftId = root.back.id
         voice.routeToolDirections { direction ->
@@ -110,7 +134,7 @@ internal class SearchPage(
         listOf(R.string.tv_search_dune, R.string.tv_search_interstellar, R.string.tv_search_blade_runner,
             R.string.tv_search_oppenheimer).forEach { term ->
             val label = activity.getString(term)
-            val button = activity.cinemaButton(label) {
+            val button = activity.infuseButton(label) {
                 focusQuery()
                 changeQuery(label)
             }.apply {
@@ -170,13 +194,22 @@ internal class SearchPage(
         val showResults = rows.isNotEmpty()
         val showRetry = state == SearchBody.Failed
         val showSuggestions = query.isBlank() && showcase.enabled
-        if ((!showResults && shelves.hasFocus()) || (!showRetry && retry.hasFocus()) ||
+        if ((!showResults && results.hasFocus()) || (!showRetry && retry.hasFocus()) ||
             (!showSuggestions && suggestions.hasFocus())
         ) focusQuery()
-        shelves.isVisible = showResults
-        val width = activity.resources.configuration.screenWidthDp.toFloat() - 96f
-        shelves.submitShelves(rows, memory, width.coerceAtLeast(1f), CinemaShelfSideGutter, enabled = showResults)
-        status.isVisible = !showResults
+        val nextHits = mutableMapOf<String, Hit>()
+        val resultRows = rows.flatMap { shelf ->
+            listOf(CinemaNativeRow("heading:${shelf.key}", shelf.title, heading = true)) +
+                shelf.cards.map { card ->
+                    val key = "${shelf.key}:${card.key}"
+                    nextHits[key] = Hit(shelf, card)
+                    CinemaNativeRow(key, card.title, subtitle = card.detail, icon = card.icon, artKey = card.artKey ?: key)
+                }
+        }
+        hits = nextHits
+        results.isVisible = showResults
+        results.update(resultRows, memory, enabled = showResults)
+        statusGroup.isVisible = !showResults
         retry.isVisible = showRetry
         suggestionLabel.isVisible = showSuggestions
         suggestions.isVisible = showSuggestions
@@ -250,7 +283,7 @@ internal class SearchPage(
     }
 
     private fun enterBody(): Boolean = when {
-        shelves.isVisible -> memory.enter()
+        results.isVisible -> memory.enter()
         retry.isVisible -> retry.requestFocus()
         suggestions.isVisible -> suggestions.getChildAt(0).requestFocus()
         else -> false

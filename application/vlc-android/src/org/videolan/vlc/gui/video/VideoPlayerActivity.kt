@@ -204,6 +204,7 @@ import org.videolan.vlc.gui.tvModalTitle
 import org.videolan.vlc.gui.audio.AudioBrowserFragment
 import org.videolan.vlc.gui.audio.PlaylistAdapter
 import org.videolan.vlc.gui.browser.EXTRA_MRL
+import org.videolan.vlc.gui.dialogs.SelectChapterDialog
 import org.videolan.vlc.gui.dialogs.CONFIRM_BOOKMARK_RENAME_DIALOG_RESULT
 import org.videolan.vlc.gui.dialogs.CtxActionReceiver
 import org.videolan.vlc.gui.dialogs.EqualizerFragmentDialog
@@ -388,13 +389,9 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         }
 
     private val tvStatsObserver = Observer<Boolean> { enabled ->
-        if (enabled == true) {
-            overlayDelegate.hideOverlay(fromUser = true, forceTalkback = true)
-            statsDelegate.showTv { service?.playlistManager?.videoStatsOn?.value = false }
-        } else if (statsDelegate.tvVisible) {
-            statsDelegate.stop()
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) overlayDelegate.restoreTvOptionsHud()
-        }
+        if (enabled == true) statsDelegate.showTv()
+        else if (statsDelegate.tvVisible) statsDelegate.stop()
+        overlayDelegate.refreshTvHud()
     }
 
     val playlistObserver = Observer<List<MediaWrapper>> { mediaWrappers -> if (mediaWrappers != null) overlayDelegate.playlistAdapter.update(mediaWrappers) }
@@ -705,7 +702,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                     optionsDelegate?.dismiss()
                     return
                 }
-                if (isTv && overlayDelegate.closeTvTracks()) return
+                if (isTv && overlayDelegate.closeTvInfusePanel()) return
                 if (overlayDelegate.isTvHudVisible) {
                     overlayDelegate.hideOverlay(true)
                     return
@@ -770,7 +767,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                 + (if (settings.getBoolean(ENABLE_DOUBLE_TAP_SEEK, true)) TOUCH_FLAG_DOUBLE_TAP_SEEK else 0)
                 + (if (settings.getBoolean(ENABLE_DOUBLE_TAP_PLAY, true)) TOUCH_FLAG_PLAY else 0)
                 + (if (settings.getBoolean(ENABLE_SWIPE_SEEK, true)) TOUCH_FLAG_SWIPE_SEEK else 0)
-                + (if (settings.getString(SCREENSHOT_MODE, "0") in arrayOf("2", "3")) TOUCH_FLAG_SCREENSHOT else 0)
+                + (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && settings.getString(SCREENSHOT_MODE, "0") in arrayOf("2", "3")) TOUCH_FLAG_SCREENSHOT else 0)
                 + (if (settings.getBoolean(ENABLE_SCALE_GESTURE, true)) TOUCH_FLAG_SCALE else 0)
                 + (if (settings.getBoolean(ENABLE_FASTPLAY, false) && PlaybackService.renderer.value == null) TOUCH_FLAG_FASTPLAY else 0))
     } else 0
@@ -1191,6 +1188,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
      *
      */
     fun takeScreenshot() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
         if (AndroidUtil.isOOrLater && !Permissions.canWriteStorage(this)) {
             Permissions.askWriteStoragePermission(this, false){}
             return
@@ -1317,11 +1315,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         val isNavigation = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT ||
             code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
             code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
-        val shortcut = when (code) {
-            KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> TrackType.AUDIO
-            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_CAPTIONS -> TrackType.SPU
-            else -> null
-        }
+        val shortcut = tvInfuseRemoteShortcut(code)
         if (!wasHandled && ((isLoading && !visible) || (shortcut == null && (!isNavigation || isShowing)))) {
             if (visible) {
                 overlayDelegate.scheduleTvHudTimeout()
@@ -1332,7 +1326,10 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
         handledTvKeyDowns.add(code)
         if (shortcut != null) {
-            if (event.repeatCount == 0) overlayDelegate.openTvTracks(shortcut)
+            if (event.repeatCount == 0) {
+                if (shortcut == TvInfuseEntry.Menu && overlayDelegate.closeTvInfusePanel()) return true
+                overlayDelegate.openTvInfusePanel(shortcut)
+            }
         } else when (code) {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 val now = SystemClock.uptimeMillis()
@@ -1631,13 +1628,34 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     override fun showAdvancedOptions() {
         if (optionsDelegate == null) service?.let {
             optionsDelegate = PlayerOptionsDelegate(this, it)
-            optionsDelegate!!.setBookmarkClickedListener {
-                lifecycleScope.launch { if (!showPinIfNeeded()) overlayDelegate.showBookmarks() else overlayDelegate.showOverlay() }
-            }
+            optionsDelegate!!.setBookmarkClickedListener(::showTvVideoBookmarks)
         }
         if (isTv) overlayDelegate.hideOverlay(fromUser = true, forceTalkback = true)
         optionsDelegate?.show()
         if (!isTv) overlayDelegate.hideOverlay(fromUser = false, forceTalkback = true)
+    }
+
+    internal fun showTvVideoBookmarks() {
+        lifecycleScope.launch {
+            if (!showPinIfNeeded()) overlayDelegate.showBookmarks()
+            else overlayDelegate.showOverlay()
+        }
+    }
+
+    internal fun showTvPanelChapters() {
+        if (!supportFragmentManager.isStateSaved) {
+            SelectChapterDialog.newInstance().show(supportFragmentManager, "select_chapter")
+        }
+    }
+
+    internal fun showTvPanelSpeed() {
+        if (!supportFragmentManager.isStateSaved) {
+            PlaybackSpeedDialog.newInstance().show(supportFragmentManager, PlaybackSpeedDialog.TAG)
+        }
+    }
+
+    internal fun setTvPanelScale(scale: MediaPlayer.ScaleType) {
+        resizeDelegate.setVideoScale(scale, showFeedback = false)
     }
 
     private fun volumeUp() {
@@ -1833,7 +1851,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
             }
             if (isTv && (event.type == MediaPlayer.Event.ESAdded || event.type == MediaPlayer.Event.ESDeleted ||
                         event.type == MediaPlayer.Event.ESSelected)) {
-                overlayDelegate.onTvTracksChanged(event.esChangedType == IMedia.Track.Type.Video)
+                overlayDelegate.onTvTracksChanged()
             }
         }
     }
@@ -2063,7 +2081,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
     open fun onAudioSubClick(anchor: View?) {
         if (overlayDelegate.canUseTvHud()) {
-            overlayDelegate.openTvTracks(TrackType.SPU)
+            overlayDelegate.openTvInfusePanel(TvInfuseEntry.Subtitles)
             return
         }
         overlayDelegate.showTracks()

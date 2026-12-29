@@ -1,6 +1,7 @@
 package org.videolan.television.ui
 
-import org.videolan.television.ui.nativeview.installCinemaAmbient
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
@@ -47,7 +48,7 @@ class AboutActivity : TvAutoSizeActivity() {
         super.onCreate(savedInstanceState)
         selection.memory.key = savedInstanceState?.getString(STATE_ROW)
         val page = CinemaToolPage(this, getText(TvR.string.tv_brand_about_title))
-        val rows = CinemaNativeRowsView(this).apply {
+        val rows = CinemaNativeRowsView(this, infuse = true, grouped = true).apply {
             onTop = page.back::requestFocus
             fallback = page.back::requestFocus
             onClick = { key -> open(AboutEntry.valueOf(key)) }
@@ -56,15 +57,15 @@ class AboutActivity : TvAutoSizeActivity() {
         page.addView(rows, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         page.back.routeToolDirections { it == TvEdgeDirection.Down && selection.enter() }
         rows.doOnLayout {
-            val width = it.width
-            rows.configure(1, width, 0, dp(8), 0, 0)
+            val inset = dp(8)
+            val width = (it.width - inset * 2).coerceAtLeast(1)
+            rows.configure(1, width, 0, 0, inset, inset)
             rows.sizeCells(width, dp(48), focusableBounds = true)
             rows.update(AboutEntry.entries.map { entry ->
                 CinemaNativeRow(entry.name, getString(entry.label), icon = entry.icon)
             }, selection)
         }
         setContentView(page)
-        installCinemaAmbient()
         page.back.requestFocus()
     }
 
@@ -75,14 +76,14 @@ class AboutActivity : TvAutoSizeActivity() {
 
     private fun brandCard() = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
-        background = CinemaStyle.trough(context, 22f)
+        background = InfuseSurfaceDrawables(context).groupedPanel()
         val inset = dp(18)
         setPaddingRelative(inset, inset, inset, inset)
         addView(ImageView(context).apply { setImageResource(R.drawable.cinevault_mark) }, LinearLayout.LayoutParams(dp(64), dp(64)))
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(context.cinemaText(getText(R.string.app_name), 24f))
-            addView(context.cinemaText("${BuildConfig.VLC_VERSION_NAME} · ${getString(R.string.build_time)}", 14f, CinemaStyle.AccentLight))
+            addView(context.cinemaText("${BuildConfig.VLC_VERSION_NAME} · ${getString(R.string.build_time)}", 14f, InfuseTokens.TEXT_SECONDARY))
             addView(context.cinemaText(getText(R.string.about_vlc_text), 14f), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 topMargin = dp(6)
             })
@@ -117,7 +118,9 @@ class AboutActivity : TvAutoSizeActivity() {
         val dialog = CinemaToolDialog(this, getText(TvR.string.tv_about_version), widthDp = 600)
         val document = ScrollView(dialog.context).apply {
             useCinemaFocus()
-            background = CinemaStyle.focusBackground(context)
+            val surfaces = InfuseSurfaceDrawables(context)
+            background = surfaces.groupedPanel(14f)
+            if (android.os.Build.VERSION.SDK_INT >= 23) foreground = surfaces.cardFocusOutline(14f, 1.75f)
             val inset = dp(12)
             setPaddingRelative(inset, inset, inset, inset)
             addView(context.cinemaText(body))

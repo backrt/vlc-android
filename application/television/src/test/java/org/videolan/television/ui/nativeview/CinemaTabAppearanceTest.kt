@@ -1,6 +1,7 @@
 package org.videolan.television.ui.nativeview
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,11 +58,15 @@ class CinemaTabAppearanceTest {
     }
 
     @Test
-    fun mainIslandAndSecondaryTrackAreWiredToTheirRespectiveScreens() {
+    fun theMainHeaderUsesBrandAndToolsWhileSecondaryTracksKeepTheirFilters() {
         val main = nativeSource("TvMainView.kt")
-        assertTrue("CinemaTabLevel.Primary" in main)
-        assertTrue("rail.background = CinemaStyle.trough(context)" in main)
-        assertTrue("minItemWidth = context.dp(64)" in main)
+        assertFalse("CinemaTabRail(" in main)
+        assertTrue("setImageResource(R.drawable.cinevault_mark)" in main)
+        assertTrue("toolbarIcon(R.drawable.ic_search" in main)
+        assertTrue("toolbarIcon(R.drawable.ic_settings" in main)
+        assertTrue("TextClock(context)" in main)
+        assertTrue("surfaces.whiteCircle()" in main)
+        assertTrue("surfaces.ghostCircle(InfuseTokens.TOOL_SURFACE)" in main)
 
         val filters = nativeSource("FilterPaneView.kt")
         assertTrue("CinemaTabLevel.Secondary" in filters)
@@ -70,7 +75,14 @@ class CinemaTabAppearanceTest {
         assertTrue("marginEnd = context.dp(contentInsetDp)" in filters)
         val audio = nativeSource("AudioCategoryPage.kt")
         assertTrue("CinemaTabLevel.Secondary" in audio)
-        assertTrue("CinemaTabHeader(activity, tabs), LinearLayout.LayoutParams(MATCH_PARENT" in audio)
+        assertTrue("CinemaTabHeader(activity, tabs, showTrack = false), LinearLayout.LayoutParams(MATCH_PARENT" in audio)
+
+        val media = nativeSource("MediaPanes.kt")
+        assertTrue("CinemaCatalogTopInsetDp, infuse = true" in media)
+        assertTrue("sort.styleInfuseControl()" in media)
+        val tabs = nativeSource("CinemaTabs.kt")
+        assertTrue("styleInfuseControl(normalColor = Color.TRANSPARENT" in tabs)
+        assertTrue("InfuseTokens.INK_DARK, InfuseTokens.TEXT_PRIMARY, InfuseTokens.TEXT_SECONDARY" in tabs)
 
         assertEquals(1f, CinemaTabHeaderStyle.TrackThicknessDp, 0f)
         assertEquals(0x17FFFFFF, CinemaTabHeaderStyle.TrackColor)

@@ -1,6 +1,5 @@
 package org.videolan.television.update
 
-import org.videolan.television.ui.nativeview.installCinemaAmbient
 import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,7 +41,6 @@ class AppUpdateActivity : TvAutoSizeActivity() {
         state = state.copy(permissionKey = savedInstanceState?.getString(STATE_PERMISSION_KEY))
         panel = AppUpdatePanel(this, session.mirrorEnabled, ::goBack, ::refresh, ::runPrimaryAction)
         setContentView(panel)
-        installCinemaAmbient()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = goBack()
         })

@@ -32,7 +32,13 @@ data class PosterScraperSettings(
 }
 
 @Serializable
-internal class TmdbCredentials(val apiKey: String? = null, val bearer: String? = null, val revision: String = "") {
+internal class TmdbCredentials(
+    val apiKey: String? = null,
+    val bearer: String? = null,
+    val revision: String = "",
+    val origin: String = PosterScraperSettings.DEFAULT_TMDB_API,
+) {
+    fun authorizedFor(api: HttpUrl?) = configured && api?.posterOrigin() == origin
     val configured: Boolean get() = !apiKey.isNullOrBlank() || !bearer.isNullOrBlank()
     override fun toString() = "TmdbCredentials(configured=$configured)"
 }
@@ -61,15 +67,15 @@ class PosterScraperPreferences @Inject constructor(@ApplicationContext private v
     internal suspend fun change(transform: (PosterScraperSettings) -> PosterScraperSettings): PosterScraperSettings =
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                val current = readLocked().settings
-                val next = transform(current)
+                val current = readLocked()
+                val next = transform(current.settings)
                 val api = requireNotNull(posterHttpsBase(next.tmdbApiBase)).toString().trimEnd('/')
                 val images = requireNotNull(posterHttpsBase(next.tmdbImageBase)).toString().trimEnd('/')
                 preferences.edit().putBoolean("poster_local_sidecars", next.localSidecars)
                     .putBoolean("poster_online_automatic", next.onlineAutomatic)
                     .putBoolean("poster_wifi_only", next.wifiOnly)
                     .putString("poster_tmdb_api_base", api).putString("poster_tmdb_image_base", images).apply()
-                next.copy(tmdbApiBase = api, tmdbImageBase = images, hasTmdbCredentials = current.hasTmdbCredentials)
+                next.copy(tmdbApiBase = api, tmdbImageBase = images, hasTmdbCredentials = current.credentials.authorizedFor(posterHttpsBase(api)))
             }
         }
 
@@ -78,8 +84,9 @@ class PosterScraperPreferences @Inject constructor(@ApplicationContext private v
             val token = bearerToken?.trim()?.let {
                 if (it.startsWith("Bearer ", ignoreCase = true)) it.substring(7) else it
             }
-            val credentials = TmdbCredentials(credential(apiKey), credential(token), UUID.randomUUID().toString())
             mutex.withLock {
+                val origin = requireNotNull(posterHttpsBase(apiBase())).posterOrigin()
+                val credentials = TmdbCredentials(credential(apiKey), credential(token), UUID.randomUUID().toString(), origin)
                 secret.write(Json.encodeToString(credentials).encodeToByteArray())
                 loadedCredentials = credentials
             }
@@ -101,11 +108,14 @@ class PosterScraperPreferences @Inject constructor(@ApplicationContext private v
             localSidecars = preferences.getBoolean("poster_local_sidecars", true),
             onlineAutomatic = preferences.getBoolean("poster_online_automatic", true),
             wifiOnly = preferences.getBoolean("poster_wifi_only", true),
-            tmdbApiBase = preferences.getString("poster_tmdb_api_base", null) ?: PosterScraperSettings.DEFAULT_TMDB_API,
+            tmdbApiBase = apiBase(),
             tmdbImageBase = preferences.getString("poster_tmdb_image_base", null) ?: PosterScraperSettings.DEFAULT_TMDB_IMAGES,
-            hasTmdbCredentials = credentials.configured,
+            hasTmdbCredentials = credentials.authorizedFor(posterHttpsBase(apiBase())),
         ), credentials)
     }
+
+    private fun apiBase() =
+        preferences.getString("poster_tmdb_api_base", null) ?: PosterScraperSettings.DEFAULT_TMDB_API
 
     private fun credential(value: String?) = value?.trim()?.takeIf(String::isNotEmpty)?.also {
         require(it.length <= 2048 && it.all { character -> character.code in 33..126 })
@@ -120,3 +130,6 @@ internal fun HttpUrl.posterPath(vararg segments: String): HttpUrl = newBuilder()
     if (pathSegments.lastOrNull().isNullOrEmpty()) removePathSegment(pathSegments.lastIndex)
     segments.forEach { addPathSegment(it) }
 }.build()
+
+internal fun HttpUrl.posterOrigin(): String =
+    newBuilder().encodedPath("/").query(null).fragment(null).build().toString().removeSuffix("/")

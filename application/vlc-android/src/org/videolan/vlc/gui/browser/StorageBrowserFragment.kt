@@ -23,6 +23,8 @@
 
 package org.videolan.vlc.gui.browser
 
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import android.app.Dialog
 import android.annotation.TargetApi
 import android.content.DialogInterface
 import android.os.Build
@@ -47,6 +49,8 @@ import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.medialibrary.media.Storage
 import org.videolan.tools.Settings
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.applyTvModalInput
+import org.videolan.vlc.gui.showTvModalMessage
 import org.videolan.vlc.VlcMigrationHelper
 import org.videolan.vlc.databinding.BrowserItemBinding
 import org.videolan.vlc.gui.SecondaryActivity
@@ -63,7 +67,7 @@ class StorageBrowserFragment : FileBrowserFragment(), BrowserContainer<MediaLibr
     override var scannedDirectory = false
     private val tvStorage get() = (activity as? SecondaryActivity)?.tvLibraryFolders == true
     private var snack: com.google.android.material.snackbar.Snackbar? = null
-    private var alertDialog: AlertDialog? = null
+    private var alertDialog: Dialog? = null
     // This fragment should never be displayed in cards. Forcing to false
     override var inCards: Boolean
         get() = false
@@ -98,7 +102,7 @@ class StorageBrowserFragment : FileBrowserFragment(), BrowserContainer<MediaLibr
             view.background = null
             binding.networkList.applyTvStorageList()
             binding.browserFastScroller.visibility = View.GONE
-            binding.swipeLayout.setColorSchemeColors(requireContext().getColor(R.color.tv_player_copper))
+            binding.swipeLayout.setColorSchemeColors(InfuseTokens.ACCENT_BLUE)
         }
         if (isRootDirectory && Settings.showTvUi && requireActivity() !is SecondaryActivity) {
             snack = com.google.android.material.snackbar.Snackbar.make(view, R.string.tv_settings_hint, com.google.android.material.snackbar.Snackbar.LENGTH_INDEFINITE)
@@ -175,15 +179,9 @@ class StorageBrowserFragment : FileBrowserFragment(), BrowserContainer<MediaLibr
     override fun onMainActionClick(v: View, position: Int, item: MediaLibraryItem) {}
 
     internal fun showAddDirectoryDialog() {
-        val context = activity
-        val builder = AlertDialog.Builder(context!!)
-        val input = AppCompatEditText(context)
-        input.inputType = InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        builder.setTitle(R.string.add_custom_path)
-        builder.setMessage(R.string.add_custom_path_description)
-        builder.setView(input)
-        builder.setNegativeButton(R.string.cancel) { _, _ -> }
-        builder.setPositiveButton(R.string.ok, DialogInterface.OnClickListener { _, _ ->
+        val activity = requireActivity()
+        val input = AppCompatEditText(activity).apply { inputType = InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS }
+        val savePath = DialogInterface.OnClickListener { _, _ ->
             val path = input.text.toString().trim { it <= ' ' }
             val f = File(path)
             if (!f.exists() || !f.isDirectory) {
@@ -195,8 +193,23 @@ class StorageBrowserFragment : FileBrowserFragment(), BrowserContainer<MediaLibr
                 viewModel.addCustomDirectory(f.canonicalPath).join()
                 viewModel.browseRoot()
             }
-        })
-        alertDialog = builder.show()
+        }
+        alertDialog = if (Settings.showTvUi) {
+            input.applyTvModalInput()
+            input.minHeight = (48 * input.resources.displayMetrics.density).toInt()
+            activity.showTvModalMessage(
+                getText(R.string.add_custom_path), getText(R.string.add_custom_path_description),
+                R.string.ok, extra = input,
+            ) { savePath.onClick(it, DialogInterface.BUTTON_POSITIVE) }
+        } else {
+            AlertDialog.Builder(activity)
+                .setTitle(R.string.add_custom_path)
+                .setMessage(R.string.add_custom_path_description)
+                .setView(input)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.ok, savePath)
+                .show()
+        }
     }
 
     override fun containerActivity() = requireActivity()

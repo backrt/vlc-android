@@ -1,6 +1,9 @@
 package org.videolan.television.ui.nativeview
 
 import java.io.File
+import java.util.Locale
+import org.videolan.libvlc.interfaces.IMedia
+import org.videolan.television.viewmodel.TrackData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,21 +25,59 @@ class NativeMediaPagesTest {
     }
 
     @Test
-    fun detailBackdropKeepsSixteenByNineAndMetadataSlotsCanBePopulatedIndependently() {
-        assertEquals(405, detailBackdropHeight(720))
-        assertEquals(0, detailBackdropHeight(0))
-        val content = MediaDetailContent("Film", 2001, duration = "92:15", resolution = "4K UHD", synopsis = "Story")
-        assertEquals("2001  ·  92:15  ·  4K UHD", content.facts)
-        assertEquals("Story", content.synopsis)
+    fun detailSeparatesThePlainFactsFromTheTrackBadgesAndSummaries() {
+        val specs = mediaDetailSpecs(listOf(
+            TrackData(IMedia.Track.Type.Video, "avc1", 0, null, null, width = 1920, height = 1080,
+                frameRateNum = 24000, frameRateDen = 1001),
+            TrackData(IMedia.Track.Type.Audio, "mp4a", 0, null, null, channels = 2, rate = 48000),
+        ), subtitleLabel = "中文", locale = Locale.US)
+        assertEquals(listOf("1080P", "H.264", "AAC 2.0", "中文"), specs.badges)
+        assertEquals("1920×1080  ·  H.264  ·  23.98 fps", specs.videoSummary)
+        assertEquals("AAC  ·  2.0  ·  48 kHz", specs.audioSummary)
+        assertEquals("2025  ·  0:30  ·  4 MB",
+            MediaDetailContent("Film", 2025, duration = "0:30", fileSize = "4 MB", specs = specs).facts)
+        assertEquals(listOf("4K"), mediaDetailSpecs(emptyList(), 3840, 1600).badges)
+        assertEquals(emptyList<String>(), mediaDetailSpecs(emptyList()).badges)
+        assertEquals("HEVC", videoCodecBadge(" hvc1 "))
     }
 
     @Test
-    fun detailFocusLinksPrimaryActionsAndBothShelves() {
+    fun labelsNormalizeVlcDescriptionsAndFourCcAliases() {
+        val cases = mapOf(
+            "H264 - MPEG-4 AVC (PART 10)" to "H.264", "avc1" to "H.264",
+            "HEVC" to "HEVC", "H265" to "HEVC", "hvc1" to "HEVC",
+            "MPEG AAC Audio" to "AAC", "mp4a" to "AAC",
+            "A52" to "AC3", "E-AC-3" to "EAC3", "DTS" to "DTS",
+            "VP9" to "VP9", "AV1" to "AV1", "OPUS" to "OPUS", "FLAC" to "FLAC",
+        )
+        cases.forEach { (input, expected) -> assertEquals(input, expected, videoCodecBadge(" $input ")) }
+        assertEquals("4K HDR", normalizeCodecLabel("4K HDR"))
+    }
+
+    @Test
+    fun descriptionOnlyAppearsWhenItAddsInformation() {
+        assertEquals(null, visibleDetailSynopsis(null, "2:15"))
+        assertEquals(null, visibleDetailSynopsis("  ", "2:15"))
+        assertEquals(null, visibleDetailSynopsis(" 2:15 ", "2:15"))
+        assertEquals("A short film", visibleDetailSynopsis(" A short film ", "2:15"))
+    }
+
+    @Test
+    fun detailShowsAtMostFiveActionsAndOnlyOffersRestartWhenResuming() {
+        assertEquals(MediaDetailAction.entries, mediaDetailActions(8000, hasTracks = true, favorite = false))
+        assertEquals(listOf(MediaDetailAction.Play, MediaDetailAction.Tracks, MediaDetailAction.Favorite, MediaDetailAction.More),
+            mediaDetailActions(0, hasTracks = true, favorite = true))
+        assertEquals(listOf(MediaDetailAction.Play, MediaDetailAction.More),
+            mediaDetailActions(null, hasTracks = false, favorite = null))
+    }
+
+    @Test
+    fun detailFocusLinksThePrimaryActionWithTheShelvesAndFullScreenArtwork() {
         val page = mediaPageSource("nativeview/MediaDetailPage.kt")
-        assertTrue(page.contains("CinemaToolPage(activity, \"\", clock = true)"))
-        assertTrue(page.contains("val grid = CinemaGridView(activity)"))
-        assertTrue(page.contains("chapters.enter() || related.enter()"))
-        assertTrue(page.contains("related.grid.moveUp = { chapters.enter() || focusPlay() }"))
+        assertTrue(page.contains("view.addView(backdrop, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))"))
+        assertTrue(page.contains("play.doOnLayout { play.requestFocus() }"))
+        assertTrue(page.contains("related.enter() || chapters.enter()"))
+        assertTrue(page.contains("related.grid.moveUp = ::focusPlay"))
         assertTrue(page.contains("origin::requestCinemaNativeFocus"))
     }
 

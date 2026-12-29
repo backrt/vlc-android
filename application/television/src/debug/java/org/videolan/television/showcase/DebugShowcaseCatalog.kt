@@ -26,7 +26,8 @@ internal class DebugShowcaseCatalog(
     ): ShowcaseMedia {
         val duration = text("${hours}h ${minutes}m", "${hours}小时${minutes}分")
         return ShowcaseMedia(id, text(title, titleZh), "$year · $duration · $badge", art, badge,
-            text(synopsis, synopsisZh), originalTitle = title)
+            text(synopsis, synopsisZh), originalTitle = title, year = year,
+            durationMs = (hours * 60L + minutes) * 60_000L)
     }
 
     private val films = listOf(

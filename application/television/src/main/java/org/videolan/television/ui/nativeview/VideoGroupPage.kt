@@ -33,6 +33,8 @@ import org.videolan.vlc.providers.medialibrary.MedialibraryProvider
 import org.videolan.vlc.util.MediaListEntry
 import org.videolan.vlc.viewmodels.PlaylistModel
 import org.videolan.vlc.viewmodels.mobile.VideosViewModel
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import kotlin.math.roundToInt
 
 internal class VideoGroupPage(
@@ -58,7 +60,7 @@ internal class VideoGroupPage(
     }
     private val settings = activity.cinemaButton(activity.getString(R.string.display_settings)) {}
     private val message = activity.cinemaText(size = 17f, color = CinemaStyle.Muted).apply {
-        background = CinemaStyle.card(context, 18f)
+        background = InfuseSurfaceDrawables(context).groupedPanel(18f)
         setPaddingRelative(context.dp(16), context.dp(10), context.dp(16), context.dp(10))
     }
     private val retry = activity.cinemaButton(activity.getString(R.string.retry)) { grid.retryPaging() }
@@ -84,6 +86,7 @@ internal class VideoGroupPage(
 
     init {
         grid.onBottom = dock::focusEntry
+        listOf(play, settings, retry).forEach { it.styleInfuseControl() }
         view.addHeaderAction(play)
         view.addHeaderAction(settings)
         view.back.nextFocusDownId = play.id

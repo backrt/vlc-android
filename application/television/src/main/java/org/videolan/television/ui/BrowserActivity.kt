@@ -24,7 +24,6 @@
 
 package org.videolan.television.ui
 
-import org.videolan.television.ui.nativeview.installCinemaAmbient
 import android.app.Dialog as OptionsDialog
 import android.content.Intent
 import android.os.Bundle
@@ -120,10 +119,11 @@ class BrowserActivity : DefaultTvActivity() {
             onOptions = ::showOptions
         }
         setContentView(pane)
-        installCinemaAmbient(followMedia = true)
         PlaylistManager.showAudioPlayer.observe(this) { pane.showAudioPlayer(it) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = goBack()
+            override fun handleOnBackPressed() {
+                if (!pane.leavePreview()) goBack()
+            }
         })
         lifecycleScope.launch { viewModel.currentPathEntry.filterNotNull().collect(::openFolder) }
         lifecycleScope.launch {

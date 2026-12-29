@@ -126,7 +126,7 @@ class SettingsActionHandler @Inject constructor(
             KEY_ACTION_NIGHTLY_INSTALL -> {
                 if (!AppUpdater.isDebugBuild(context)) return
                 val activity = context as? FragmentActivity ?: return
-                activity.showTvModalMessage(R.string.install_nightly, R.string.install_nightly_alert, R.string.ok, frosted = true) {
+                activity.showTvModalMessage(R.string.install_nightly, R.string.install_nightly_alert, R.string.ok) {
                     scope.launch {
                         AutoUpdate.checkUpdate(activity.application, true) { url, date ->
                             UpdateDialog().apply {

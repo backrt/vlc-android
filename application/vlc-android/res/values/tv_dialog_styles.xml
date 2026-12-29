@@ -65,7 +65,7 @@
     </style>
 
     <style name="CineVault.Tv.BottomSheet" parent="AppModalStyle">
-        <item name="android:background">@drawable/tv_drawer_surface</item>
+        <item name="android:background">@drawable/tv_infuse_modal_panel</item>
     </style>
 
     <style name="ThemeOverlay.CineVault.Tv.GlassChip" parent="">
@@ -114,22 +114,22 @@
     </style>
 
     <style name="ThemeOverlay.CineVault.Tv.Alert" parent="ThemeOverlay.AppCompat.Dialog.Alert">
-        <item name="android:windowBackground">@drawable/tv_glass_modal</item>
+        <item name="android:windowBackground">@drawable/tv_infuse_modal_panel</item>
         <item name="buttonBarPositiveButtonStyle">@style/CineVault.Tv.AlertButton</item>
         <item name="buttonBarNegativeButtonStyle">@style/CineVault.Tv.AlertButton</item>
         <item name="buttonBarNeutralButtonStyle">@style/CineVault.Tv.AlertButton</item>
     </style>
     <style name="Theme.CineVault.Tv.PlatformAlert" parent="android:style/Theme.Material.Dialog.Alert">
-        <item name="android:windowBackground">@drawable/tv_glass_modal</item>
+        <item name="android:windowBackground">@drawable/tv_infuse_modal_panel</item>
         <item name="android:buttonBarPositiveButtonStyle">@style/CineVault.Tv.AlertButton</item>
         <item name="android:buttonBarNegativeButtonStyle">@style/CineVault.Tv.AlertButton</item>
         <item name="android:buttonBarNeutralButtonStyle">@style/CineVault.Tv.AlertButton</item>
     </style>
     <style name="CineVault.Tv.AlertButton" parent="Widget.AppCompat.Button.Borderless">
-        <item name="android:background">@drawable/tv_player_glass_control</item>
+        <item name="android:background">@drawable/tv_infuse_modal_button</item>
         <item name="android:backgroundTint">@null</item>
         <item name="android:defaultFocusHighlightEnabled">false</item>
-        <item name="android:textColor">@color/tv_player_control_text</item>
+        <item name="android:textColor">@color/tv_infuse_modal_button_text</item>
     </style>
 
     <style name="ThemeOverlay.CineVault.Tv.ActionMode" parent="ThemeOverlay.AppCompat.Dark.ActionBar">

@@ -67,6 +67,7 @@ import org.videolan.vlc.R
 import org.videolan.vlc.gui.video.VideoPlayerActivity
 import org.videolan.vlc.gui.tvUiConfiguration
 import org.videolan.vlc.gui.view.drawerPx
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.view.drawerRowChrome
 
 class PreferencesVideoControls : BasePreferenceFragment(), SharedPreferences.OnSharedPreferenceChangeListener  {
@@ -108,13 +109,25 @@ class PreferencesVideoControls : BasePreferenceFragment(), SharedPreferences.OnS
                     row.isFocusable = getItem(position)?.isSelectable == true && row.isEnabled
                     (row.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = context.drawerPx(6)
                 }
-                (holder.findViewById(android.R.id.title) as? TextView)?.apply {
-                    setTextColor(context.getColor(if (category) R.color.tv_player_copper else R.color.tv_player_text))
-                    textSize = if (category) 14f else 16f
+                val title = holder.findViewById(android.R.id.title) as? TextView
+                val summary = holder.findViewById(android.R.id.summary) as? TextView
+                title?.textSize = if (category) 14f else 16f
+                summary?.textSize = 13f
+                fun updateInk(focused: Boolean) {
+                    title?.setTextColor(when {
+                        category -> context.getColor(R.color.tv_player_copper)
+                        focused -> InfuseTokens.INK_DARK
+                        else -> InfuseTokens.TEXT_PRIMARY
+                    })
+                    summary?.setTextColor(if (focused) InfuseTokens.INK_DARK_SECONDARY else InfuseTokens.TEXT_SECONDARY)
                 }
-                (holder.findViewById(android.R.id.summary) as? TextView)?.apply {
-                    setTextColor(context.getColor(R.color.tv_player_text_muted))
-                    textSize = 13f
+                updateInk(row.isFocused && !category)
+                if (!category) {
+                    val lift = row.onFocusChangeListener
+                    row.onFocusChangeListener = View.OnFocusChangeListener { view, focused ->
+                        updateInk(focused)
+                        lift?.onFocusChange(view, focused)
+                    }
                 }
                 (holder.findViewById(android.R.id.checkbox) as? SwitchCompat)?.isFocusable = false
             }
@@ -137,7 +150,8 @@ class PreferencesVideoControls : BasePreferenceFragment(), SharedPreferences.OnS
         findPreference<Preference>(ENABLE_SWIPE_SEEK)?.isVisible = !AndroidDevices.isAndroidTv
         findPreference<Preference>(ENABLE_FASTPLAY)?.isVisible = !AndroidDevices.isAndroidTv
         findPreference<Preference>(FASTPLAY_SPEED)?.isVisible = !AndroidDevices.isAndroidTv
-        findPreference<Preference>(SCREENSHOT_MODE)?.isVisible = !AndroidDevices.isAndroidTv
+        findPreference<Preference>(SCREENSHOT_MODE)?.isVisible =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !AndroidDevices.isAndroidTv
         volumeGesturePref?.isVisible = AndroidDevices.hasTsp
         findPreference<Preference>(ENABLE_BRIGHTNESS_GESTURE)?.isVisible = AndroidDevices.hasTsp
         findPreference<Preference>(POPUP_KEEPSCREEN)?.isVisible = !AndroidDevices.isAndroidTv && !AndroidUtil.isOOrLater

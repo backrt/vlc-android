@@ -41,7 +41,7 @@ class TvLegacyHudChromeTest {
     }
 
     @Test
-    fun tvFallbackUsesTheGlassFocusAndSeekTokens() {
+    fun tvFallbackUsesTheBorderlessCinemaFocusAndSeekTokens() {
         val chrome = module.resolve("src/org/videolan/vlc/gui/video/TvLegacyHudChrome.kt").readText()
         val pill = parse("drawable/tv_player_glass_pill.xml")
         val states = pill.getElementsByTagName("item")
@@ -52,7 +52,12 @@ class TvLegacyHudChromeTest {
         assertEquals("@color/tv_player_control_text", unlock.getAttribute("android:textColor"))
         val track = module.resolve("res/drawable/tv_player_legacy_seek_track.xml").readText()
         assertTrue("tv_player_legacy_seek_track" in chrome)
-        assertTrue("@drawable/tv_glass_trough_compact" in track && "@color/tv_player_copper" in track)
+        assertTrue("styleInfuseControl(normalColor = Color.TRANSPARENT" in chrome)
+        assertTrue("#3DFFFFFF" in track && "#FFFFFF" in track)
+        assertTrue("20dp" in module.resolve("res/drawable/tv_player_glass_panel.xml").readText())
+        assertTrue("tv_player_scrim_bottom" in module.resolve(
+            "src/org/videolan/vlc/gui/video/VideoPlayerOverlayDelegate.kt",
+        ).readText())
         assertFalse(Regex("orange[0-9]+|#(?:df7c60|090709|181214)", RegexOption.IGNORE_CASE)
             .containsMatchIn(chrome + track + module.resolve("res/drawable/tv_player_glass_pill.xml").readText()))
     }

@@ -1,8 +1,13 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.view.InfuseListDecoration
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.content.Context
 import android.content.res.ColorStateList
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -38,17 +43,20 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
     var previewFolder: (MediaLibraryItem) -> List<FolderPreviewEntry> = { emptyList() }
     var loadMetadata: suspend (MediaWrapper) -> MediaWrapper = { it }
 
-    private val grid = CinemaCatalogGridView(context)
+    private val grid = CinemaCatalogGridView(context).apply { addItemDecoration(InfuseListDecoration()) }
     private val inspector = BrowserInspectorView(context, scope)
     private val toolbar = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private val crumbs = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private val crumbScroll = HorizontalScrollView(context).apply {
         isFocusable = false
         isHorizontalScrollBarEnabled = false
+        clipChildren = false
+        clipToPadding = false
+        setPaddingRelative(context.dp(6), context.dp(8), context.dp(6), context.dp(8))
         addView(crumbs)
     }
     private val count = context.cinemaText(size = 12f, color = CinemaStyle.Muted).apply { maxLines = 1 }
-    private val back = toolbarButton("‹") { onBack() }.apply { contentDescription = context.getString(R.string.tv_detail_back) }
+    private val back = toolbarButton("←") { onBack() }.apply { contentDescription = context.getString(R.string.tv_detail_back) }
     private val playAll = toolbarButton(context.getString(SharedR.string.play_all)) { onPlayAll() }
     private val sort = toolbarButton(context.getString(R.string.tv_browser_sort))
     private val favorite = toolbarButton(context.getString(SharedR.string.favorite)) { onFavorite() }
@@ -64,8 +72,8 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
     private val spinner = ProgressBar(context).apply {
         indeterminateTintList = ColorStateList.valueOf(CinemaStyle.Accent)
     }
-    private val parentButton = context.cinemaButton(context.getString(R.string.tv_browser_parent_folder)) { onBack() }
-    private val refresh = context.cinemaButton(context.getString(SharedR.string.refresh)) {
+    private val parentButton = context.infuseButton(context.getString(R.string.tv_browser_parent_folder)) { onBack() }
+    private val refresh = context.infuseButton(context.getString(SharedR.string.refresh)) {
         if (state == EmptyLoadingState.MISSING_PERMISSION) onRequestPermission() else onRefresh()
     }
     private val emptyActions = LinearLayout(context).apply {
@@ -76,7 +84,7 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
     private val empty = LinearLayout(context).apply {
         orientation = VERTICAL
         gravity = Gravity.CENTER
-        background = CinemaStyle.card(context, 18f)
+        background = InfuseSurfaceDrawables(context).groupedPanel()
         addView(spinner, LayoutParams(context.dp(34), context.dp(34)))
         addView(status, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(12) })
         addView(emptyActions, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(14) })
@@ -90,17 +98,21 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
     private var lastToolbarFocus: View? = null
     private var enteringFolder = true
     private var state = EmptyLoadingState.LOADING
+    private val previewKeys = TvEdgeKeys()
+    private var previewOrigin: View? = null
 
     init {
         orientation = VERTICAL
+        clipChildren = false
+        background = InfuseSurfaceDrawables(context).canvas()
         setPaddingRelative(context.dp(48), context.dp(28), context.dp(48), context.dp(24))
         toolbar.clipChildren = false
+        crumbs.clipChildren = false
         toolbar.addView(back, LayoutParams(context.dp(42), context.dp(40)))
         toolbar.addView(crumbScroll, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(8) })
         toolbar.addView(count, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = context.dp(6) })
         val actions = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = CinemaStyle.card(context, 23f)
             setPadding(context.dp(3), context.dp(3), context.dp(3), context.dp(3))
         }
         listOf(playAll, sort, favorite, display, audioPlayer).forEach { action ->
@@ -114,16 +126,14 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
             setTextColor(CinemaStyle.Muted)
             isFocusable = false
         }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = context.dp(10) })
-        addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(48)))
+        addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(52)))
 
-        val listPane = FrameLayout(context).apply {
-            background = CinemaStyle.trough(context, 20f)
-        }
+        val listPane = FrameLayout(context).apply { clipChildren = false; clipToPadding = false }
         listPane.addView(grid, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         listPane.addView(empty, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        val body = LinearLayout(context)
+        val body = LinearLayout(context).apply { clipChildren = false; clipToPadding = false }
         body.addView(listPane, LayoutParams(0, LayoutParams.MATCH_PARENT, BrowserListWeight))
-        body.addView(inspector, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f - BrowserListWeight).apply {
+        body.addView(inspector, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f - BrowserListWeight).apply {
             marginStart = context.dp(18)
             topMargin = context.dp(BrowserListInset)
         })
@@ -171,6 +181,7 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
     fun openFolder(trail: List<MediaLibraryItem>, focusKey: String) {
         rows = emptyMap()
         focusedKey = null
+        previewOrigin = null
         restoredKey = focusKey
         enteringFolder = true
         selection = CinemaVerticalSelection(CinemaGridMemory(focusKey.ifEmpty { null }))
@@ -178,7 +189,7 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
         crumbs.removeAllViews()
         listOf<MediaLibraryItem?>(null).plus(trail).forEachIndexed { index, folder ->
             val title = breadcrumbLabel(folder)
-            val chip = toolbarButton(if (index == 0) title else "›  $title") {
+            val chip = toolbarButton(if (index == 0) title else "›  $title", normalColor = 0) {
                 if (index == trail.size) enterContent() else onBreadcrumb(index - 1)
             }.apply {
                 maxWidth = context.dp(174)
@@ -190,7 +201,9 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
             currentCrumb = chip
         }
         lastToolbarFocus = currentCrumb
-        crumbScroll.post { crumbScroll.smoothScrollTo((crumbs.width - crumbScroll.width).coerceAtLeast(0), 0) }
+        crumbScroll.post {
+            crumbScroll.smoothScrollTo(if (layoutDirection == LAYOUT_DIRECTION_RTL) 0 else crumbs.width + crumbScroll.paddingRight, 0)
+        }
     }
 
     fun showAudioPlayer(show: Boolean) {
@@ -199,7 +212,6 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
 
     fun showFavorite(canFavorite: Boolean, isFavorite: Boolean) {
         favorite.visibility = if (canFavorite) VISIBLE else GONE
-        favorite.isActivated = isFavorite
         favorite.isSelected = isFavorite
     }
 
@@ -254,12 +266,40 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
         return if (rows.isEmpty()) enterContent() || focusToolbar() else grid.enterRemembered()
     }
 
+    fun leavePreview(): Boolean {
+        if (!inspector.hasFocus()) return false
+        val origin = previewOrigin
+        previewOrigin = null
+        val holder = origin?.let { grid.findContainingViewHolder(it) as? CinemaCardHolder }
+        val key = focusedKey
+        if (key != null && holder?.card?.key == key && key in rows && origin?.requestCinemaNativeFocus() == true) return true
+        if (!enterContent()) focusToolbar()
+        return true
+    }
+
+    private fun enterPreview(): Boolean {
+        if (inspector.hasFocus()) return true
+        val origin = grid.findFocus() ?: return false
+        if (!inspector.requestCinemaNativeFocus()) return false
+        previewOrigin = origin
+        return true
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = previewKeys.intercept(event) { direction ->
+        when (direction) {
+            TvEdgeDirection.Right -> enterPreview()
+            TvEdgeDirection.Left -> leavePreview()
+            else -> false
+        }
+    } || super.dispatchKeyEvent(event)
+
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if (hasWindowFocus) post(::tryInitialFocus)
     }
 
     override fun onDetachedFromWindow() {
+        previewOrigin = null
         grid.reset()
         super.onDetachedFromWindow()
     }
@@ -283,10 +323,11 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
     private fun focusToolbar(): Boolean =
         lastToolbarFocus?.requestCinemaNativeFocus() == true || currentCrumb.requestCinemaNativeFocus() || back.requestCinemaNativeFocus()
 
-    private fun toolbarButton(label: CharSequence, action: () -> Unit = {}): TextView =
+    private fun toolbarButton(label: CharSequence, normalColor: Int = InfuseTokens.GHOST_SURFACE, action: () -> Unit = {}): TextView =
         context.cinemaButton(label, onClick = action).apply {
             val keys = TvEdgeKeys()
             onFocusChangeListener = View.OnFocusChangeListener { _, focused -> if (focused) lastToolbarFocus = this }
+            styleInfuseControl(normalColor)
             setOnKeyListener { _, _, event ->
                 keys.intercept(event) { direction ->
                     when (direction) {

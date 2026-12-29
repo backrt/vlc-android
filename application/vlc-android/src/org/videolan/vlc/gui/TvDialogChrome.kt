@@ -5,7 +5,11 @@ import android.app.Dialog
 import android.content.Context
 import android.content.DialogInterface
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
@@ -13,6 +17,7 @@ import android.view.ViewGroup
 import android.widget.CompoundButton
 import android.widget.RadioButton
 import android.widget.Button
+import android.widget.EditText
 import android.widget.CheckBox
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -24,7 +29,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.AppCompatButton
 import androidx.appcompat.widget.AppCompatCheckBox
 import androidx.appcompat.widget.SwitchCompat
+import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
@@ -32,14 +39,17 @@ import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.TextInputLayout
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.view.drawerPx
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
-import org.videolan.vlc.gui.tv.glass.TvGlassLevel
-import org.videolan.vlc.gui.tv.glass.TvGlassTone
+import org.videolan.vlc.gui.tv.glass.TvDialogBlurHelper
+import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.video.VideoPlayerActivity
 import org.videolan.vlc.gui.view.TvGlassChip
 import org.videolan.vlc.gui.view.drawerText
 import kotlin.math.roundToInt
 
 fun Dialog.applyTvDialogChrome(activity: Activity, floatingPanel: Boolean = false) {
+    val video = activity is VideoPlayerActivity
+    val preservePlayerPanel = video && floatingPanel
     val density = activity.tvUiContext().resources.displayMetrics.density
     val sheet = findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
     window?.apply {
@@ -47,16 +57,27 @@ fun Dialog.applyTvDialogChrome(activity: Activity, floatingPanel: Boolean = fals
         val height = if (sheet == null) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
         setLayout(width, height)
         setDimAmount(if (floatingPanel) .28f else .62f)
-        if (sheet == null) setBackgroundDrawableResource(R.drawable.tv_player_glass_panel)
+        if (sheet == null) setBackgroundDrawableResource(
+            if (preservePlayerPanel) R.drawable.tv_player_glass_panel else R.drawable.tv_infuse_modal_panel,
+        )
     }
     sheet?.let {
+        if (!video) {
+            (it.parent as? CoordinatorLayout)?.let { container ->
+                container.addView(TvDialogBlurHelper.backdrop(activity), 0, CoordinatorLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                ))
+                window?.setDimAmount(0f)
+            }
+        }
         if (floatingPanel) {
             it.layoutParams = it.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
             it.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
             it.setBackgroundColor(Color.TRANSPARENT)
         } else {
             it.backgroundTintList = null
-            it.setBackgroundResource(R.drawable.tv_player_glass_panel)
+            it.background = if (preservePlayerPanel) it.context.getDrawable(R.drawable.tv_player_glass_panel)
+                else it.context.tvModalPanel()
         }
         BottomSheetBehavior.from(it).apply {
             isDraggable = false
@@ -65,7 +86,9 @@ fun Dialog.applyTvDialogChrome(activity: Activity, floatingPanel: Boolean = fals
     }
     if (this is AlertDialog) {
         listOf(DialogInterface.BUTTON_POSITIVE, DialogInterface.BUTTON_NEGATIVE, DialogInterface.BUTTON_NEUTRAL).forEach {
-            getButton(it)?.applyTvActionChrome()
+            getButton(it)?.let { button ->
+                if (preservePlayerPanel) button.applyTvActionChrome() else button.applyTvModalButton()
+            }
         }
     }
 }
@@ -117,45 +140,139 @@ internal fun View.applyTvFocusableChrome() {
 
 enum class TvModalAction { SECONDARY, PRIMARY, DANGER }
 
-private val focused = intArrayOf(android.R.attr.state_focused)
-private val disabled = intArrayOf(-android.R.attr.state_enabled)
+internal object TvModalAppearance {
+    const val GROUP = 0x0CFFFFFF
+    const val GLASS = 0x1FFFFFFF
+    const val INPUT = 0x14FFFFFF
+    const val DANGER_GLASS = 0x2EF26D7D
+    const val DANGER_TEXT = 0xFFFF8B99.toInt()
+    const val DANGER_FOCUS = 0xFFF25468.toInt()
 
-internal fun View.applyTvModalRow(action: TvModalAction = TvModalAction.SECONDARY) {
-    applyTvModalSurface(TvGlassLevel.CARD, action)
+    fun actionSurface(focused: Boolean, danger: Boolean) = when {
+        focused && danger -> DANGER_FOCUS
+        focused -> InfuseTokens.FOCUS_WHITE
+        danger -> DANGER_GLASS
+        else -> GLASS
+    }
+
+    fun actionInk(focused: Boolean, danger: Boolean) = when {
+        focused && danger -> InfuseTokens.FOCUS_WHITE
+        focused -> InfuseTokens.INK_DARK
+        danger -> DANGER_TEXT
+        else -> InfuseTokens.TEXT_PRIMARY
+    }
 }
 
-private fun View.applyTvModalSurface(level: TvGlassLevel, action: TvModalAction) {
-    val tone = when (action) {
-        TvModalAction.SECONDARY -> TvGlassTone.NEUTRAL
-        TvModalAction.PRIMARY -> TvGlassTone.ACCENT
-        TvModalAction.DANGER -> TvGlassTone.DANGER
-    }
-    background = TvFrostedGlass.drawable(context, level, tone = tone, focusable = true)
+private val focused = intArrayOf(android.R.attr.state_focused, android.R.attr.state_enabled)
+private val disabled = intArrayOf(-android.R.attr.state_enabled)
+
+private fun Context.modalShape(color: Int, corner: Float) = GradientDrawable().apply {
+    cornerRadius = corner * resources.displayMetrics.density
+    setColor(color)
+}
+
+fun Context.tvModalPanel() = requireNotNull(getDrawable(R.drawable.tv_infuse_modal_panel))
+
+private fun View.useModalSurface(surface: StateListDrawable) {
     backgroundTintList = null
+    background = surface
+    foreground = null
+    stateListAnimator = null
     if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
 }
 
-internal fun View.applyTvModalListRow() {
-    applyTvModalRow()
-    (layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
-        topMargin = context.drawerPx(3)
-        bottomMargin = context.drawerPx(3)
+fun tvModalRowInk(normal: Int = InfuseTokens.TEXT_PRIMARY) =
+    ColorStateList(arrayOf(focused, intArrayOf()), intArrayOf(InfuseTokens.INK_DARK, normal))
+
+fun View.applyTvModalRow() {
+    useModalSurface(StateListDrawable().apply {
+        addState(focused, context.modalShape(InfuseTokens.FOCUS_WHITE, 14f))
+        addState(intArrayOf(android.R.attr.state_selected), context.modalShape(InfuseTokens.SELECTED_SUBTLE, 14f))
+        addState(intArrayOf(), context.modalShape(Color.TRANSPARENT, 14f))
+    })
+    if (this is TextView) {
+        setTextColor(tvModalRowInk())
+        compoundDrawableTintList = textColors
+    }
+    liftWithFocus { view, focused -> InfuseFocusAnimator.applyGroupedRowLift(view, focused) }
+}
+
+private fun View.liftWithFocus(lift: (View, Boolean) -> Unit) {
+    val previous = onFocusChangeListener
+    val original = if (previous is ModalLiftListener) previous.previous else previous
+    onFocusChangeListener = ModalLiftListener(original, lift)
+    lift(this, isFocused && isEnabled)
+}
+
+private class ModalLiftListener(
+    val previous: View.OnFocusChangeListener?,
+    private val lift: (View, Boolean) -> Unit,
+) : View.OnFocusChangeListener {
+    override fun onFocusChange(view: View, focused: Boolean) {
+        previous?.onFocusChange(view, focused)
+        lift(view, focused && view.isEnabled)
     }
 }
 
-fun Button.applyTvModalButton(action: TvModalAction = TvModalAction.SECONDARY) {
-    applyTvModalSurface(TvGlassLevel.BUTTON, action)
-    stateListAnimator = null
-    val ink = when (action) {
-        TvModalAction.SECONDARY -> R.color.tv_player_text
-        TvModalAction.PRIMARY -> R.color.tv_player_copper
-        TvModalAction.DANGER -> R.color.tv_player_danger
+internal fun View.applyTvModalListRow() = applyTvModalRow()
+
+fun LinearLayout.applyTvModalGroup() {
+    background = context.modalShape(TvModalAppearance.GROUP, 14f)
+    clipChildren = false
+    clipToPadding = false
+    dividerDrawable = GradientDrawable().apply {
+        setColor(InfuseTokens.DIVIDER_HAIRLINE)
+        setSize(1, 1)
     }
-    setTextColor(ColorStateList(
+    showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
+    dividerPadding = context.drawerPx(14)
+}
+
+fun RecyclerView.applyTvModalGroup() {
+    background = context.modalShape(TvModalAppearance.GROUP, 14f)
+    clipChildren = false
+    clipToPadding = false
+    val inset = context.drawerPx(14).toFloat()
+    val paint = Paint().apply { color = InfuseTokens.DIVIDER_HAIRLINE }
+    addItemDecoration(object : RecyclerView.ItemDecoration() {
+        override fun onDraw(canvas: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+            for (index in 0 until parent.childCount) {
+                val row = parent.getChildAt(index)
+                val position = parent.getChildAdapterPosition(row)
+                if (position < 0 || position >= state.itemCount - 1) continue
+                val y = row.bottom + row.translationY
+                canvas.drawRect(row.left + inset, y, row.right - inset, y + 1f, paint)
+            }
+        }
+    })
+}
+
+fun View.applyTvModalAction(action: TvModalAction = TvModalAction.SECONDARY) {
+    val danger = action == TvModalAction.DANGER
+    useModalSurface(StateListDrawable().apply {
+        addState(focused, context.modalShape(TvModalAppearance.actionSurface(true, danger), 999f))
+        if (!danger) addState(intArrayOf(android.R.attr.state_selected),
+            context.modalShape(InfuseTokens.SELECTED_SUBTLE, 999f))
+        addState(intArrayOf(), context.modalShape(TvModalAppearance.actionSurface(false, danger), 999f))
+    })
+    val ink = ColorStateList(
         arrayOf(disabled, focused, intArrayOf()),
-        intArrayOf(context.getColor(R.color.tv_player_text_weak),
-            TvFrostedGlass.INK, context.getColor(ink)),
-    ))
+        intArrayOf(InfuseTokens.TEXT_TERTIARY, TvModalAppearance.actionInk(true, danger),
+            TvModalAppearance.actionInk(false, danger)),
+    )
+    when (this) {
+        is TextView -> {
+            setTextColor(ink)
+            compoundDrawableTintList = ink
+            if (this is MaterialButton) iconTint = ink
+        }
+        is ImageView -> imageTintList = ink
+    }
+    liftWithFocus { view, focused -> InfuseFocusAnimator.applyPillLift(view, focused) }
+}
+
+fun Button.applyTvModalButton(action: TvModalAction = TvModalAction.SECONDARY) {
+    applyTvModalAction(action)
     isAllCaps = false
     textSize = 17f
     minHeight = context.drawerPx(50)
@@ -173,9 +290,18 @@ internal fun Context.tvModalButton(@StringRes label: Int, onClick: (View) -> Uni
         setOnClickListener(onClick)
     }
 
+internal fun LinearLayout.insetTvActionBar(horizontalDp: Int = 10) {
+    val horizontal = context.drawerPx(horizontalDp)
+    val vertical = context.drawerPx(6)
+    setPaddingRelative(horizontal, vertical, horizontal, vertical)
+    clipChildren = false
+    clipToPadding = false
+}
+
 internal fun Context.tvModalActions(vararg buttons: Button): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.HORIZONTAL
-    val gap = drawerPx(10)
+    insetTvActionBar(if (buttons.size == 1) 18 else 10)
+    val gap = drawerPx(14)
     buttons.forEachIndexed { index, button ->
         button.applyTvModalButton()
         addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -184,7 +310,11 @@ internal fun Context.tvModalActions(vararg buttons: Button): LinearLayout = Line
     }
 }
 
-internal fun Context.tvModalColumn() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+internal fun Context.tvModalColumn() = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    clipChildren = false
+    clipToPadding = false
+}
 
 internal fun LinearLayout.addTvModalSection(view: View, gapDp: Int = 0) {
     addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -213,7 +343,7 @@ internal fun Context.tvModalCheckBox(@StringRes label: Int): CheckBox = AppCompa
 
 internal fun CompoundButton.applyTvModalCheckBox() {
     if (this is MaterialCheckBox) isUseMaterialThemeColors = false
-    buttonTintList = context.getColorStateList(R.color.tv_drawer_switch_thumb)
+    buttonTintList = tvModalRowInk(InfuseTokens.TEXT_SECONDARY)
     setTextColor(context.getColor(R.color.tv_player_text))
     textSize = 16f
     minHeight = context.drawerPx(48)
@@ -223,28 +353,26 @@ internal fun CompoundButton.applyTvModalCheckBox() {
 }
 
 internal fun View.applyTvModalIconAction() {
-    applyTvModalSurface(TvGlassLevel.BUTTON, TvModalAction.SECONDARY)
+    applyTvModalAction()
     val size = context.drawerPx(48)
     minimumHeight = size
     minimumWidth = size
-    if (this is ImageView) imageTintList = context.getColorStateList(R.color.tv_player_icon_text)
 }
 
 internal fun TextInputLayout.applyTvModalInput() {
     val radius = context.drawerPx(12).toFloat()
     boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
     setBoxCornerRadii(radius, radius, radius, radius)
-    background = TvFrostedGlass.drawable(context, TvGlassLevel.TROUGH)
-    boxBackgroundColor = Color.TRANSPARENT
+    background = null
+    boxBackgroundColor = TvModalAppearance.INPUT
     setBoxStrokeColorStateList(ColorStateList(
         arrayOf(disabled, focused, intArrayOf(android.R.attr.state_hovered), intArrayOf()),
-        intArrayOf(context.getColor(R.color.tv_player_rim), Color.WHITE,
-            context.getColor(R.color.tv_player_rim), context.getColor(R.color.tv_player_rim)),
+        intArrayOf(Color.TRANSPARENT, Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT),
     ))
-    boxStrokeWidth = 1
-    boxStrokeWidthFocused = (2.5f * resources.displayMetrics.density).roundToInt()
+    boxStrokeWidth = 0
+    boxStrokeWidthFocused = (1.5f * resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
     defaultHintTextColor = ColorStateList.valueOf(context.getColor(R.color.tv_player_text_muted))
-    hintTextColor = tvCopperTint()
+    hintTextColor = ColorStateList.valueOf(InfuseTokens.TEXT_SECONDARY)
     editText?.apply {
         minHeight = context.drawerPx(54)
         textSize = 17f
@@ -252,6 +380,20 @@ internal fun TextInputLayout.applyTvModalInput() {
         setHintTextColor(context.getColor(R.color.tv_player_text_muted))
         if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
     }
+}
+
+fun EditText.applyTvModalInput() {
+    val inset = context.drawerPx(14)
+    val vertical = paddingTop
+    useModalSurface(StateListDrawable().apply {
+        addState(focused, context.modalShape(TvModalAppearance.INPUT, 12f).apply {
+            setStroke((1.5f * resources.displayMetrics.density).roundToInt().coerceAtLeast(1), Color.WHITE)
+        })
+        addState(intArrayOf(), context.modalShape(TvModalAppearance.INPUT, 12f))
+    })
+    setPaddingRelative(inset, vertical, inset, paddingBottom)
+    setTextColor(InfuseTokens.TEXT_PRIMARY)
+    setHintTextColor(InfuseTokens.TEXT_SECONDARY)
 }
 
 internal fun View.styleTvModalControls() {
@@ -266,6 +408,9 @@ internal fun View.styleTvModalControls() {
         }
         is CheckBox, is RadioButton -> (this as CompoundButton).applyTvModalCheckBox()
         is Button -> applyTvModalButton()
+        is android.widget.ImageButton -> applyTvModalIconAction()
+        is RecyclerView -> applyTvModalGroup()
+        is EditText -> applyTvModalInput()
         is TextInputLayout -> applyTvModalInput()
         is ProgressBar -> {
             progressTintList = tvCopperTint()

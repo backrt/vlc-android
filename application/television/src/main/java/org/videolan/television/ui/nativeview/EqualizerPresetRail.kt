@@ -1,6 +1,5 @@
 package org.videolan.television.ui.nativeview
 
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
 import android.content.Context
 import android.view.ViewGroup
 import android.widget.TextView
@@ -33,8 +32,7 @@ internal class EqualizerPresetRail(context: Context) : HorizontalGridView(contex
         override fun getItemId(position: Int) = getItem(position).id
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ChipHolder {
-            val chip = context.cinemaButton("") {}.apply {
-                background = CinemaStyle.button(context, radius = 24f, focusable = true)
+            val chip = context.infuseButton("") {}.apply {
                 maxWidth = context.dp(200)
                 layoutParams = parent.cinemaChildParams(ViewGroup.LayoutParams.WRAP_CONTENT, context.dp(38))
             }
@@ -45,9 +43,7 @@ internal class EqualizerPresetRail(context: Context) : HorizontalGridView(contex
             val preset = getItem(position)
             holder.button.apply {
                 text = preset.label
-                isActivated = preset.selected
                 isSelected = preset.selected
-                setTextColor(TvFrostedGlass.buttonText(if (preset.selected) CinemaStyle.AccentLight else CinemaStyle.Text))
                 setOnClickListener { onSelect(preset.id) }
                 setOnLongClickListener {
                     onManage(preset.id)

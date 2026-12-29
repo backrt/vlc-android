@@ -10,33 +10,32 @@ import org.junit.Test
 
 class TvFrostedGlassTest {
     @Test
-    fun allGlassLevelsKeepDirectionalRimsAndSpecifiedThickness() {
-        val expected = listOf(143 to 143, 133 to 163, 143 to 173, 199 to 224)
-        TvGlassLevel.entries.forEachIndexed { index, level ->
-            val spec = TvGlassPalette.spec(level, TvGlassTone.NEUTRAL, false)
-            assertEquals(expected[index], (spec.top ushr 24) to (spec.bottom ushr 24))
-            assertTrue(spec.rimTop ushr 24 > spec.rimBottom ushr 24)
-            assertEquals(if (level == TvGlassLevel.MODAL) 1.25f else 1f, spec.rimDp)
+    fun idleGlassUsesFlatFillsAndUniformHairlineRims() {
+        val expected = mapOf(
+            TvGlassLevel.TROUGH to TvGlassSpec(0xBD0F141E.toInt(), 0x1AFFFFFF),
+            TvGlassLevel.CARD to TvGlassSpec(0xC7131823.toInt(), 0x11FFFFFF),
+            TvGlassLevel.BUTTON to TvGlassSpec(0xC2151B28.toInt(), 0x1CFFFFFF),
+            TvGlassLevel.MODAL to TvGlassSpec(0xE0121722.toInt(), 0x21FFFFFF, 1f),
+        )
+        for ((level, spec) in expected) {
+            assertEquals(spec, TvGlassPalette.spec(level, TvGlassTone.NEUTRAL, false))
         }
-        val chip = TvGlassPalette.chipSpec(TvGlassTone.NEUTRAL, focused = false)
-        assertEquals(169 to 192, (chip.top ushr 24) to (chip.bottom ushr 24))
-        assertTrue(chip.rimTop ushr 24 > chip.rimBottom ushr 24)
-        assertEquals(1f, chip.rimDp)
-        assertEquals(0xFF070A10.toInt(), TvGlassPalette.CANVAS)
-        assertEquals(8, TvGlassPalette.NOISE_ALPHA)
+        assertEquals(expected[TvGlassLevel.BUTTON], TvGlassPalette.chipSpec(TvGlassTone.NEUTRAL, false))
+        assertEquals(TvGlassSpec(0xD1131823.toInt(), 0x11FFFFFF),
+            TvGlassPalette.spec(TvGlassLevel.CARD, TvGlassTone.ACCENT, false))
+        assertEquals(0xFF080A0F.toInt(), TvGlassPalette.CANVAS)
     }
 
     @Test
     fun focusUsesPearlButtonsAndWhiteRingOnTranslucentCards() {
         val card = TvGlassPalette.spec(TvGlassLevel.CARD, TvGlassTone.NEUTRAL, true)
-        assertEquals(0xC22C3C5C.toInt(), card.top)
-        assertEquals(0xD61A243A.toInt(), card.bottom)
-        assertEquals(-1, card.rimTop)
-        assertEquals(-1, card.rimBottom)
-        assertEquals(2.5f, card.rimDp)
+        assertEquals(TvGlassSpec(0xE01E283B.toInt(), -1, 2.5f), card)
         val button = TvGlassPalette.spec(TvGlassLevel.BUTTON, TvGlassTone.NEUTRAL, true)
-        assertEquals(-1, button.top)
-        assertEquals(0xFFF4F7FC.toInt(), button.bottom)
+        assertEquals(-1, button.fill)
+        assertEquals(0xFFF5F7FA.toInt(), button.bottom)
+        assertEquals(button, TvGlassPalette.chipSpec(TvGlassTone.NEUTRAL, true))
+        assertEquals(TvGlassSpec(0xBD0F141E.toInt(), 0x24FFFFFF),
+            TvGlassPalette.spec(TvGlassLevel.TROUGH, TvGlassTone.NEUTRAL, true))
         assertEquals(0xFF080A0F.toInt(), TvGlassPalette.INK)
     }
 
@@ -44,10 +43,9 @@ class TvFrostedGlassTest {
     fun accentAndDangerStayTranslucentWithTheirOwnTintedRims() {
         val accent = TvGlassPalette.spec(TvGlassLevel.BUTTON, TvGlassTone.ACCENT, false)
         val danger = TvGlassPalette.spec(TvGlassLevel.BUTTON, TvGlassTone.DANGER, false)
-        assertEquals(0x707EB6FF, accent.rimTop)
-        assertEquals(0xF26D7D, danger.rimTop and 0xFFFFFF)
-        assertTrue(accent.bottom ushr 24 in 1..254)
-        assertTrue(danger.bottom ushr 24 in 1..254)
+        assertEquals(TvGlassSpec(0xCD2D3E58.toInt(), 0x577EB6FF), accent)
+        assertEquals(accent, TvGlassPalette.chipSpec(TvGlassTone.ACCENT, false))
+        assertEquals(TvGlassSpec(0xC9341B24.toInt(), 0x4DF26D7D), danger)
     }
 
     @Test
@@ -77,14 +75,38 @@ class TvFrostedGlassTest {
                 assertEquals("$name bottom at $i", content, image.getRGB(i, edge))
                 assertEquals("$name right at $i", content, image.getRGB(edge, i))
             }
-            if (name.endsWith("_focused")) {
-                for (inset in 1..5) assertEquals(-1, image.getRGB(size / 2, inset))
+            val middle = size / 2
+            when (name) {
+                "card_focused" -> {
+                    for (inset in 1..5) assertEquals(-1, image.getRGB(middle, inset))
+                    assertTrue(image.getRGB(middle, 6) ushr 24 < 255)
+                }
+                "pill_focused", "chip_focused" -> {
+                    val fill = image.getRGB(middle, middle)
+                    assertTrue(fill in 0xFFF5F7FA.toInt()..-1)
+                }
+                else -> {
+                    val rim = image.getRGB(middle, 1)
+                    assertEquals("$name matches top and bottom rims", rim, image.getRGB(middle, edge - 1))
+                    assertEquals("$name matches top and side rims", rim, image.getRGB(1, middle))
+                }
             }
         }
         val ambient = ImageIO.read(res.resolve("drawable-nodpi/tv_ambient_frosted_base.png"))
         assertEquals(640, ambient.width)
         assertEquals(360, ambient.height)
         assertFalse(ambient.colorModel.hasAlpha())
+        assertEquals(TvGlassPalette.CANVAS, ambient.getRGB(639, 359))
+        var withinRange = 0
+        for (y in 0 until ambient.height) for (x in 0 until ambient.width) {
+            val pixel = ambient.getRGB(x, y)
+            val red = pixel ushr 16 and 255
+            val green = pixel ushr 8 and 255
+            val blue = pixel and 255
+            assertTrue(red <= 0x12 && green <= 0x1B && blue <= 0x2D)
+            if (red in 0x07..0x0B && green in 0x09..0x0F && blue in 0x0E..0x18) withinRange++
+        }
+        assertTrue(withinRange >= .8 * ambient.width * ambient.height)
     }
 
     @Test

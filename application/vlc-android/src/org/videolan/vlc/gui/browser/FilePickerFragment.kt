@@ -23,6 +23,7 @@
 
 package org.videolan.vlc.gui.browser
 
+import org.videolan.vlc.gui.view.InfuseListDecoration
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
@@ -76,6 +77,7 @@ class FilePickerFragment : FileBrowserFragment(), BrowserContainer<MediaLibraryI
         binding.emptyLoading.emptyText = getString(R.string.no_subs_found)
         if (tvPicker != null) {
             binding.networkList.applyTvStorageList()
+            binding.networkList.addItemDecoration(InfuseListDecoration())
             binding.networkList.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             binding.networkList.isFocusable = false
             binding.browserFastScroller.visibility = View.GONE

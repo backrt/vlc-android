@@ -5,6 +5,8 @@
         <item name="android:layout_height">wrap_content</item>
         <item name="android:background">@drawable/tv_drawer_surface</item>
         <item name="android:padding">16dp</item>
+        <item name="android:clipChildren">false</item>
+        <item name="android:clipToPadding">false</item>
     </style>
 
     <style name="VlcTvRemoteAccessTitle">

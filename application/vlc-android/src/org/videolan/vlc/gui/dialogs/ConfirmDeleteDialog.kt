@@ -58,7 +58,6 @@ const val CONFIRM_DELETE_DIALOG_BUTTON_TEXT = "CONFIRM_DELETE_DIALOG_BUTTON_TEXT
 
 class ConfirmDeleteDialog : VLCBottomSheetDialogFragment() {
     override val tvModalWidth = 580
-    override val blurTvModal = true
 
     private var resultType: Int = CONFIRM_DELETE_DIALOG_RESULT_DEFAULT_VALUE
     private lateinit var listener: () -> Unit
@@ -162,7 +161,7 @@ class ConfirmDeleteDialog : VLCBottomSheetDialogFragment() {
 
 
         if (useTvModal) {
-            deleteAnimation.setBackgroundResource(R.drawable.tv_glass_pill_destructive)
+            deleteAnimation.background = null
             cancelButton.applyTvModalButton()
             deleteButton.applyTvModalButton(TvModalAction.DANGER)
             return view.tvModalScroll().also { cancelButton.requestFocus() }

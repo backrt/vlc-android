@@ -1,7 +1,7 @@
 package org.videolan.vlc.gui.helpers.hf
 
-import android.annotation.TargetApi
 import android.app.Activity
+import android.app.Dialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -11,7 +11,6 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
 import androidx.core.net.toUri
 import androidx.core.os.bundleOf
-import androidx.documentfile.provider.DocumentFile
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.launch
@@ -20,80 +19,145 @@ import org.videolan.tools.AppScope
 import org.videolan.tools.Settings
 import org.videolan.tools.putSingle
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.TvModalDialog
+import org.videolan.vlc.gui.addTvModalSection
+import org.videolan.vlc.gui.tvModalActions
+import org.videolan.vlc.gui.tvModalButton
+import org.videolan.vlc.gui.tvModalColumn
+import org.videolan.vlc.gui.tvModalScroll
+import org.videolan.vlc.gui.tvModalTitle
 import org.videolan.vlc.VlcMigrationHelper
 import org.videolan.vlc.util.FileUtils
 
 class WriteExternalDelegate : BaseHeadlessFragment() {
-    private var storage : String? = null
+    private val storage: String? get() = arguments?.getString(KEY_STORAGE_PATH)?.takeIf(String::isNotBlank)
+    private var pickerLaunched = false
+    private var prompt: Dialog? = null
+    private var finished = false
 
-    @TargetApi(Build.VERSION_CODES.O)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        showDialog()
+        pickerLaunched = savedInstanceState?.getBoolean(PICKER_LAUNCHED) ?: pickerLaunched
     }
 
-    @TargetApi(Build.VERSION_CODES.O)
+    override fun onStart() {
+        super.onStart()
+        if (storage == null) finishGrant(false) else showDialog()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(PICKER_LAUNCHED, pickerLaunched)
+    }
+
+    override fun onDetach() {
+        prompt?.setOnDismissListener(null)
+        prompt?.dismiss()
+        prompt = null
+        super.onDetach()
+    }
+
     private fun showDialog() {
-        if (!isAdded || isDetached) return
-        val builder = AlertDialog.Builder(requireActivity())
-        builder.setMessage(R.string.sdcard_permission_dialog_message)
+        if (!isAdded || finished || pickerLaunched || prompt?.isShowing == true) return
+        val activity = requireActivity()
+        if (Settings.showTvUi) {
+            val dialog = TvModalDialog(activity, 620).also { prompt = it }
+            val context = dialog.contentInflater.context
+            val cancel = context.tvModalButton(R.string.cancel) { dialog.cancel() }
+            val help = context.tvModalButton(R.string.dialog_sd_wizard) {
+                dialog.dismiss()
+                showHelpDialog()
+            }
+            val ok = context.tvModalButton(R.string.ok) {
+                dialog.dismiss()
+                openStoragePicker()
+            }
+            dialog.setContentView(context.tvModalColumn().apply {
+                addTvModalSection(context.tvModalTitle(context.getText(R.string.sdcard_permission_dialog_title)))
+                addTvModalSection(android.widget.TextView(context).apply {
+                    setText(R.string.sdcard_permission_dialog_message)
+                }, 12)
+                addTvModalSection(context.tvModalActions(cancel, help, ok), 16)
+            }.tvModalScroll())
+            dialog.setOnCancelListener { finishGrant(false) }
+            dialog.showWithFocus(cancel)
+        } else {
+            prompt = AlertDialog.Builder(activity)
+                .setMessage(R.string.sdcard_permission_dialog_message)
                 .setTitle(R.string.sdcard_permission_dialog_title)
-                .setPositiveButton(R.string.ok) { _, _ ->
-                    if (!isAdded || isDetached) return@setPositiveButton
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                    storage = arguments?.getString(KEY_STORAGE_PATH)?.apply { intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, toUri()) }
-                    startActivityForResult(intent, REQUEST_CODE_STORAGE_ACCESS)
-                }
-                .setNeutralButton(getString(R.string.dialog_sd_wizard)) { _, _ -> showHelpDialog() }.create().show()
+                .setPositiveButton(R.string.ok) { _, _ -> openStoragePicker() }
+                .setOnCancelListener { finishGrant(false) }
+                .setNeutralButton(getString(R.string.dialog_sd_wizard)) { _, _ -> showHelpDialog() }
+                .show()
+        }
+    }
+
+    private fun openStoragePicker() {
+        val storagePath = storage ?: return finishGrant(false)
+        if (!isAdded || pickerLaunched) return
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, storagePath.toUri())
+        }
+        pickerLaunched = true
+        try {
+            startActivityForResult(intent, REQUEST_CODE_STORAGE_ACCESS)
+        } catch (_: android.content.ActivityNotFoundException) {
+            finishGrant(false)
+        }
     }
 
     private fun showHelpDialog() {
-        if (!isAdded) return
-        activity?.let {
-            val inflater = it.layoutInflater
-            AlertDialog.Builder(it).setView(inflater.inflate(R.layout.dialog_sd_write, null))
-                    .setOnDismissListener { showDialog() }
-                    .create().show()
+        val activity = activity ?: return
+        if (Settings.showTvUi) {
+            val dialog = TvModalDialog(activity, 620).also { prompt = it }
+            val inflater = dialog.contentInflater
+            val context = inflater.context
+            val close = context.tvModalButton(R.string.close) { dialog.dismiss() }
+            dialog.setContentView(context.tvModalColumn().apply {
+                addTvModalSection(inflater.inflate(R.layout.dialog_sd_write, this, false))
+                addTvModalSection(context.tvModalActions(close), 12)
+            }.tvModalScroll())
+            dialog.showWithFocus(close, ::showDialog)
+        } else {
+            prompt = AlertDialog.Builder(activity).setView(activity.layoutInflater.inflate(R.layout.dialog_sd_write, null))
+                .setOnDismissListener { showDialog() }
+                .show()
         }
     }
 
-    @TargetApi(Build.VERSION_CODES.KITKAT)
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (data !== null && requestCode == REQUEST_CODE_STORAGE_ACCESS) {
-            if (resultCode == Activity.RESULT_OK) {
-                val context = context ?: return
-                val treeUri = data.data ?: return
-                Settings.getInstance(context).putSingle("tree_uri_$storage", treeUri.toString())
-                val treeFile = DocumentFile.fromTreeUri(context, treeUri)
-                val contentResolver = context.contentResolver
-
-                // revoke access if a permission already exists
-                val persistedUriPermissions = contentResolver.persistedUriPermissions
-                for (uriPermission in persistedUriPermissions) {
-                    val file = DocumentFile.fromTreeUri(context, uriPermission.uri)
-                    if (treeFile?.name == file?.name) {
-                        contentResolver.releasePersistableUriPermission(uriPermission.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                        model.deferredGrant.complete(false)
-                        exit()
-                        return
-                    }
-                }
-
-                // else set permission
-                contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                model.deferredGrant.complete(true)
-                exit()
-                return
-            }
+        if (requestCode != REQUEST_CODE_STORAGE_ACCESS) return
+        val owner = context
+        val storagePath = storage
+        val treeUri = data?.data
+        if (resultCode != Activity.RESULT_OK || owner == null || storagePath == null || treeUri == null) {
+            finishGrant(false)
+            return
         }
-        model.deferredGrant.complete(false)
+        val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        if (flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION == 0) return finishGrant(false)
+        try {
+            owner.contentResolver.takePersistableUriPermission(treeUri, flags)
+            Settings.getInstance(owner).putSingle("tree_uri_$storagePath", treeUri.toString())
+            finishGrant(true)
+        } catch (_: SecurityException) {
+            finishGrant(false)
+        }
+    }
+
+    private fun finishGrant(granted: Boolean) {
+        pickerLaunched = false
+        finished = true
+        model.complete(granted)
         exit()
     }
 
     companion object {
         internal const val TAG = "VLC/WriteExternal"
         internal const val KEY_STORAGE_PATH = "VLC/storage_path"
+        private const val PICKER_LAUNCHED = "VLC/picker_launched"
         private const val REQUEST_CODE_STORAGE_ACCESS = 42
 
         fun askForExtWrite(activity: FragmentActivity, uri: Uri, cb: Runnable? = null) {

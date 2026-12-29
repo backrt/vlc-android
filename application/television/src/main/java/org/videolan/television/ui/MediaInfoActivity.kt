@@ -24,7 +24,6 @@
 
 package org.videolan.television.ui
 
-import org.videolan.television.ui.nativeview.installCinemaAmbient
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -32,6 +31,8 @@ import android.text.format.Formatter
 import android.view.View
 import androidx.activity.viewModels
 import androidx.core.os.ConfigurationCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -39,6 +40,8 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.medialibrary.Tools
@@ -57,9 +60,12 @@ import org.videolan.television.ui.nativeview.CinemaShelfCard
 import org.videolan.television.ui.nativeview.ItemOptions
 import org.videolan.television.ui.nativeview.MediaDetailContent
 import org.videolan.television.ui.nativeview.MediaDetailPage
+import org.videolan.television.ui.nativeview.MediaDetailSpecs
+import org.videolan.television.ui.nativeview.mediaDetailSpecs
+import org.videolan.television.ui.nativeview.normalizeCodecLabel
+import org.videolan.television.ui.nativeview.posterRating
 import org.videolan.television.ui.nativeview.audioTime
 import org.videolan.television.ui.nativeview.catalogCard
-import org.videolan.television.ui.nativeview.posterRating
 import org.videolan.resources.util.parcelable
 import org.videolan.television.ui.nativeview.runCommonCinemaAction
 import org.videolan.television.ui.nativeview.requestCinemaNativeFocus
@@ -72,25 +78,26 @@ import org.videolan.television.viewmodel.MediaInfoUiState
 import org.videolan.television.viewmodel.MediaInfoViewModel
 import org.videolan.television.viewmodel.resumeProgress
 import org.videolan.vlc.PlaybackService
-import org.videolan.vlc.gui.dialogs.SavePlaylistDialog
 import org.videolan.vlc.gui.helpers.UiTools
-import org.videolan.vlc.gui.helpers.UiTools.addToPlaylist
 import org.videolan.vlc.media.MediaUtils
 import org.videolan.vlc.util.ContextOption
+import org.videolan.vlc.util.LocaleUtil
 import org.videolan.vlc.util.MediaListEntry
-import java.util.Locale
+import org.videolan.vlc.gui.dialogs.Simple
 
 @AndroidEntryPoint
 class MediaInfoActivity : DefaultTvActivity() {
     private val model: MediaInfoViewModel by viewModels()
     private val shell: MainActivityViewModel by viewModels()
     private lateinit var page: MediaDetailPage
+    private val trackWrites = Mutex()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.systemBars())
         page = MediaDetailPage(this)
         setContentView(page.view)
-        installCinemaAmbient(followMedia = true)
         page.status(loading = true)
         val showcase = intent.getStringExtra(EXTRA_SHOWCASE_ID)
         val directMedia = intent.parcelable<MediaWrapper>(EXTRA_DIRECT_MEDIA)
@@ -100,7 +107,7 @@ class MediaInfoActivity : DefaultTvActivity() {
             showcase != null -> lifecycleScope.launch { showShowcase(showcase) }
             id < 0 || type < 0 -> page.status(loading = false)
             else -> {
-                model.setup(id, type, directMedia)
+                model.setup(id, type, directMedia, resources.displayMetrics.widthPixels.coerceIn(960, 1920))
                 lifecycleScope.launch {
                     repeatOnLifecycle(Lifecycle.State.RESUMED) {
                         model.uiState.combine(PlaybackService.serviceFlow) { state, service -> state to service }
@@ -146,39 +153,24 @@ class MediaInfoActivity : DefaultTvActivity() {
             MediaListEntry.VIDEO -> R.string.tv_detail_video_library
             else -> R.string.audio
         }
-        val videoTrack = state.tracks.firstOrNull { it.type == IMedia.Track.Type.Video && it.width > 0 && it.height > 0 }
-        val audioCodec = state.tracks.firstOrNull { it.type == IMedia.Track.Type.Audio }?.codec?.trim()
+        val subtitleLabel = state.tracks.firstOrNull { it.type == IMedia.Track.Type.Text }?.let { track ->
+            val language = track.language?.takeUnless { it.isBlank() || it == "und" }
+            if (language == null) getString(R.string.track_text)
+            else getString(R.string.tv_detail_subtitle_badge, LocaleUtil.getLocaleName(language))
+        } ?: state.externalSubtitles.firstOrNull()?.let { getString(R.string.tv_detail_subtitle_badge, it) }
         val content = MediaDetailContent(
             title = state.presentation.title,
-            year = state.presentation.year,
-            section = listOfNotNull(getString(section), media?.genre?.takeIf(String::isNotBlank)).joinToString("  /  "),
+            year = state.presentation.year?.takeIf { it > 0 },
+            section = listOfNotNull(getString(section), media?.genre?.takeIf(String::isNotBlank)).joinToString("  ·  "),
             originalTitle = state.originalTitle,
+            rating = state.presentation.rating?.let(::posterRating),
             duration = state.presentation.durationMs?.let(Tools::millisToString),
-            resolution = when {
-                videoTrack?.width == 3840 && videoTrack.height == 2160 -> "4K UHD"
-                videoTrack != null -> "${videoTrack.width}×${videoTrack.height}"
-                else -> state.presentation.resolution
-            },
-            specifications = listOfNotNull(
-                when (audioCodec?.lowercase(Locale.ROOT)) {
-                    "truehd", "mlpa" -> "TrueHD"
-                    "a52", "ac-3", "ac3" -> "AC-3"
-                    "ec-3", "eac3" -> "E-AC-3"
-                    "dts", "dtsc" -> "DTS"
-                    else -> null
-                },
-                state.externalSubtitles.takeIf { it.isNotEmpty() }?.let {
-                    getString(R.string.tv_detail_external_subtitle, it.joinToString(" / "))
-                },
-            ).joinToString("  ·  "),
+            fileSize = state.fileSize.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(this, it) },
+            specs = mediaDetailSpecs(state.tracks, video?.width ?: 0, video?.height ?: 0, subtitleLabel),
             synopsis = state.presentation.synopsis,
-            backdrop = state.cover,
-            poster = state.poster,
-            rating = state.presentation.rating?.let { posterRating(it) },
-            source = listOfNotNull(state.source, state.fileSize.takeIf { it > 0 }?.let {
-                Formatter.formatShortFileSize(this, it)
-            }).joinToString("  ·  "),
-            resume = media?.resumeProgress != null,
+            backdrop = state.cover ?: state.poster,
+            source = state.source,
+            resumeMs = media?.displayTime?.takeIf { media.resumeProgress != null },
             favorite = state.favorite,
         )
 
@@ -190,16 +182,47 @@ class MediaInfoActivity : DefaultTvActivity() {
             }
         }
         val download: (() -> Unit)? = video?.let { { MediaUtils.getSubs(this, it) } }
-        fun showInfo(origin: View, tracks: Boolean) = showMediaTrackPanel(
-            this, origin, content, state.tracks, state.loadingTracks, tracks, playing,
-            listOfNotNull(state.albumCount?.let { "${getString(R.string.albums)}  $it" },
-                state.trackCount?.let { "${getString(R.string.tracks)}  $it" }),
-            download, if (video != null && playing == null) ({ play() }) else null,
-        )
+        fun showInfo(origin: View, tracks: Boolean) {
+            // Indexed videos use the same saved track IDs that the video player reads on startup.
+            val trackMedia = video?.takeIf { tracks && playing == null && it.id > 0 }
+            lifecycleScope.launch {
+                val preferences = if (trackMedia == null) emptyMap() else withContext(Dispatchers.IO) {
+                    detailTrackPreferences.mapValues { (_, key) -> trackMedia.getMetaString(key).orEmpty() }
+                }
+                if (isFinishing || isDestroyed) return@launch
+                showMediaTrackPanel(
+                    this@MediaInfoActivity, origin, content, state.tracks, state.loadingTracks, tracks, playing,
+                    listOfNotNull(state.albumCount?.let { "${getString(R.string.albums)}  $it" },
+                        state.trackCount?.let { "${getString(R.string.tracks)}  $it" }),
+                    download, if (video != null && playing == null) ({ play() }) else null,
+                    preferences = preferences,
+                    saveTrack = trackMedia?.let {
+                        { type, id, saved ->
+                            val key = detailTrackPreferences.getValue(type)
+                            lifecycleScope.launch {
+                                trackWrites.withLock {
+                                    if (withContext(Dispatchers.IO) { it.setStringMeta(key, id.toString()) }) saved()
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+        }
         fun showOptions(origin: View, target: MediaLibraryItem = item): Boolean {
             val targetEntry = if (target === item) entry else MediaListEntry.VIDEO
-            val actions = shell.getFlags(this, targetEntry, target, CtxMenuContext()).orEmpty()
-                .filter { it.id in detailActions }
+            val flags = shell.getFlags(this, targetEntry, target, CtxMenuContext()).orEmpty()
+            val actions = buildList {
+                addAll(flags.filter { it.id in detailActions })
+                if (target === item) {
+                    if (none { it.id == ContextOption.CTX_ADD_TO_PLAYLIST }) add(
+                        Simple(ContextOption.CTX_ADD_TO_PLAYLIST, getString(R.string.add_to_playlist), R.drawable.ic_addtoplaylist),
+                    )
+                    if (none { it.id == ContextOption.CTX_INFORMATION }) add(
+                        Simple(ContextOption.CTX_INFORMATION, getString(R.string.info), R.drawable.ic_information),
+                    )
+                }
+            }
             if (actions.isEmpty()) return false
             ItemOptions.show(this, origin, target.title.orEmpty(), actions, {
                 origin.requestCinemaNativeFocus() || page.focusPlay()
@@ -239,14 +262,7 @@ class MediaInfoActivity : DefaultTvActivity() {
             related = related.map { (key, media) -> media.catalogCard(this, true, key).copy(width = 168f) },
             onPlay = { play() },
             onStart = if (media != null) ({ play(true) }) else null,
-            onDownload = download,
-            onPlaylist = {
-                lifecycleScope.launch {
-                    val tracks = withContext(Dispatchers.IO) { item.tracks }
-                    addToPlaylist(tracks, SavePlaylistDialog.KEY_NEW_TRACKS)
-                }
-            },
-            onTracks = ::showInfo,
+            onTracks = media?.let { { origin -> showInfo(origin, true) } },
             onMore = { if (!showOptions(it)) showInfo(it, false) },
             onFavorite = model::toggleFavorite,
             onTile = { key ->
@@ -273,10 +289,13 @@ class MediaInfoActivity : DefaultTvActivity() {
             return
         }
         val movie = detail.movie
-        val content = MediaDetailContent(movie.title, section = detail.genre, originalTitle = movie.originalTitle,
-            specifications = detail.specifications, synopsis = movie.synopsis,
-            source = "${detail.location}  ·  ${detail.size}", backdrop = catalog.artwork(movie.art, hero = true)?.bitmap,
-            resume = movie.progress != null, favorite = false)
+        val content = MediaDetailContent(
+            movie.title, year = movie.year, section = detail.genre, originalTitle = movie.originalTitle,
+            duration = movie.durationMs?.let(Tools::millisToString), fileSize = detail.size,
+            specs = MediaDetailSpecs(detail.specifications.split('·').drop(2).map(::normalizeCodecLabel), null, null),
+            synopsis = movie.synopsis, source = detail.location,
+            backdrop = catalog.artwork(movie.art, hero = true)?.bitmap, resumeMs = movie.resumeMs, favorite = false,
+        )
         var favorite = false
         page.render(
             content,
@@ -287,7 +306,7 @@ class MediaInfoActivity : DefaultTvActivity() {
             related = detail.related.map { it.shelfCard(catalog, 168f) },
             onPlay = { lifecycleScope.launch { catalog.playDemoOrShowSelection(this@MediaInfoActivity, movie.title) } },
             onStart = { lifecycleScope.launch { catalog.playDemoOrShowSelection(this@MediaInfoActivity, movie.title, true) } },
-            onTracks = { origin, tracks -> showMediaTrackPanel(this, origin, content, emptyList(), tracksOnly = tracks) },
+            onTracks = { origin -> showMediaTrackPanel(this, origin, content, emptyList(), tracksOnly = true) },
             onMore = { origin -> showMediaTrackPanel(this, origin, content, emptyList()) },
             onFavorite = { favorite = !favorite; page.setFavorite(favorite) },
             onTile = { key ->
@@ -303,6 +322,10 @@ class MediaInfoActivity : DefaultTvActivity() {
         const val EXTRA_ITEM_TYPE = "item_type"
         private const val EXTRA_DIRECT_MEDIA = "media_info_direct_item"
         private const val EXTRA_SHOWCASE_ID = "showcase_item_id"
+        private val detailTrackPreferences = mapOf(
+            IMedia.Track.Type.Audio to MediaWrapper.META_AUDIOTRACK,
+            IMedia.Track.Type.Text to MediaWrapper.META_SUBTITLE_TRACK,
+        )
         private val detailActions = setOf(
             ContextOption.CTX_PLAY, ContextOption.CTX_PLAY_FROM_START, ContextOption.CTX_PLAY_AS_AUDIO,
             ContextOption.CTX_PLAY_SHUFFLE, ContextOption.CTX_PLAY_NEXT, ContextOption.CTX_APPEND,

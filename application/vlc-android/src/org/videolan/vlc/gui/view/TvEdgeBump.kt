@@ -58,7 +58,7 @@ object TvEdgeBump {
         animator.interpolator = linear
     }
 
-    fun play(view: View, direction: TvEdgeDirection) {
+    fun play(view: View, direction: TvEdgeDirection, distanceScale: Float = 1f) {
         if (!view.isAttachedToWindow) return
         val focused = view.findFocus() ?: return
         val bounce = bumps.getOrPut(view) { Bounce() }
@@ -70,7 +70,7 @@ object TvEdgeBump {
         bounce.lastStart = now
         bounce.direction = direction
 
-        val frames = motion(direction, view.resources.displayMetrics.density, start, property.name)
+        val frames = motion(direction, view.resources.displayMetrics.density * distanceScale, start, property.name)
         frames.setProperty(property)
         val animator = ObjectAnimator.ofPropertyValuesHolder(view, frames)
         configure(animator)

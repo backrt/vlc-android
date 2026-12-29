@@ -29,6 +29,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.SeekBar
 import androidx.core.view.isInvisible
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
 import org.videolan.tools.Settings
@@ -100,8 +102,7 @@ class PlaybackSpeedDialog : PlaybackBottomSheetDialogFragment() {
         binding.playbackSpeedValue.setOnClickListener {
             val service = playbackService ?: return@setOnClickListener
             if (service.rate != 1f && service.currentMediaWrapper != null) {
-                service.setRate(1f, true)
-                renderSpeed()
+                changeSpeedTo(1f)
             }
         }
         val speedDown = View.OnClickListener { playbackService?.rate?.let { changeSpeedTo(it - 0.01f) } }
@@ -132,11 +133,8 @@ class PlaybackSpeedDialog : PlaybackBottomSheetDialogFragment() {
         return binding.root
     }
 
-    private fun setSpeedScope(global: Boolean) {
-        if (speedPreferences.isGlobal == global) return
-        speedPreferences.isGlobal = global
-        playbackService?.setRate(speedPreferences.loadRate { currentMedia()?.getMetaString(MediaWrapper.META_SPEED) }, true)
-        renderSpeed()
+    private fun setSpeedScope(global: Boolean) = persistSpeed { media ->
+        speedPreferences.changeScope(global) { media()?.getMetaString(MediaWrapper.META_SPEED) }
     }
 
     private fun speedExplanation(): String {
@@ -159,16 +157,24 @@ class PlaybackSpeedDialog : PlaybackBottomSheetDialogFragment() {
     override fun onMediaChanged() = renderSpeed()
 
     private fun changeSpeedTo(rate: Float, fromSlider: Boolean = false) {
-        val service = playbackService ?: return
-        if (rate !in MinimumPlaybackSpeed..MaximumPlaybackSpeed || service.currentMediaWrapper == null) return
-        speedPreferences.saveRate(rate) { currentMedia()?.setStringMeta(MediaWrapper.META_SPEED, it) }
-        service.setRate(rate, true)
-        renderSpeed(fromSlider)
+        if (rate !in MinimumPlaybackSpeed..MaximumPlaybackSpeed) return
+        persistSpeed(fromSlider) { media ->
+            speedPreferences.saveRate(rate) { media()?.setStringMeta(MediaWrapper.META_SPEED, it) }
+        }
     }
 
-    private fun currentMedia(): MediaWrapper? {
-        val media = PlaylistManager.currentPlayedMedia.value ?: return null
-        return if (media.id > 0) media else playbackService?.medialibrary?.getMedia(media.uri)
+    private fun persistSpeed(fromSlider: Boolean = false, change: suspend (() -> MediaWrapper?) -> Float?) {
+        val service = playbackService ?: return
+        val media = service.currentMediaWrapper ?: return
+        if (view == null) return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val rate = change { if (media.id > 0) media else service.medialibrary.getMedia(media.uri) }
+            if (view?.isAttachedToWindow != true || playbackService !== service || service.currentMediaWrapper !== media) {
+                return@launch
+            }
+            rate?.let { service.setRate(it, true) }
+            renderSpeed(fromSlider)
+        }
     }
 
     private fun renderSpeed(fromSlider: Boolean = false) {

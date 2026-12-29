@@ -39,7 +39,9 @@ import org.videolan.vlc.gui.tvModalButton
 import org.videolan.vlc.gui.tvModalColumn
 import org.videolan.vlc.gui.tvModalScroll
 import org.videolan.vlc.gui.tvModalTitle
-import org.videolan.vlc.gui.view.drawerFocusRing
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.util.openLinkIfPossible
 
@@ -113,7 +115,15 @@ class LicenseDialog : VLCBottomSheetDialogFragment() {
         }
         tvLicenseText = text.tvModalScroll().apply {
             isFocusable = true
-            drawerFocusRing()
+            styleInfuseControl(normalColor = InfuseTokens.GHOST_SURFACE, cornerDp = 16f, scale = 1f)
+            val ink = InfuseSurfaceDrawables.controlText(InfuseTokens.TEXT_PRIMARY)
+            text.isDuplicateParentStateEnabled = true
+            for (index in 0 until text.childCount) {
+                (text.getChildAt(index) as? TextView)?.apply {
+                    isDuplicateParentStateEnabled = true
+                    setTextColor(ink)
+                }
+            }
             val inset = context.drawerPx(10)
             setPadding(inset, inset, inset, inset)
         }

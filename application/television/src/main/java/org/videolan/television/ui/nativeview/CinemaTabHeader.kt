@@ -22,7 +22,7 @@ internal object CinemaTabHeaderStyle {
     const val FocusStrokeDp = 2
 }
 
-internal class CinemaTabHeader(context: Context, rail: CinemaTabRail) : LinearLayout(context) {
+internal class CinemaTabHeader(context: Context, rail: CinemaTabRail, private val showTrack: Boolean = true) : LinearLayout(context) {
     private val track = Paint().apply { color = CinemaTabHeaderStyle.TrackColor }
     private val actions = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
@@ -32,13 +32,14 @@ internal class CinemaTabHeader(context: Context, rail: CinemaTabRail) : LinearLa
     init {
         gravity = Gravity.CENTER_VERTICAL
         clipChildren = false
-        setWillNotDraw(false)
+        setWillNotDraw(!showTrack)
         addView(rail, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         addView(actions, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (!showTrack) return
         val thickness = CinemaTabHeaderStyle.TrackThicknessDp * resources.displayMetrics.density
         canvas.drawRect(0f, height - thickness, width.toFloat(), height.toFloat(), track)
     }

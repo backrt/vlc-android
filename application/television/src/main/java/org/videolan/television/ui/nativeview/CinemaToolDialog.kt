@@ -1,9 +1,7 @@
 package org.videolan.television.ui.nativeview
 
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
 import android.app.Activity
 import android.content.Context
-import android.content.res.ColorStateList
 import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
@@ -16,10 +14,16 @@ import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatCheckBox
 import androidx.core.widget.NestedScrollView
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.TvModalAction
 import org.videolan.vlc.gui.TvModalDialog
+import org.videolan.vlc.gui.applyTvModalAction
+import org.videolan.vlc.gui.applyTvModalGroup
+import org.videolan.vlc.gui.applyTvModalInput
+import org.videolan.vlc.gui.applyTvModalRow
+import org.videolan.vlc.gui.tvModalRowInk
 
 internal class CinemaToolDialog(activity: Activity, title: CharSequence, widthDp: Int = 480) {
-    private val dialog = TvModalDialog(activity, widthDp).apply { useFrostedGlass() }
+    private val dialog = TvModalDialog(activity, widthDp)
     val context: Context = dialog.contentInflater.context
     private val origin = activity.currentFocus
     private val column = LinearLayout(context).apply {
@@ -32,9 +36,21 @@ internal class CinemaToolDialog(activity: Activity, title: CharSequence, widthDp
     }
 
     fun add(view: View, gap: Int = 8, height: Int = WRAP_CONTENT) {
+        if (view is EditText) view.applyTvModalInput()
         column.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, height).apply {
             topMargin = context.dp(gap)
         })
+    }
+
+    private fun addOption(view: View) {
+        val last = column.getChildAt(column.childCount - 1)
+        val group = if (last is LinearLayout && last.showDividers == LinearLayout.SHOW_DIVIDER_MIDDLE) last
+        else LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            applyTvModalGroup()
+            add(this)
+        }
+        group.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
     fun option(label: CharSequence, selected: Boolean, onClick: () -> Unit): View =
@@ -43,8 +59,8 @@ internal class CinemaToolDialog(activity: Activity, title: CharSequence, widthDp
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             isActivated = selected
             isSelected = selected
-            if (selected) setTextColor(TvFrostedGlass.buttonText(CinemaStyle.AccentLight))
-            add(this)
+            applyTvModalRow()
+            addOption(this)
         }
 
     fun checkBox(label: CharSequence, checked: Boolean, change: (Boolean) -> Unit): View =
@@ -52,21 +68,18 @@ internal class CinemaToolDialog(activity: Activity, title: CharSequence, widthDp
             text = label
             textSize = 15f
             setTextColor(CinemaStyle.Text)
-            buttonTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(CinemaStyle.Accent, CinemaStyle.Muted),
-            )
+            buttonTintList = tvModalRowInk()
             isChecked = checked
             isActivated = checked
             useCinemaFocus()
             minimumHeight = context.dp(42)
             setPaddingRelative(context.dp(12), 0, context.dp(12), 0)
-            background = CinemaStyle.focusBackground(context)
+            applyTvModalRow()
             setOnCheckedChangeListener { _, value ->
                 isActivated = value
                 change(value)
             }
-            add(this)
+            addOption(this)
         }
 
     fun actions(
@@ -75,13 +88,15 @@ internal class CinemaToolDialog(activity: Activity, title: CharSequence, widthDp
         danger: Boolean = false,
         onConfirm: (() -> Unit)? = null,
     ): View {
-        val negative = context.cinemaButton(cancel, onClick = dialog::dismiss)
+        val negative = context.cinemaButton(cancel, onClick = dialog::dismiss).apply { applyTvModalAction() }
         val row = LinearLayout(context).apply {
             gravity = Gravity.END
             addView(negative, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         }
         if (onConfirm != null) {
-            row.addView(context.cinemaButton(confirm, accent = true, danger = danger, onClick = onConfirm),
+            row.addView(context.cinemaButton(confirm, onClick = onConfirm).apply {
+                applyTvModalAction(if (danger) TvModalAction.DANGER else TvModalAction.PRIMARY)
+            },
                 LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = context.dp(8) })
         }
         add(row, 16)

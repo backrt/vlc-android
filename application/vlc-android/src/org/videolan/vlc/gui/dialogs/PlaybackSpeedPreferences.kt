@@ -2,6 +2,10 @@ package org.videolan.vlc.gui.dialogs
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.videolan.tools.KEY_INCOGNITO
 import org.videolan.tools.KEY_INCOGNITO_PLAYBACK_SPEED_AUDIO_GLOBAL_VALUE
 import org.videolan.tools.KEY_INCOGNITO_PLAYBACK_SPEED_VIDEO_GLOBAL_VALUE
@@ -51,11 +55,13 @@ internal class PlaybackSpeedPreferences(private val settings: SharedPreferences,
         KEY_INCOGNITO_PLAYBACK_SPEED_AUDIO_GLOBAL_VALUE
     }
 
-    var isGlobal: Boolean
-        get() = settings.getBoolean(scopeKey, false)
-        set(global) {
-            settings.edit(commit = true) { putBoolean(scopeKey, global) }
-        }
+    val isGlobal get() = settings.getBoolean(scopeKey, false)
+
+    suspend fun changeScope(global: Boolean, loadMediaRate: () -> String?): Float? = persist {
+        if (isGlobal == global) return@persist null
+        if (!settings.edit().putBoolean(scopeKey, global).commit()) return@persist null
+        loadRate(loadMediaRate)
+    }
 
     val isIncognito get() = settings.getBoolean(KEY_INCOGNITO, false)
     private val activeGlobalRateKey get() = if (isIncognito) incognitoRateKey else globalRateKey
@@ -65,8 +71,16 @@ internal class PlaybackSpeedPreferences(private val settings: SharedPreferences,
         return rate?.takeIf { it in MinimumPlaybackSpeed..MaximumPlaybackSpeed } ?: 1f
     }
 
-    fun saveRate(rate: Float, saveMediaRate: (String) -> Unit) {
-        if (isGlobal) settings.edit { putFloat(activeGlobalRateKey, rate) }
+    suspend fun saveRate(rate: Float, saveMediaRate: (String) -> Unit) = persist {
+        if (isGlobal) settings.edit(commit = true) { putFloat(activeGlobalRateKey, rate) }
         else saveMediaRate(rate.toString())
+        rate
+    }
+
+    private suspend fun <T> persist(action: () -> T): T =
+        writes.withLock { withContext(Dispatchers.IO) { action() } }
+
+    private companion object {
+        val writes = Mutex()
     }
 }

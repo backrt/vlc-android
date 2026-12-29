@@ -37,10 +37,10 @@ class TvStorageBrowserTest {
         val adapter = gui.resolve("browser/StorageBrowserAdapter.kt").readText()
         assertTrue("if (tvLibraryFolders)" in host && "Settings.showTvUi" in host)
         assertTrue("storagePx(TvStorageSafeInset)" in host)
-        assertTrue("TvFrostedGlass.drawable(context, level, radius.toFloat(), focusable = true)" in chrome)
-        assertTrue("TvGlassLevel.CARD" in chrome && "TvGlassLevel.BUTTON" in chrome)
+        assertTrue("InfuseSurfaceDrawables(context).groupedRow()" in chrome)
+        assertTrue("styleInfuseControl()" in chrome && "InfuseFocusAnimator.applyGroupedRowLift" in chrome)
         val binding = adapter.indexOf("row.binding.executePendingBindings()")
-        assertTrue(binding >= 0 && adapter.indexOf("row.container.applyTvStorageFocus(12)") > binding)
+        assertTrue(binding >= 0 && adapter.indexOf("row.container.bindTvStorageRowSurface(row.title, row.text)") > binding)
     }
 
     @Test
@@ -61,7 +61,7 @@ class TvStorageBrowserTest {
         assertTrue("parent=\"Theme.CineVault.Tv\"" in window)
         assertTrue("name=\"android:windowIsTranslucent\">true" in window)
         assertTrue("popBackStack()" in host && "if (savedInstanceState == null)" in host)
-        assertTrue("applyTvStorageList()" in fragment && "applyTvStorageFocus(12)" in rows)
+        assertTrue("addItemDecoration(InfuseListDecoration())" in fragment && "container.bindTvStorageRowSurface" in rows)
         assertTrue("FOCUS_BLOCK_DESCENDANTS" in rows)
         assertTrue("@color/tv_player_onyx" in tv && "fragment_placeholder" in tv)
         assertFalse("onCloseClick" in tv)

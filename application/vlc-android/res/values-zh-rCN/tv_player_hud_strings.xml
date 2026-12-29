@@ -22,4 +22,24 @@
     <string name="tv_hud_subtitle_style_message">打开字幕设置可能会中断播放。样式修改将在播放器重启后生效。</string>
     <string name="tv_hud_open_settings">打开设置</string>
     <string name="tv_hud_settings_unavailable">字幕设置不可用。</string>
+    <string name="tv_hud_panel_hint">按「下键」展开 音频 · 字幕 · 倍速 · 画面设置</string>
+    <string name="tv_hud_stats">统计</string>
+    <string name="tv_infuse_info">信息</string>
+    <string name="tv_infuse_audio">音频</string>
+    <string name="tv_infuse_stats_switch">实时播放统计浮窗</string>
+    <string name="tv_infuse_media_path">媒体路径</string>
+    <string name="tv_infuse_audio_delay">音频延迟 · %1$+d ms</string>
+    <string name="tv_infuse_sub_delay">字幕延迟 · %1$+d ms</string>
+    <string name="tv_infuse_delay_reset">归零</string>
+    <string name="tv_infuse_delay_minus">−50 ms</string>
+    <string name="tv_infuse_delay_plus">+50 ms</string>
+    <string name="tv_infuse_download">下载在线字幕</string>
+    <string name="tv_infuse_local_subs">选择本地字幕</string>
+    <string name="tv_infuse_video_bookmarks">视频书签</string>
+    <string name="tv_infuse_queue">播放队列</string>
+    <string name="tv_infuse_more">更多播放设置</string>
+    <string name="tv_infuse_fine_speed">精细倍速</string>
+    <string name="tv_infuse_embedded">内嵌 · %1$s</string>
+    <string name="tv_infuse_external">外挂 · %1$s</string>
+    <string name="tv_infuse_subtitle_summary">%1$s字幕</string>
 </resources>

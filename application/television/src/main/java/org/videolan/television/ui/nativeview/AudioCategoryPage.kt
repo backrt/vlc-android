@@ -67,12 +67,12 @@ internal class AudioCategoryPage(
     private val summary = activity.cinemaText(size = 16f, color = CinemaStyle.Muted).apply { maxLines = 2 }
     private val play = activity.mediaPrimaryButton(activity.getString(R.string.play)) { MediaUtils.playTracks(activity, item, 0) }
     private val tabs = CinemaTabRail(
-        activity, listOf(activity.getString(R.string.albums), activity.getString(R.string.tracks)), CinemaTabLevel.Secondary,
+        activity, listOf(activity.getString(R.string.albums), activity.getString(R.string.tracks)), CinemaTabLevel.Secondary, infuse = true,
     )
     private val trackRows = CinemaNativeRowsView(activity)
     private val albumGrid = CinemaCatalogGridView(activity)
     private val state = activity.cinemaText(size = 16f, color = CinemaStyle.Muted)
-    private val retry = activity.cinemaButton(activity.getString(R.string.retry), onClick = albumGrid::retryPaging)
+    private val retry = activity.infuseButton(activity.getString(R.string.retry), onClick = albumGrid::retryPaging)
     private val dock = TvMiniPlayerView(activity, playlist, ::enterOrHeader, {})
     private val activeSelection get() = if (showAlbums) albumFocus else trackFocus
 
@@ -112,7 +112,7 @@ internal class AudioCategoryPage(
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = activity.dp(20) })
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         if (hasAlbums) {
-            view.addView(CinemaTabHeader(activity, tabs), LinearLayout.LayoutParams(MATCH_PARENT, activity.dp(CinemaTabHeaderStyle.HeightDp)).apply {
+            view.addView(CinemaTabHeader(activity, tabs, showTrack = false), LinearLayout.LayoutParams(MATCH_PARENT, activity.dp(CinemaTabHeaderStyle.HeightDp)).apply {
                 marginStart = activity.dp(4)
                 marginEnd = activity.dp(4)
                 topMargin = activity.dp(8)

@@ -12,11 +12,14 @@ import androidx.core.view.isVisible
 import org.videolan.libvlc.MediaPlayer.ScaleType
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.tvUiContext
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.view.TvDrawerPanel
 import org.videolan.vlc.gui.view.TvEdgeBump
 import org.videolan.vlc.gui.view.TvEdgeDirection
 import org.videolan.vlc.gui.view.TvFocusFrameLayout
 import org.videolan.vlc.gui.view.drawerPx
+import org.videolan.vlc.gui.view.insetTvDrawerRows
 import org.videolan.vlc.gui.view.drawerRowChrome
 
 internal val TvAspectRatioOrder = listOf(
@@ -31,7 +34,11 @@ internal class TvAspectRatioDrawer(
 ) {
     private val context = player.tvUiContext()
     private val panel = TvDrawerPanel(context, context.getString(R.string.tv_aspect_title))
-    private val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val list = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        clipChildren = false
+        clipToPadding = false
+    }
     private val rows = TvAspectRatioOrder.associateWith(::addRow)
 
     init {
@@ -39,6 +46,7 @@ internal class TvAspectRatioDrawer(
             isFocusable = false
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             isVerticalScrollBarEnabled = false
+            insetTvDrawerRows()
             addView(list)
         }
         panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
@@ -76,9 +84,11 @@ internal class TvAspectRatioDrawer(
             val badge = row.findViewById<TextView>(R.id.tv_aspect_badge)
             badge.isVisible = selected || isDefault
             badge.setText(if (selected) R.string.tv_aspect_current_badge else R.string.tv_aspect_default_badge)
-            badge.setTextColor(context.getColor(if (selected) R.color.tv_player_copper else R.color.tv_player_text_muted))
+            val ink = InfuseSurfaceDrawables.controlText(if (selected) InfuseTokens.TEXT_PRIMARY else InfuseTokens.TEXT_SECONDARY)
+            badge.setTextColor(ink)
+            badge.compoundDrawableTintList = ink
             badge.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, if (selected) R.drawable.tv_aspect_current_check else 0, 0)
-            badge.setBackgroundResource(if (selected) R.drawable.tv_glass_chip_accent else R.drawable.tv_glass_chip_normal)
+            badge.background = null
         }
         val media = player.service?.currentMediaWrapper
         val resolution = media?.takeIf { it.width > 0 && it.height > 0 }?.let { "${it.width}×${it.height}" }
@@ -107,6 +117,14 @@ internal class TvAspectRatioDrawer(
         }
         row.contentDescription = if (description == null) label else "$label · ${context.getString(description)}"
         row.drawerRowChrome()
+        for (id in intArrayOf(R.id.tv_aspect_label, R.id.tv_aspect_description, R.id.tv_aspect_badge)) {
+            row.findViewById<TextView>(id).apply {
+                isDuplicateParentStateEnabled = true
+                setTextColor(InfuseSurfaceDrawables.controlText(
+                    if (id == R.id.tv_aspect_label) InfuseTokens.TEXT_PRIMARY else InfuseTokens.TEXT_SECONDARY,
+                ))
+            }
+        }
         row.setOnClickListener { applyScale(scale) }
         list.addView(row)
         (row.layoutParams as LinearLayout.LayoutParams).bottomMargin = context.drawerPx(6)

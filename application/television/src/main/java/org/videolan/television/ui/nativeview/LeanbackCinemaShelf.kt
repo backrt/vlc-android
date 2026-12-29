@@ -9,6 +9,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.DrawableRes
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.view.TvEdgeBump
 import org.videolan.vlc.gui.view.TvEdgeDirection
 import org.videolan.vlc.gui.view.TvEdgeKeys
@@ -51,8 +52,11 @@ internal data class CinemaShelfCard(
     val device: CinemaShelfDevice? = null,
     val badgeAtStart: Boolean = false,
     val sectionTitle: String? = null,
+    val upNext: Boolean = false,
     val wideArtwork: Boolean = false,
     val artworkRole: ArtworkRole? = null,
+    val tilePreset: InfuseTokens.TilePreset? = null,
+    val tileCover: CinemaTileCover? = null,
 )
 
 internal data class CinemaShelfDevice(
@@ -89,15 +93,18 @@ private fun shelfPool(context: Context): RecyclerView.RecycledViewPool =
     recycledPools[context]?.get() ?: RecyclerView.RecycledViewPool().also {
         it.setMaxRecycledViews(0, 12)
         it.setMaxRecycledViews(1, 8)
+        it.setMaxRecycledViews(2, 8)
+        it.setMaxRecycledViews(3, 10)
         recycledPools[context] = WeakReference(it)
     }
 
 internal class CinemaGridView(
     context: Context,
     private val ownsVerticalNavigation: Boolean = true,
+    private val infuseCards: Boolean = false,
 ) : HorizontalGridView(context), CinemaNativeFocus {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val cardsAdapter = CinemaCardAdapter(scope, this)
+    private val cardsAdapter = CinemaCardAdapter(scope, this, infuseCards)
     private var submitted: List<CinemaShelfCard>? = null
     private var selection: CinemaShelfSelection? = null
     private var focusAllowed = false
@@ -113,6 +120,7 @@ internal class CinemaGridView(
     var onCardFocus: (String, Boolean) -> Unit = { _, _ -> }
     var onCardClick: (String) -> Unit = {}
     var onCardOptions: ((String, Int) -> Boolean)? = null
+    var onCardPlay: ((String) -> Unit)? = null
     var onCardDetails: (String, Boolean) -> Boolean = { _, _ -> false }
     var artwork: suspend (CinemaShelfCard) -> MediaArtwork? = { null }
     var focusFallback: (() -> Boolean)? = null
@@ -138,6 +146,11 @@ internal class CinemaGridView(
             ) {
                 val holder = child as? CinemaCardHolder ?: return
                 if (holder.itemView.hasFocus()) onHolderFocus(holder, true)
+            }
+            override fun onChildViewHolderSelectedAndPositioned(
+                parent: RecyclerView, child: RecyclerView.ViewHolder?, position: Int, subposition: Int,
+            ) {
+                onFocusLayoutChanged?.invoke()
             }
         })
         addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -169,7 +182,7 @@ internal class CinemaGridView(
         // Use the Activity-backed resources of this actual view, after TV density adaptation.
         val horizontalPaddingPx = pixels(inset)
         val topPadding = pixels(CinemaShelfFocusGutter)
-        val bottomPadding = cinemaShelfBottomPadding(::pixels)
+        val bottomPadding = if (infuseCards) 0 else cinemaShelfBottomPadding(::pixels)
         val spacePixels = pixels(spacing)
         if (paddingStart != horizontalPaddingPx || paddingEnd != horizontalPaddingPx ||
             paddingTop != topPadding || paddingBottom != bottomPadding
@@ -209,10 +222,16 @@ internal class CinemaGridView(
         setRowHeight(height)
     }
 
+    // Reattaching a cached shelf clears isLaidOut on its descendants. Leanback can reuse
+    // their bounds without another child layout, so waiting for that flag can wait forever.
+    private fun attachedCard(position: Int): View? =
+        findViewHolderForAdapterPosition(position)?.itemView?.takeIf {
+            it.isAttachedToWindow && it.width > 0 && it.height > 0
+        }
+
     private fun publishFocusTarget() {
         val state = selection ?: return
-        val item = layoutManager?.findViewByPosition(selectedPosition)
-        if (focusAllowed && !awaitingCards && isAttachedToWindow && item?.isLaidOut == true) {
+        if (focusAllowed && !awaitingCards && attachedCard(selectedPosition) != null) {
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             isFocusable = true
             state.attach(this)
@@ -231,11 +250,14 @@ internal class CinemaGridView(
         if (cards.isEmpty()) return CinemaFocusAttempt.Unavailable
         val saved = cards.indexOfFirst { it.key == state.key }
         val index = if (firstCard) 0 else if (saved >= 0) saved else state.position.coerceIn(cards.indices)
-        val item = layoutManager?.findViewByPosition(index)
-        if (item?.isLaidOut == true && !item.isLayoutRequested) descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        val attempt = item.focusCinemaItem()
-        if (attempt == CinemaFocusAttempt.WaitingForLayout && selectedPosition != index) selectedPosition = index
-        return attempt
+        val item = attachedCard(index)
+        if (item == null) {
+            if (selectedPosition != index) selectedPosition = index
+            return CinemaFocusAttempt.WaitingForLayout
+        }
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        return if (item.hasFocus() || (item.requestCinemaNativeFocus() && item.hasFocus())) CinemaFocusAttempt.Focused
+        else CinemaFocusAttempt.Unavailable
     }
 
     fun onHolderFocus(holder: CinemaCardHolder, gained: Boolean) {
@@ -341,6 +363,7 @@ private val artworkDecoders = Semaphore(3)
 private class CinemaCardAdapter(
     private val scope: CoroutineScope,
     private val grid: CinemaGridView,
+    private val infuseCards: Boolean,
 ) : ListAdapter<CinemaShelfCard, CinemaCardHolder>(object : DiffUtil.ItemCallback<CinemaShelfCard>() {
     override fun areItemsTheSame(old: CinemaShelfCard, new: CinemaShelfCard) = old.key == new.key
     override fun areContentsTheSame(old: CinemaShelfCard, new: CinemaShelfCard) = old == new
@@ -365,10 +388,23 @@ private class CinemaCardAdapter(
     }
 
     override fun getItemId(position: Int) = ids.getOrPut(getItem(position).key) { nextId++ }
-    override fun getItemViewType(position: Int) = if (getItem(position).device == null) 0 else 1
+    override fun getItemViewType(position: Int): Int {
+        val item = getItem(position)
+        return when {
+            item.tilePreset != null -> 2
+            item.device != null -> 1
+            infuseCards -> 3
+            else -> 0
+        }
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CinemaCardHolder {
-        val view = if (viewType == 0) CinemaCoverView(parent.context) else CinemaDeviceView(parent.context)
+        val view = when (viewType) {
+            1 -> CinemaDeviceView(parent.context)
+            2 -> InfuseFavoriteTileView(parent.context)
+            3 -> CinemaCoverView(parent.context, infuse = true)
+            else -> CinemaCoverView(parent.context)
+        }
         // Leanback casts each direct child to its own LayoutParams subclass.
         view.layoutParams = parent.cinemaChildParams(0, 0)
         return CinemaCardHolder(view)
@@ -394,6 +430,12 @@ private class CinemaCardAdapter(
             when {
                 code.isCinemaOptionsKey() && grid.onCardOptions != null -> {
                     if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) openOptions()
+                    true
+                }
+                (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == KeyEvent.KEYCODE_MEDIA_PLAY) && grid.onCardPlay != null -> {
+                    if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                        holder.card?.let { grid.onCardPlay?.invoke(it.key) }
+                    }
                     true
                 }
                 code == KeyEvent.KEYCODE_BUTTON_Y || code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ->

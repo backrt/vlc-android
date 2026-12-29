@@ -1,7 +1,5 @@
 package org.videolan.vlc.gui
 
-import org.videolan.vlc.gui.tv.glass.TvGlassLevel
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
 import org.videolan.vlc.gui.tv.glass.TvDialogBlurHelper
 import android.app.Activity
 import android.app.Dialog
@@ -19,6 +17,7 @@ import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.video.VideoPlayerActivity
 import org.videolan.vlc.gui.view.drawerPx
 
 class TvModalDialog(private val activity: Activity, private val widthDp: Int) :
@@ -28,12 +27,14 @@ class TvModalDialog(private val activity: Activity, private val widthDp: Int) :
         applyOverrideConfiguration(activity.tvUiConfiguration())
     }
 
-    private var frosted = false
+    private var isCancelableByUser = true
 
-    /** Opt in before setContentView for a native TV modal. */
-    fun useFrostedGlass() {
-        frosted = true
+    override fun setCancelable(flag: Boolean) {
+        super.setCancelable(flag)
+        isCancelableByUser = flag
     }
+
+    private val blurBackdrop get() = activity !is VideoPlayerActivity
 
     val contentInflater: LayoutInflater
         get() = LayoutInflater.from(context).cloneInContext(contentContext)
@@ -54,30 +55,34 @@ class TvModalDialog(private val activity: Activity, private val widthDp: Int) :
     }
 
     override fun setContentView(view: View) {
-        if (!frosted) {
+        if (!blurBackdrop) {
             super.setContentView(TvModalFrame(contentContext, widthDp, view))
             return
         }
         val panel = FrameLayout(contentContext).apply {
-            background = TvFrostedGlass.drawable(context, TvGlassLevel.MODAL, 24f)
+            background = context.tvModalPanel()
             elevation = context.drawerPx(16).toFloat()
+            clipChildren = false
+            clipToPadding = false
             val inset = context.drawerPx(20)
             setPadding(inset, inset, inset, inset)
             addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        super.setContentView(TvDialogBlurHelper.modalFrame(activity, panel, widthDp))
+        super.setContentView(TvDialogBlurHelper.modalFrame(activity, panel, widthDp) {
+            if (isCancelableByUser) cancel()
+        })
     }
 
     override fun onStart() {
         super.onStart()
-        if (frosted) TvDialogBlurHelper.applyWindow(window)
+        if (blurBackdrop) TvDialogBlurHelper.applyWindow(window)
         else window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }
 }
 
 private class TvModalFrame(context: Context, private val widthDp: Int, content: View) : FrameLayout(context) {
     private val panel = FrameLayout(context).apply {
-        setBackgroundResource(R.drawable.tv_drawer_surface)
+        background = context.tvModalPanel()
         elevation = context.drawerPx(16).toFloat()
         val inset = context.drawerPx(20)
         setPadding(inset, inset, inset, inset)
@@ -115,32 +120,49 @@ fun Activity.showTvModalMessage(
     @androidx.annotation.StringRes cancel: Int = R.string.cancel,
     cancelable: Boolean = true,
     onCancel: () -> Unit = {},
-    frosted: Boolean = false,
     onConfirm: () -> Unit,
+): TvModalDialog = showTvModalMessage(
+    getText(title), getText(message), confirm, cancel, cancelable, onCancel = { onCancel() },
+    onConfirm = { onConfirm() },
+)
+
+internal fun Activity.showTvModalMessage(
+    title: CharSequence,
+    message: CharSequence,
+    @androidx.annotation.StringRes confirm: Int,
+    @androidx.annotation.StringRes cancel: Int? = R.string.cancel,
+    cancelable: Boolean = true,
+    action: TvModalAction = TvModalAction.PRIMARY,
+    extra: View? = null,
+    onCancel: (Dialog) -> Unit = {},
+    onConfirm: (Dialog) -> Unit,
 ): TvModalDialog {
-    val dialog = TvModalDialog(this, 620).apply { if (frosted) useFrostedGlass() }
+    val dialog = TvModalDialog(this, 620)
     val context = dialog.contentInflater.context
-    val negative = context.tvModalButton(cancel) {
-        dialog.dismiss()
-        onCancel()
+    val negative = cancel?.let { label ->
+        context.tvModalButton(label) {
+            dialog.dismiss()
+            onCancel(dialog)
+        }
     }
     val positive = context.tvModalButton(confirm) {
         dialog.dismiss()
-        onConfirm()
+        onConfirm(dialog)
     }
     val column = context.tvModalColumn().apply {
-        addTvModalSection(context.tvModalTitle(getText(title)))
+        addTvModalSection(context.tvModalTitle(title))
         addTvModalSection(android.widget.TextView(context).apply {
-            setText(message)
+            text = message
             applyTvModalBody()
         }, 12)
-        addTvModalSection(context.tvModalActions(negative, positive), 20)
-        positive.applyTvModalButton(TvModalAction.PRIMARY)
+        extra?.let { addTvModalSection(it, 12) }
+        addTvModalSection(context.tvModalActions(*listOfNotNull(negative, positive).toTypedArray()), 20)
+        positive.applyTvModalButton(action)
     }
     dialog.setContentView(column.tvModalScroll())
     dialog.setCancelable(cancelable)
     val origin = currentFocus
-    dialog.showWithFocus(negative) { origin?.requestFocus() }
+    dialog.showWithFocus(negative ?: positive) { origin?.requestFocus() }
     return dialog
 }
 
@@ -155,6 +177,11 @@ internal fun Activity.showTvModalChoice(
     val context = dialog.contentInflater.context
     val column = context.tvModalColumn()
     column.addTvModalSection(context.tvModalTitle(title))
+    val group = context.tvModalColumn().apply {
+        applyTvModalGroup()
+        setPaddingRelative(context.drawerPx(10), context.drawerPx(8), context.drawerPx(10), context.drawerPx(8))
+    }
+    column.addTvModalSection(group, 12)
     val rows = choices.mapIndexed { index, label ->
         androidx.appcompat.widget.AppCompatRadioButton(context).apply {
             text = label
@@ -165,7 +192,7 @@ internal fun Activity.showTvModalChoice(
                 onChoose(index)
                 dialog.dismiss()
             }
-            column.addTvModalSection(this, if (index == 0) 12 else 6)
+            group.addTvModalSection(this)
         }
     }
     dialog.setContentView(column.tvModalScroll())

@@ -35,6 +35,14 @@ class FilePickerAdapter internal constructor(
     private val tvPicker: Boolean,
 ) : BaseBrowserAdapter(browserContainer) {
 
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder<ViewDataBinding> =
+        super.onCreateViewHolder(parent, viewType).also { holder ->
+            if (tvPicker && holder is MediaViewHolder) {
+                val row = holder.bindingContainer
+                row.container.animateTvStorageRow { focused -> applyTvStorageRowColors(focused, row.title, row.text) }
+            }
+        }
+
     override fun onBindViewHolder(holder: ViewHolder<ViewDataBinding>, position: Int) {
         val h = holder as MediaViewHolder
         val media = getItemByPosition(position) as MediaWrapper
@@ -48,21 +56,16 @@ class FilePickerAdapter internal constructor(
             val container = row.container as ViewGroup
             row.binding.executePendingBindings()
             container.foreground = null
-            container.applyTvStorageFocus(12)
+            container.bindTvStorageRowSurface(row.title, row.text)
             container.isFocusable = true
             container.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             if (media.type == MediaWrapper.TYPE_DIR) container.applyTvStorageChevron()
             container.setPaddingRelative(0, 0, context.storagePx(28), 0)
-            container.layoutParams = (container.layoutParams as ViewGroup.MarginLayoutParams).apply {
-                bottomMargin = context.storagePx(4)
-            }
             row.itemIcon.layoutParams = row.itemIcon.layoutParams.apply {
                 width = context.storagePx(32)
                 height = context.storagePx(32)
             }
             row.title.ellipsize = TextUtils.TruncateAt.END
-            row.title.setTextColor(context.getColor(R.color.tv_player_text))
-            row.text.setTextColor(context.getColor(R.color.tv_player_text_muted))
         }
     }
 }

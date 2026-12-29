@@ -1,14 +1,15 @@
 package org.videolan.television.ui.nativeview
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.os.SystemClock
-import android.text.format.DateUtils
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import androidx.core.view.isVisible
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -17,8 +18,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.videolan.medialibrary.Tools
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
 import org.videolan.medialibrary.media.MediaLibraryItem
+import org.videolan.resources.util.getYear
 import org.videolan.television.R
 import org.videolan.television.metadata.ArtworkRole
 import org.videolan.television.showcase.ShowcaseMedia
@@ -26,298 +29,361 @@ import org.videolan.television.showcase.TvShowcaseCatalog
 import org.videolan.television.showcase.openMedia
 import org.videolan.television.showcase.playDemoOrShowSelection
 import org.videolan.television.showcase.shelfCard
-import org.videolan.television.showcase.showSelection
-import org.videolan.television.showcase.showcaseFallbackDevices
+import org.videolan.television.ui.AudioDestination
 import org.videolan.television.ui.MainActivity
-import org.videolan.television.ui.MediaInfoActivity
-import org.videolan.television.ui.TvUtil
+import org.videolan.television.ui.MainDestination
 import org.videolan.television.ui.TvRoute
+import org.videolan.television.ui.TvSection
+import org.videolan.television.ui.TvUtil
 import org.videolan.television.util.homeMediaKey
-import org.videolan.television.viewmodel.HomeHeroDetails
-import org.videolan.television.viewmodel.HomeHeroState
 import org.videolan.television.viewmodel.HomeLibraryState
 import org.videolan.television.viewmodel.HomeViewModel
-import org.videolan.vlc.gui.helpers.UiTools.addToPlaylist
+import org.videolan.television.viewmodel.resumeProgress
+import org.videolan.vlc.R as VlcR
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 
-private const val HomeWideCardWidth = 177f
+private const val UpNextWidth = 316f
+private const val WideCoverWidth = 177f
+private const val ViewAllCard = "view-all"
+
+internal enum class HomeLibraryCategory(val destination: MainDestination, val icon: Int) {
+    Movies(MainDestination.Video(), R.drawable.ic_video),
+    Albums(MainDestination.Audio(AudioDestination.Albums), R.drawable.ic_album),
+    Artists(MainDestination.Audio(AudioDestination.Artists), R.drawable.ic_artist_big),
+    Songs(MainDestination.Audio(AudioDestination.Tracks), R.drawable.ic_song),
+}
+
+internal fun TvRoute.homeLibraryCategory(shelf: String): HomeLibraryCategory? {
+    if (this != TvRoute.AllLibrary) return null
+    return when (shelf) {
+        "video" -> HomeLibraryCategory.Movies
+        "music" -> HomeLibraryCategory.Albums
+        "artists" -> HomeLibraryCategory.Artists
+        "songs" -> HomeLibraryCategory.Songs
+        else -> null
+    }
+}
+
+internal fun HomeLibraryCategory.viewAllCard(title: String, adjacent: CinemaShelfCard) = CinemaShelfCard(
+    ViewAllCard, title, adjacent.width, icon,
+    wideArtwork = adjacent.wideArtwork,
+    artworkRole = adjacent.artworkRole,
+    tilePreset = InfuseTokens.TilePreset.LIBRARY,
+    tileCover = CinemaTileCover(hasSubtitle = !adjacent.detail.isNullOrBlank()),
+)
 
 internal class HomePaneView(
     private val activity: MainActivity,
     private val model: HomeViewModel,
-    sourceData: StateFlow<CinemaSourceSnapshot>,
     private val showcase: StateFlow<TvShowcaseCatalog>,
     onUp: () -> Boolean,
     onBottom: () -> Boolean,
-    private val onNavigate: (TvRoute) -> Unit,
-    private val onHeroArtwork: (Bitmap?) -> Unit,
+    private val route: TvRoute,
+    private val onOpenSection: (TvSection) -> Unit,
+    private val onOpenCategory: (MainDestination) -> Unit,
+    private val onFocusedArtwork: (Bitmap?) -> Unit,
 ) : CinemaPane(activity), DefaultLifecycleObserver {
+    private val libraryOnly = route == TvRoute.AllLibrary
     private val scope = activity.lifecycleScope
     private val memory = CinemaShelvesMemory()
-    private val grid = HomeGridView(context, memory, onUp, onBottom, ::onHeroAction)
-    private lateinit var header: HomeHeroHeader
-    val heroArtwork get() = header.artwork
-    private var hero: HomeHeroDetails? = null
-    private var demoHero: ShowcaseMedia? = null
-    private var demoDisplayed: ShowcaseMedia? = null
-    private var contents = HomeLibraryState()
-    private var libraryShelves = emptyList<CinemaNativeShelf>()
-    private var sources = sourceShelf(emptyList(), showcase.value)
-    private var targetedKey: Pair<Long, String?>? = null
-    private var heroJob: Job? = null
-    private var heroTarget: MediaWrapper? = null
-    private var heroPosterMetadata: VideoCardMetadata? = null
-    private var posterUpdates: Job? = null
+    private val grid = HomeGridView(context, memory, onUp, onBottom, libraryOnly)
+    private val emptyLibrary = if (libraryOnly) context.cinemaText(activity.getString(R.string.tv_home_empty_hint), 15f,
+        InfuseTokens.TEXT_SECONDARY).apply { isVisible = false } else null
+    private var focusJob: Job? = null
+    private var focusedVideo: String? = null
+    private var active = false
+    private var rowsJob: Job? = null
+    private var appliedVersion: Long? = null
+    private var appliedLibrary: HomeLibraryState? = null
+    private var appliedCatalog: TvShowcaseCatalog? = null
+
+    val artworkIdle get() = !memory.scrolling && !memory.horizontalScrolling
 
     init {
-        clipChildren = true
-        // The header is committed immediately, before any asynchronous library data arrives.
-        renderHero(model.hero.value)
         addView(grid, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        emptyLibrary?.let { hint ->
+            addView(hint, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                topMargin = context.dp(10)
+                marginStart = context.dp(InfuseTokens.SCREEN_MARGIN_H)
+                marginEnd = marginStart
+            })
+        }
         activity.lifecycle.addObserver(this)
-        scope.launch {
-            model.libraryState.combine(showcase, ::Pair).collectLatest { (snapshot, catalog) ->
-                val metadataVersion = model.metadataVersion.value
-                val lanes = withContext(Dispatchers.Default) { mediaShelves(snapshot, catalog) }
-                contents = snapshot
-                model.enqueuePosters(snapshot)
-                // A metadata update may have landed while the background projection was building.
-                libraryShelves = if (model.metadataVersion.value == metadataVersion) lanes else mediaShelves(snapshot, catalog)
-                updateGrid()
-                if (snapshot.videos.isEmpty() && snapshot.continueWatching.isEmpty() && catalog.continueWatching.isNotEmpty()) {
-                    selectShowcaseHero(catalog.continueWatching.first())
-                    return@collectLatest
-                }
-                demoHero = null
-                selectHero(hero?.media?.let { old ->
-                    (snapshot.continueWatching + snapshot.videos).firstOrNull { it.homeMediaKey() == old.homeMediaKey() }
-                })
-            }
-        }
-        posterUpdates = scope.launch {
-            activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                model.metadataVersion.collectLatest {
-                    if (contents.videos.isEmpty() && contents.continueWatching.isEmpty()) return@collectLatest
-                    awaitShelfIdle(0L)
-                    libraryShelves = mediaShelves(contents, showcase.value)
-                    updateGrid()
-                    val target = heroTarget
-                    if (demoHero == null && target != null && model.posterCardMetadata(target) != heroPosterMetadata) {
-                        selectHero(target, refreshMetadata = true)
-                    }
-                }
-            }
-        }
-        scope.launch { model.hero.collect(::renderHero) }
-        scope.launch {
-            sourceData.combine(showcase, ::Pair).collect { (data, catalog) ->
-                sources = sourceShelf(data.all, catalog)
-                updateGrid()
+    }
+
+    fun enter() {
+        active = true
+        startRows()
+    }
+
+    private fun startRows() {
+        if (!active || rowsJob != null || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        model.start()
+        rowsJob = scope.launch {
+            combine(model.libraryState, showcase, model.metadataVersion, ::Triple).collectLatest { (snapshot, catalog, version) ->
+                val libraryChanged = snapshot !== appliedLibrary
+                if (!libraryChanged && catalog === appliedCatalog && version == appliedVersion) return@collectLatest
+                if (!libraryChanged && version != appliedVersion) awaitShelfIdle()
+                val rows = withContext(Dispatchers.Default) { buildRows(snapshot, catalog) }
+                appliedVersion = version
+                appliedLibrary = snapshot
+                appliedCatalog = catalog
+                if (libraryChanged) model.enqueuePosters(snapshot)
+                grid.submit(rows, ready = !snapshot.loading)
+                emptyLibrary?.isVisible = !snapshot.loading && rows.isEmpty()
             }
         }
     }
 
-    override fun onResume(owner: LifecycleOwner) = model.start()
-    override fun onPause(owner: LifecycleOwner) = model.stop()
+    private fun stopRows() {
+        rowsJob?.let {
+            it.cancel()
+            rowsJob = null
+            model.stop()
+        }
+    }
 
-    override fun focusEntry() = grid.focusHero()
+    override fun onResume(owner: LifecycleOwner) = startRows()
+    override fun onPause(owner: LifecycleOwner) {
+        stopRows()
+        focusJob?.cancel()
+        focusedVideo = null
+    }
+
+    override fun focusEntry() = if (libraryOnly) grid.restoreShelf() else grid.focusFirst()
+    override fun focusContent() = restoreShelf()
     fun restoreShelf() = grid.restoreShelf()
+    fun restoreShortcut(section: TvSection) = grid.restoreTile(section.name)
+    fun onFocusWindowReady() = grid.onFocusWindowReady()
+    fun onUserNavigated() = grid.onUserNavigated()
+
+    override fun leave() {
+        active = false
+        stopRows()
+        grid.cancelFocusRequest()
+        focusJob?.cancel()
+        focusedVideo = null
+    }
 
     override fun release() {
-        posterUpdates?.cancel()
-        heroJob?.cancel()
+        activity.lifecycle.removeObserver(this)
+        leave()
         grid.release()
     }
 
-    private fun onHeroAction(action: HomeHeroAction) {
-        val demo = demoDisplayed
-        val media = hero?.media
-        when (action) {
-            HomeHeroAction.Primary -> when {
-                demo != null -> scope.launch { showcase.value.playDemoOrShowSelection(activity, demo.title) }
-                media != null -> TvUtil.playMedia(activity, media)
-                else -> onNavigate(TvRoute.Browse)
-            }
-            HomeHeroAction.Info -> {
-                if (demo != null) MediaInfoActivity.startShowcase(activity, demo.id)
-                else if (media != null) openCinemaDetails(activity, media, released = true)
-            }
-            HomeHeroAction.Add -> {
-                if (demo != null) showcase.value.showSelection(activity, demo.title)
-                else if (media != null) activity.addToPlaylist(listOf(media))
-            }
-            HomeHeroAction.Stream -> onNavigate(TvRoute.Streams)
+    private suspend fun buildRows(snapshot: HomeLibraryState, catalog: TvShowcaseCatalog): List<HomeShelf> {
+        val resume = snapshot.continueWatching.mapTo(HashSet(), MediaWrapper::homeMediaKey)
+        val realVideo = snapshot.videos.isNotEmpty() || resume.isNotEmpty()
+        val demoResume = catalog.continueWatching.mapTo(HashSet(), ShowcaseMedia::id)
+        val upNext = if (libraryOnly) null else if (realVideo) {
+            mediaShelf(
+                HomeUpNext, R.string.tv_home_up_next,
+                mergeUpNext(snapshot.continueWatching, snapshot.videos, 8) {
+                    it.uri?.normalizeScheme()?.toString() ?: it.homeMediaKey()
+                },
+                video = true, resume = resume,
+            )
+        } else {
+            showcaseShelf(HomeUpNext, activity.getString(R.string.tv_home_up_next),
+                mergeUpNext(catalog.continueWatching, catalog.featured, 8, ShowcaseMedia::id), catalog, video = true, resume = demoResume)
         }
+        val library = listOfNotNull(
+            mediaShelf(HomeRecent, R.string.tv_home_recent, snapshot.videos.take(12), video = true)
+                ?: showcaseShelf(HomeRecent, activity.getString(R.string.tv_home_recent), catalog.featured, catalog, video = true),
+            mediaShelf("video", R.string.tv_cinema_video_library, snapshot.videos, video = true)
+                ?: showcaseShelf("video", activity.getString(R.string.tv_cinema_video_library), catalog.featured, catalog, video = true),
+            mediaShelf("music", R.string.tv_home_music_albums, snapshot.albums)
+                ?: showcaseShelf("music", activity.getString(R.string.tv_home_music_albums), catalog.albums, catalog),
+            if (!libraryOnly) null else mediaShelf("artists", R.string.artists, snapshot.artists)
+                ?: showcaseShelf("artists", activity.getString(R.string.artists), catalog.artists, catalog),
+            if (!libraryOnly) null else mediaShelf("songs", R.string.songs, snapshot.songs)
+                ?: showcaseShelf("songs", activity.getString(R.string.songs), catalog.music, catalog),
+        )
+        val favorites = if (libraryOnly) null else favorites(
+            if (realVideo) snapshot.videoCount else (catalog.featured + catalog.continueWatching).distinctBy(ShowcaseMedia::id).size,
+            if (snapshot.albums.isNotEmpty()) snapshot.albumCount else catalog.albums.size,
+            empty = !snapshot.loading && upNext == null && library.isEmpty() && snapshot.songs.isEmpty(),
+        )
+        return route.homeShelves(upNext, favorites, library)
     }
 
-    private fun updateGrid() = grid.submit(header, libraryShelves + sources)
-
-    private fun mediaShelves(snapshot: HomeLibraryState, catalog: TvShowcaseCatalog) = listOfNotNull(
-        mediaShelf("continue", R.string.tv_cinema_continue_watching, snapshot.continueWatching, HomeWideCardWidth, true)
-            ?: showcaseShelf(catalog, "continue", activity.getString(R.string.tv_cinema_continue_watching), catalog.continueWatching, HomeWideCardWidth, true),
-        mediaShelf("video", R.string.tv_cinema_video_library, snapshot.videos, 117f, true)
-            ?: showcaseShelf(catalog, "video", catalog.labels?.featured ?: activity.getString(R.string.tv_cinema_video_library), catalog.featured, HomeWideCardWidth, true),
-        mediaShelf("music", R.string.albums, snapshot.albums, 120f, false)
-            ?: showcaseShelf(catalog, "music", catalog.labels?.albums ?: activity.getString(R.string.albums), catalog.albums, 120f, false),
-        mediaShelf("artists", R.string.artists, snapshot.artists, 120f, false)
-            ?: showcaseShelf(catalog, "artists", activity.getString(R.string.artists), catalog.artists, 120f, false),
-        mediaShelf("songs", R.string.songs, snapshot.songs, 120f, false)
-            ?: showcaseShelf(catalog, "songs", activity.getString(R.string.songs), catalog.music, 120f, false),
-    )
-
-    private fun showcaseShelf(
-        catalog: TvShowcaseCatalog, key: String, label: String, list: List<ShowcaseMedia>,
-        width: Float, video: Boolean,
-    ): CinemaNativeShelf? {
-        val index = list.associateBy { it.id }
-        if (index.isEmpty()) return null
-        val cards = index.values.map {
-            it.shelfCard(catalog, width, showProgress = key == "continue", showBadge = video).copy(wideArtwork = video)
+    private fun favorites(videos: Int, albums: Int, empty: Boolean): HomeShelf {
+        val cards = homeFavoriteTiles.map { (section, preset, title, icon) ->
+            val detail = when (section) {
+                TvSection.ALL_LIBRARY -> activity.getString(R.string.tv_home_library_detail)
+                TvSection.MOVIES -> activity.resources.getQuantityString(VlcR.plurals.movies_quantity, videos, videos)
+                TvSection.SOURCES -> activity.getString(R.string.tv_home_sources_detail)
+                TvSection.MUSIC -> activity.resources.getQuantityString(VlcR.plurals.albums_quantity, albums, albums)
+                TvSection.STREAM -> activity.getString(R.string.tv_home_streams_detail)
+            }
+            CinemaShelfCard(section.name, activity.getString(title), 214f, icon, detail, tilePreset = preset)
         }
-        return CinemaNativeShelf(
-            key, label, cards, if (video) 0f else width,
-            onFocus = { id, focused ->
-                if (video && focused) index[id]?.let { selectShowcaseHero(it, fromCard = true) }
+        return HomeShelf(CinemaNativeShelf(HomeFavorites, activity.getString(R.string.tv_home_favorites), cards, 0f,
+            onFocus = { _, focused ->
+                if (focused) {
+                    focusJob?.cancel()
+                    focusedVideo = null
+                }
             },
-        ) { id -> index[id]?.let { catalog.openMedia(activity, it) } }
+        ) { key ->
+            onOpenSection(TvSection.valueOf(key))
+        }, hint = activity.getString(R.string.tv_home_empty_hint).takeIf { empty })
     }
 
-    private fun mediaShelf(
-        key: String, label: Int, entries: List<MediaLibraryItem>, width: Float, video: Boolean,
-    ): CinemaNativeShelf? {
+    private suspend fun mediaShelf(
+        key: String, label: Int, entries: List<MediaLibraryItem>, video: Boolean = false, resume: Set<String> = emptySet(),
+    ): HomeShelf? {
         if (entries.isEmpty()) return null
         val items = entries.associateBy { it.homeMediaKey() }
-        val cards = items.values.map {
-            val card = it.catalogCard(activity, video)
-            val enriched = if (video) model.posterCardMetadata(it)?.let { metadata ->
-                card.withVideoMetadata(metadata, allowPortrait = key == "video")
-            } ?: card else card
+        val headers = mutableMapOf<String, HomeFocusInfo>()
+        val cards = items.map { (id, item) ->
+            val media = item as? MediaWrapper
+            val card = item.catalogCard(activity, video)
+            val metadata = if (video) model.posterCardMetadata(item) else null
+            val enriched = metadata?.let { card.withVideoMetadata(it, allowPortrait = key != HomeUpNext) } ?: card
+            val isResume = id in resume
+            val resolution = media?.let { videoResolutionBadge(it.width, it.height) }
+            val length = media?.length?.takeIf { it > 0 }?.let(Tools::millisToString)
+            if (key == HomeUpNext && media != null) headers[id] = HomeFocusInfo(
+                enriched.title,
+                metadata?.snapshot?.metadata?.year ?: media.getYear().toIntOrNull()?.takeIf { it > 0 },
+                (media.length - media.displayTime).takeIf { isResume && media.resumeProgress != null },
+                listOfNotNull(resolution),
+            )
             enriched.copy(
-                width = if (video && enriched.artworkRole != ArtworkRole.Poster) HomeWideCardWidth else width,
-                progress = card.progress.takeIf { key == "continue" },
+                width = when {
+                    key == HomeUpNext -> UpNextWidth
+                    enriched.artworkRole == ArtworkRole.Poster -> 146f
+                    video -> WideCoverWidth
+                    else -> 120f
+                },
+                badge = if (key == HomeUpNext) resolution else enriched.badge,
+                upNext = key == HomeUpNext,
+                progress = card.progress.takeIf { isResume },
+                detail = if (key != HomeUpNext) enriched.detail else when {
+                    isResume && media != null && length != null ->
+                        activity.getString(R.string.tv_home_resume_status, Tools.millisToString(media.displayTime), length)
+                    length != null -> activity.getString(R.string.tv_home_recent_status, length)
+                    else -> activity.getString(R.string.tv_home_recent)
+                },
             )
         }
-        return CinemaNativeShelf(
-            key, activity.getString(label), cards, if (video) 0f else width,
+        val category = route.homeLibraryCategory(key)
+        val actions = category?.let {
+            listOf(it.viewAllCard(activity.getString(VlcR.string.show_all), cards.first()))
+        }.orEmpty()
+        val shelf = CinemaNativeShelf(
+            key, activity.getString(label), actions + cards, if (video) 0f else 120f,
             loadArtwork = { card -> items[card.key]?.let { model.loadCardArtwork(it, card, context.dp(card.width * 2)) } },
-            onFocus = { id, focused -> if (video && focused) selectHero(items[id] as? MediaWrapper, fromCard = true) },
-            onOptions = options@{ id, position ->
+            onFocus = { id, focused ->
+                if (focused) {
+                    val media = (items[id] as? MediaWrapper)?.takeIf { video }
+                    if (media == null) focusArtwork(null) else focusMedia(id, media, headers[id])
+                }
+            },
+            onOptions = if (!video) null else options@{ id, position ->
                 val item = items[id] ?: return@options false
                 if (item.posterInput() == null) return@options false
-                ItemOptions.show(activity, grid.findFocus(), item.title.orEmpty(), emptyList(),
-                    {
-                        val lane = memory.lane(key)
-                        lane.key = id
-                        lane.position = position
-                        lane.requestFocus() || grid.restoreShelf()
-                    }, media = item) {}
+                ItemOptions.show(activity, grid.findFocus(), item.title.orEmpty(), emptyList(), {
+                    val lane = memory.lane(key)
+                    lane.key = id
+                    lane.position = position
+                    lane.requestFocus() || grid.restoreShelf()
+                }, media = item) {}
                 true
             },
             onDetails = { id, released -> items[id]?.let { openCinemaDetails(activity, it, released) } == true },
-        ) { id -> items[id]?.let { TvUtil.openMedia(activity, it) } }
+        ) { id ->
+            if (id == ViewAllCard && category != null) onOpenCategory(category.destination)
+            items[id]?.let {
+                if (key != HomeUpNext || !openCinemaDetails(activity, it, released = true)) TvUtil.openMedia(activity, it)
+            }
+        }
+        return HomeShelf(shelf, headers, onPlay = if (!video) null else { id ->
+            (items[id] as? MediaWrapper)?.let { TvUtil.playMedia(activity, it) }
+        })
     }
 
-    private fun sourceShelf(devices: List<CinemaSourceCard>, catalog: TvShowcaseCatalog): CinemaNativeShelf {
-        val shortcuts = listOf(
-            Triple(TvRoute.Browse, R.string.tv_cinema_browse_nas, R.drawable.ic_folder),
-            Triple(TvRoute.Streams, R.string.tv_cinema_add_stream, R.drawable.ic_stream_add),
-            Triple(TvRoute.Playlists, R.string.playlists, R.drawable.ic_playlist),
-            Triple(TvRoute.More, R.string.tv_cinema_more_tools, R.drawable.ic_nav_more),
-        ).associateBy { "shortcut:${it.first.preferenceKey}" }
-        val index = devices.associateBy { it.card.key }
-        val demo = showcaseFallbackDevices(devices.map { it.source }, catalog.devices).associateBy { "showcase:${it.id}" }
-        val cards = demo.values.map { it.shelfCard(246f) } + index.values.map { it.card } + shortcuts.map { (key, action) ->
-            CinemaShelfCard(key, activity.getString(action.second), 214f, action.third, device = CinemaShelfDevice())
+    private fun showcaseShelf(
+        key: String, label: String, entries: List<ShowcaseMedia>, catalog: TvShowcaseCatalog,
+        video: Boolean = false, resume: Set<String> = emptySet(),
+    ): HomeShelf? {
+        if (entries.isEmpty()) return null
+        val index = entries.associateBy(ShowcaseMedia::id)
+        val cards = index.values.map {
+            it.shelfCard(catalog, if (key == HomeUpNext) UpNextWidth else if (video) WideCoverWidth else 120f,
+                showProgress = it.id in resume, showBadge = video).copy(
+                upNext = key == HomeUpNext,
+                wideArtwork = video,
+                detail = if (key != HomeUpNext) it.detail else {
+                    val duration = it.durationMs?.let(Tools::millisToString)
+                    val played = it.resumeMs?.takeIf { _ -> it.id in resume }?.let(Tools::millisToString)
+                    when {
+                        played != null && duration != null -> activity.getString(R.string.tv_home_resume_status, played, duration)
+                        duration != null -> activity.getString(R.string.tv_home_recent_status, duration)
+                        else -> it.detail
+                    }
+                },
+                timestamp = it.durationMs?.let(Tools::millisToString).takeIf { key == HomeUpNext },
+            )
         }
-        return CinemaNativeShelf("sources", activity.getString(R.string.tv_cinema_sources_shortcuts), cards, 0f) { key ->
-            index[key]?.let { TvUtil.openMedia(activity, it.source.item) }
-                ?: demo[key]?.let { catalog.showSelection(activity, it.title) }
-                ?: shortcuts[key]?.let { onNavigate(it.first) }
+        val shelf = CinemaNativeShelf(key, label, cards, if (video) 0f else 120f, onFocus = { id, focused ->
+            if (focused) {
+                val art = index[id]?.let { catalog.artwork(it.art, hero = true)?.bitmap }.takeIf { video }
+                focusArtwork(art)
+            }
+        }) { id -> index[id]?.let { catalog.openMedia(activity, it) } }
+        val headers = if (key != HomeUpNext) emptyMap() else index.mapValues { (_, item) ->
+            HomeFocusInfo(item.title, item.year, item.resumeMs?.takeIf { item.id in resume }?.let {
+                item.durationMs?.minus(it)
+            }, item.badge.orEmpty().split("·").map(String::trim).filter(String::isNotBlank))
+        }
+        return HomeShelf(shelf, headers, onPlay = if (!video) null else { id ->
+            index[id]?.let { item -> scope.launch { catalog.playDemoOrShowSelection(activity, item.title) } }
+        })
+    }
+
+    private fun focusMedia(id: String, media: MediaWrapper, header: HomeFocusInfo?) {
+        val request = "${if (header == null) "cover" else "next"}:$id"
+        if (focusedVideo == request) return
+        focusedVideo = request
+        focusJob?.cancel()
+        focusJob = scope.launch {
+            val focusedAt = SystemClock.uptimeMillis()
+            awaitShelfIdle(focusedAt)
+            val artwork = model.loadFocusedArtwork(media)
+            awaitShelfIdle(focusedAt)
+            if (!isShown || !hasFocus()) return@launch
+            onFocusedArtwork(artwork?.bitmap)
+            if (header != null) {
+                val track = model.focusedVideoTrack(media) ?: return@launch
+                awaitShelfIdle(focusedAt)
+                if (isShown && hasFocus()) grid.setFocusedBadges(id,
+                    listOfNotNull(videoResolutionBadge(track.width, track.height) ?: header.badges.firstOrNull(),
+                        videoCodecBadge(track.codec)),
+                )
+            }
         }
     }
 
-    private fun selectHero(candidate: MediaWrapper?, fromCard: Boolean = false, refreshMetadata: Boolean = false) {
-        val wasDemo = demoHero != null || demoDisplayed != null
-        demoHero = null
-        val target = candidate ?: contents.continueWatching.firstOrNull() ?: contents.videos.firstOrNull()
-        val key = target?.homeMediaKey()
-        val selection = contents.revision to key
-        if (!wasDemo && !refreshMetadata && selection == targetedKey) return
-        targetedKey = selection
-        heroTarget = target
-        heroPosterMetadata = target?.let(model::posterCardMetadata)
-        heroJob?.cancel()
-        val allowResume = key != null && contents.continueWatching.any { it.homeMediaKey() == key }
-        val focusedAt = if (fromCard) SystemClock.uptimeMillis() else 0L
-        val targetPixels = (resources.displayMetrics.widthPixels * .75f).toInt().coerceIn(480, 1440)
-        heroJob = scope.launch {
-            val awaitIdle: suspend () -> Unit = { awaitShelfIdle(focusedAt) }
-            if (fromCard) awaitIdle()
-            model.selectHero(target, allowResume, targetPixels, awaitIdle)
+    private fun focusArtwork(bitmap: Bitmap?) {
+        focusedVideo = null
+        focusJob?.cancel()
+        focusJob = scope.launch {
+            awaitShelfIdle()
+            if (isShown && hasFocus()) onFocusedArtwork(bitmap)
         }
     }
 
-    private fun selectShowcaseHero(media: ShowcaseMedia, fromCard: Boolean = false) {
-        if (demoHero == media) return
-        heroJob?.cancel()
-        val at = if (fromCard) SystemClock.uptimeMillis() else 0L
-        heroJob = scope.launch {
-            if (fromCard) awaitShelfIdle(at)
-            demoHero = media
-            renderHero(null)
-        }
-    }
-
-    private suspend fun awaitShelfIdle(focusedAt: Long) {
+    private suspend fun awaitShelfIdle(focusedAt: Long = SystemClock.uptimeMillis()) {
         while (true) {
             val quietFor = SystemClock.uptimeMillis() - maxOf(focusedAt, memory.lastMotion, memory.lastHorizontalMotion)
-            if (!memory.scrolling && !memory.horizontalScrolling && quietFor >= 220L) return
-            delay(if (memory.scrolling || memory.horizontalScrolling) 40L else (220L - quietFor).coerceAtLeast(1L))
+            if (artworkIdle && quietFor >= 180L) return
+            delay(if (artworkIdle) (180L - quietFor).coerceAtLeast(1L) else 40L)
         }
-    }
-
-    private fun renderHero(state: HomeHeroState?) {
-        val demo = demoHero
-        val details = if (demo == null) state?.details else null
-        val bitmap = if (demo == null) state?.artwork?.bitmap else showcase.value.artwork(demo.art, hero = true)?.bitmap
-        hero = details
-        demoDisplayed = demo
-        val empty = demo == null && details == null
-        val remaining = details?.remainingMs
-        val badge = when {
-            demo?.resumeLabel != null -> demo.resumeLabel
-            remaining != null -> {
-                val mins = ((remaining - 1) / 60_000 + 1).toInt()
-                activity.getString(R.string.tv_cinema_continue_watching) + " · " +
-                    resources.getQuantityString(R.plurals.tv_cinema_remaining_minutes, mins, mins)
-            }
-            empty -> activity.getString(R.string.tv_cinema_welcome)
-            else -> null
-        }
-        val presentation = details?.metadata
-        val chips = demo?.detail?.split('·')?.map(String::trim) ?: listOfNotNull(
-            presentation?.year?.toString(),
-            presentation?.rating?.let { activity.posterRating(it) },
-            presentation?.resolution,
-            presentation?.durationMs?.let { DateUtils.formatElapsedTime(it / 1000) },
-        )
-        val copy = HomeHeroCopy(
-            title = demo?.title ?: presentation?.title ?: activity.getString(R.string.tv_cinema_empty_title),
-            badge = badge,
-            chips = chips,
-            synopsis = if (empty) activity.getString(R.string.tv_cinema_empty_body) else demo?.synopsis ?: presentation?.synopsis.orEmpty(),
-            primaryLabel = when {
-                empty -> R.string.tv_cinema_browse_nas
-                remaining != null || demo?.progress != null -> R.string.tv_cinema_continue_playing
-                else -> R.string.play
-            },
-            actions = when {
-                empty -> HomeHeroActions.Empty
-                demo != null || details?.media?.hasCinemaDetails() == true -> HomeHeroActions.WithDetails
-                else -> HomeHeroActions.Playable
-            },
-        )
-        header = HomeHeroHeader(copy, bitmap)
-        onHeroArtwork(bitmap)
-        updateGrid()
     }
 }
+
+internal fun Context.homeRemainingTime(ms: Long): String =
+    if (ms < 60_000) getString(R.string.tv_home_seconds_left, ((ms + 999) / 1_000).toInt())
+    else getString(R.string.tv_home_time_left, Tools.millisToString(ms))

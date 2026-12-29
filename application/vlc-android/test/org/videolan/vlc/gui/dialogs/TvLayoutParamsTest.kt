@@ -54,6 +54,16 @@ class TvLayoutParamsTest {
     }
 
     @Test
+    fun modalColumnsUseLinearParamsForDynamicRowsAndActions() {
+        val options = tvSources.resolve("nativeview/ItemOptions.kt").readText()
+        val tools = tvSources.resolve("nativeview/CinemaToolDialog.kt").readText()
+        assertTrue(linearParamsFor("addView(view").containsMatchIn(options))
+        assertTrue(linearParamsFor("group.addView(view").containsMatchIn(tools))
+        assertTrue(linearParamsFor("column.addView(view").containsMatchIn(tools))
+        assertTrue(linearParamsFor("addView(button").containsMatchIn(vlcSource("TvDialogChrome")))
+    }
+
+    @Test
     fun frameConstraintAndRecyclerContainersReceiveTheirOwnParams() {
         assertTrue("addView(this@tvModalScroll, FrameLayout.LayoutParams(" in vlcSource("TvModalDialog"))
         assertTrue("root.addView(this, FrameLayout.LayoutParams(" in vlcSource("view/TvDrawerChrome"))

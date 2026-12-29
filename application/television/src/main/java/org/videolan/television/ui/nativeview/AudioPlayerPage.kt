@@ -1,6 +1,8 @@
 package org.videolan.television.ui.nativeview
 
-import android.content.res.ColorStateList
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.graphics.Bitmap
 import android.view.Gravity
 import android.view.View
@@ -20,16 +22,19 @@ import org.videolan.tools.Settings
 internal class AudioPlayerPage(private val activity: FragmentActivity) {
     val host = FrameLayout(activity)
     val content = CinemaToolPage(activity, "", clock = true)
-    val queue = CinemaNativeRowsView(activity)
+    val queue = CinemaNativeRowsView(activity, infuse = true, grouped = true)
     val selection = CinemaVerticalSelection()
-    private val cover = activity.mediaArtwork(R.drawable.ic_song_big)
+    private val cover = activity.mediaArtwork(R.drawable.ic_song_big).apply {
+        background = InfuseSurfaceDrawables(context).groupedPanel()
+    }
     private val title = activity.cinemaText(size = 30f).apply { maxLines = 2; gravity = Gravity.CENTER }
     private val subtitle = activity.cinemaText(size = 16f, color = CinemaStyle.Muted).apply { maxLines = 1; gravity = Gravity.CENTER }
-    private val format = activity.cinemaText(size = 14f, color = CinemaStyle.AccentLight).apply { maxLines = 1; gravity = Gravity.CENTER }
+    private val format = activity.cinemaText(size = 14f, color = InfuseTokens.TEXT_SECONDARY).apply { maxLines = 1; gravity = Gravity.CENTER }
     private val timeline = activity.cinemaSeekBar().apply {
         max = 10_000
         contentDescription = activity.getString(R.string.tv_audio_seek)
-        thumbTintList = ColorStateList.valueOf(CinemaStyle.AccentLight)
+        styleInfuseControl(normalColor = 0, cornerDp = 12f, scale = 1f)
+        thumbTintList = InfuseSurfaceDrawables.controlText()
         setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (fromUser && duration > 0) {
@@ -63,7 +68,6 @@ internal class AudioPlayerPage(private val activity: FragmentActivity) {
     private val tools = listOf(speed, equalizer, sleep, bookmark, queueButton, more)
     private val queuePane = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        background = CinemaStyle.trough(context, 20f)
         setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(6))
         addView(activity.cinemaText(activity.getString(R.string.tv_audio_queue), 20f),
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = context.dp(6) })
@@ -73,7 +77,7 @@ internal class AudioPlayerPage(private val activity: FragmentActivity) {
             addOnLayoutChangeListener { _, l, _, r, _, oldL, _, oldR, _ ->
                 if (r - l != oldR - oldL) {
                     val width = (r - l - context.dp(8)).coerceAtLeast(1)
-                    queue.configure(1, width, 0, context.dp(6), context.dp(4), context.dp(8))
+                    queue.configure(1, width, 0, 0, context.dp(4), context.dp(8))
                     queue.sizeCells(width, context.dp(58), focusableBounds = true)
                 }
             }
@@ -97,6 +101,7 @@ internal class AudioPlayerPage(private val activity: FragmentActivity) {
     init {
         content.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         host.addView(content, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        (tools + transport).forEach { it.styleInfuseControl() }
         for (control in tools) {
             content.addHeaderAction(control)
             control.mediaVerticalFocus(down = ::focusPlay)
@@ -130,6 +135,7 @@ internal class AudioPlayerPage(private val activity: FragmentActivity) {
                 }, lineParams(3))
                 addView(LinearLayout(activity).apply {
                     gravity = Gravity.CENTER
+                    clipChildren = false
                     transport.forEach { addMediaControl(it, if (it === play) WRAP_CONTENT else activity.dp(44)) }
                 }, lineParams(8))
             }, LinearLayout.LayoutParams(0, MATCH_PARENT, 5f))
@@ -146,7 +152,7 @@ internal class AudioPlayerPage(private val activity: FragmentActivity) {
                 else -> false
             }
         }
-        queueButton.isActivated = true
+        queueButton.isSelected = true
         host.doOnLayout { play.requestFocus() }
     }
 
@@ -157,7 +163,7 @@ internal class AudioPlayerPage(private val activity: FragmentActivity) {
 
     fun revealQueue() {
         queuePane.isVisible = true
-        queueButton.isActivated = true
+        queueButton.isSelected = true
         if (!enterQueue()) focusQueueEntry()
     }
 
@@ -165,7 +171,7 @@ internal class AudioPlayerPage(private val activity: FragmentActivity) {
         if (queuePane.isVisible) {
             if (queue.hasFocus()) focusQueueEntry()
             queuePane.isVisible = false
-            queueButton.isActivated = false
+            queueButton.isSelected = false
         } else revealQueue()
     }
 
@@ -189,9 +195,9 @@ internal class AudioPlayerPage(private val activity: FragmentActivity) {
 
     fun showTransport(playing: Boolean, shuffled: Boolean, repeatMode: Int) {
         play.setText(if (playing) R.string.pause else R.string.play)
-        shuffle.isActivated = shuffled
+        shuffle.isSelected = shuffled
         shuffle.contentDescription = activity.getString(if (shuffled) R.string.shuffle_on else R.string.shuffle)
-        repeat.isActivated = repeatMode == 1 || repeatMode == 2
+        repeat.isSelected = repeatMode == 1 || repeatMode == 2
         repeat.contentDescription = activity.getString(when (repeatMode) {
             1 -> R.string.repeat_single
             2 -> R.string.repeat_all

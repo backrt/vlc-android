@@ -11,13 +11,13 @@ import org.junit.rules.TemporaryFolder
 class LocalSidecarAndNfoScannerTest {
     @get:Rule val temp = TemporaryFolder()
 
-    @Test fun orderedImagesAndOneListingAcrossMediaInADirectory() = runTest {
+    @Test fun mixedMoviesKeepTheirOwnPostersAndBackdropsAcrossOneListing() = runTest {
         val dir = temp.newFolder()
         val a = dir.put("A.mkv")
         val b = dir.put("B.mkv")
-        val posters = listOf("A-poster.webp", "poster.JPG", "folder.jpeg", "cover.png", "A.jpg")
-        val backdrops = listOf("A-fanart.png", "fanart.jpg", "backdrop.webp", "background.jpeg")
-        (posters + backdrops).forEach { dir.put(it) }
+        listOf("A-poster.webp", "A-fanart.png", "B-custom.jpg", "B-custom-backdrop.png",
+            "poster.JPG", "folder.jpeg", "cover.png", "fanart.jpg", "backdrop.webp", "background.jpeg").forEach { dir.put(it) }
+        dir.put("B.nfo", "<movie><thumb>B-custom.jpg</thumb><fanart><thumb>B-custom-backdrop.png</thumb></fanart></movie>")
         var listings = 0
         val files = object : LocalSidecarFiles() {
             override fun list(directory: SidecarEntry): List<SidecarEntry>? {
@@ -26,12 +26,23 @@ class LocalSidecarAndNfoScannerTest {
             }
         }
         val scanner = LocalSidecarAndNfoScanner(files, StandardTestDispatcher(testScheduler))
-        val result = scanner.scan(a, true)
-        scanner.scan(b, true)
+        val resultA = scanner.scan(a, true)
+        val resultB = scanner.scan(b, true)
         assertEquals(1, listings)
-        assertEquals(posters, result.posterOptions.map { File(it.location).name })
-        assertEquals(backdrops, result.backdropOptions.map { File(it.location).name })
-        assertNotNull(result.revision.sidecars)
+        assertEquals(listOf("A-poster.webp"), resultA.posterOptions.map { File(it.location).name })
+        assertEquals(listOf("A-fanart.png"), resultA.backdropOptions.map { File(it.location).name })
+        assertEquals(listOf("B-custom.jpg"), resultB.posterOptions.map { File(it.location).name })
+        assertEquals(listOf("B-custom-backdrop.png"), resultB.backdropOptions.map { File(it.location).name })
+    }
+
+    @Test fun singleMovieNfoImagesPrecedeFolderArtwork() = runTest {
+        val dir = temp.newFolder()
+        val movie = dir.put("A.mkv")
+        listOf("specified.png", "art.jpg", "poster.jpg", "fanart.jpg").forEach { dir.put(it) }
+        dir.put("A.nfo", "<movie><thumb>specified.png</thumb><fanart><thumb>art.jpg</thumb></fanart></movie>")
+        val result = LocalSidecarAndNfoScanner(dispatcher = StandardTestDispatcher(testScheduler)).scan(movie, true)
+        assertEquals(listOf("specified.png", "poster.jpg"), result.posterOptions.map { File(it.location).name })
+        assertEquals(listOf("art.jpg", "fanart.jpg"), result.backdropOptions.map { File(it.location).name })
     }
 
     @Test fun stemNfoWinsAndOnlySingleMovieUsesFolderNfo() = runTest {

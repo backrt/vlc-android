@@ -1,5 +1,8 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.InfuseRowAppearance
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas as AndroidCanvas
@@ -9,17 +12,13 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.animation.PathInterpolator
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
-import org.videolan.vlc.gui.tv.glass.TvGlassLevel
-import org.videolan.vlc.gui.tv.glass.TvGlassTone
 import android.widget.LinearLayout
 import android.widget.Switch
 import androidx.core.graphics.ColorUtils
-import kotlin.math.roundToInt
 
 internal object CinemaSwitchGeometry {
-    const val TrackWidthDp = 44
-    const val TrackHeightDp = 24
+    const val TrackWidthDp = 48
+    const val TrackHeightDp = 28
     const val ThumbInsetDp = 3
     const val ThumbDiameterDp = TrackHeightDp - 2 * ThumbInsetDp
     const val LabelGapDp = 16
@@ -29,8 +28,6 @@ internal object CinemaSwitchGeometry {
 }
 
 internal const val SwitchMotionMillis = 160
-private val ThumbOn = CinemaStyle.Text
-private val ThumbOff = CinemaStyle.Muted
 
 internal class CinemaSwitchView(context: Context) : View(context) {
     private val painter = CinemaSwitchPainter(context)
@@ -40,6 +37,12 @@ internal class CinemaSwitchView(context: Context) : View(context) {
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    fun setOnWhiteSurface(onWhite: Boolean) {
+        if (painter.onWhite == onWhite) return
+        painter.onWhite = onWhite
+        invalidate()
     }
 
     fun bind(checked: Boolean, animate: Boolean) {
@@ -90,36 +93,35 @@ internal class CinemaSwitchView(context: Context) : View(context) {
 private class CinemaSwitchPainter(context: Context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val density = context.resources.displayMetrics.density
-    private val radius = CinemaSwitchGeometry.TrackHeightDp / 2f
-    private val off = TvFrostedGlass.drawable(context, TvGlassLevel.TROUGH, radius)
-    private val on = TvFrostedGlass.drawable(context, TvGlassLevel.BUTTON, radius, TvGlassTone.ACCENT)
+    private val bounds = android.graphics.RectF()
+    var onWhite = false
 
     fun layout(width: Int, height: Int) {
-        val trackWidth = (CinemaSwitchGeometry.TrackWidthDp * density).roundToInt()
-        val trackHeight = (CinemaSwitchGeometry.TrackHeightDp * density).roundToInt()
+        val trackWidth = CinemaSwitchGeometry.TrackWidthDp * density
+        val trackHeight = CinemaSwitchGeometry.TrackHeightDp * density
         val left = (width - trackWidth) / 2
         val top = (height - trackHeight) / 2
-        off.setBounds(left, top, left + trackWidth, top + trackHeight)
-        on.bounds = off.bounds
+        bounds.set(left, top, left + trackWidth, top + trackHeight)
     }
 
     fun draw(canvas: AndroidCanvas, fraction: Float) {
-        if (fraction < 1f) off.draw(canvas)
-        if (fraction > 0f) {
-            on.alpha = (255f * fraction).roundToInt()
-            on.draw(canvas)
-        }
-        paint.color = ColorUtils.blendARGB(ThumbOff, ThumbOn, fraction)
+        val off = if (onWhite) InfuseTokens.SWITCH_OFF_FOCUSED else InfuseTokens.SWITCH_OFF
+        val radius = bounds.height() / 2
+        paint.color = ColorUtils.blendARGB(off, InfuseTokens.ACCENT_BLUE, fraction)
+        canvas.drawRoundRect(bounds, radius, radius, paint)
+        paint.color = InfuseTokens.FOCUS_WHITE
         canvas.drawCircle(
-            off.bounds.left + CinemaSwitchGeometry.thumbCenterXDp(fraction) * density,
-            off.bounds.exactCenterY(),
+            bounds.left + CinemaSwitchGeometry.thumbCenterXDp(fraction) * density,
+            bounds.centerY(),
             CinemaSwitchGeometry.ThumbDiameterDp * density / 2,
             paint,
         )
     }
 }
 
-internal class CinemaToggleRow(context: Context, label: CharSequence, onClick: () -> Unit) : LinearLayout(context) {
+internal class CinemaToggleRow(
+    context: Context, label: CharSequence, infuse: Boolean = false, onClick: () -> Unit,
+) : LinearLayout(context) {
     private val toggle = CinemaSwitchView(context)
     private var checked = false
 
@@ -133,6 +135,13 @@ internal class CinemaToggleRow(context: Context, label: CharSequence, onClick: (
         val caption = context.cinemaText(label).apply {
             maxLines = 1
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        if (infuse) {
+            onFocusChangeListener = OnFocusChangeListener { _, focused ->
+                caption.setTextColor(InfuseRowAppearance.primary(focused))
+                toggle.setOnWhiteSurface(focused)
+            }
+            styleInfuseControl(InfuseTokens.GROUP_SURFACE, cornerDp = 14f, scale = 1.018f)
         }
         contentDescription = caption.text
         addView(caption, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))

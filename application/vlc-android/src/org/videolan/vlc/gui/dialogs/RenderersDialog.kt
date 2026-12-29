@@ -35,12 +35,18 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import kotlinx.coroutines.launch
 import org.videolan.libvlc.RendererItem
+import org.videolan.tools.Settings
 import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.R
 import org.videolan.vlc.RendererDelegate
 import org.videolan.vlc.databinding.DialogRenderersBinding
 import org.videolan.vlc.databinding.ItemRendererBinding
 import org.videolan.vlc.gui.DiffUtilAdapter
+import org.videolan.vlc.gui.TvModalDialog
+import org.videolan.vlc.gui.applyTvModalAction
+import org.videolan.vlc.gui.applyTvModalGroup
+import org.videolan.vlc.gui.applyTvModalRow
+import org.videolan.vlc.gui.tvModalRowInk
 import org.videolan.vlc.gui.helpers.SelectorViewHolder
 import org.videolan.vlc.gui.helpers.UiTools
 import org.videolan.vlc.gui.helpers.UiTools.showPinIfNeeded
@@ -63,12 +69,13 @@ class RenderersDialog : DialogFragment() {
     }
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val inflater = LayoutInflater.from(requireContext())
-        dialogRenderersBinding = DialogRenderersBinding.inflate(inflater, null, false)
-        val dialog = Dialog(requireContext())
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        dialog.setContentView(dialogRenderersBinding.root)
-        return dialog
+        if (Settings.showTvUi) return TvModalDialog(requireActivity(), 560)
+        return Dialog(requireActivity()).apply { requestWindowFeature(Window.FEATURE_NO_TITLE) }
+    }
+
+    override fun onGetLayoutInflater(savedInstanceState: Bundle?): LayoutInflater {
+        val inflater = super.onGetLayoutInflater(savedInstanceState)
+        return (dialog as? TvModalDialog)?.contentInflater ?: inflater
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -81,6 +88,11 @@ class RenderersDialog : DialogFragment() {
         dialogRenderersBinding.renderersList.layoutManager = LinearLayoutManager(view.context)
         dialogRenderersBinding.renderersList.adapter = adapter
         dialogRenderersBinding.renderersDisconnect.visibility = if (PlaybackService.hasRenderer()) View.VISIBLE else View.GONE
+        if (Settings.showTvUi) {
+            dialogRenderersBinding.root.background = null
+            dialogRenderersBinding.renderersList.applyTvModalGroup()
+            dialogRenderersBinding.renderersDisconnect.applyTvModalAction()
+        }
         adapter.update(renderers)
     }
 
@@ -97,13 +109,22 @@ class RenderersDialog : DialogFragment() {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SelectorViewHolder<ItemRendererBinding> {
             val binding = ItemRendererBinding.inflate(LayoutInflater.from(parent.context), parent, false)
             binding.clicHandler = clickHandler
+            if (Settings.showTvUi) {
+                binding.root.applyTvModalRow()
+                binding.rendererName.isDuplicateParentStateEnabled = true
+                binding.rendererIcon.isDuplicateParentStateEnabled = true
+            }
             return SelectorViewHolder(binding)
         }
 
         override fun onBindViewHolder(holder: SelectorViewHolder<ItemRendererBinding>, position: Int) {
             holder.binding.renderer = renderers[position]
             holder.binding.rendererIcon.setImageDrawable(ContextCompat.getDrawable(holder.binding.rendererIcon.context, if (renderers[position].type == "chromecast")  R.drawable.ic_dialog_renderer else R.drawable.ic_dialog_unknown))
-            if (renderers[position] == PlaybackService.renderer.value) {
+            if (Settings.showTvUi) {
+                holder.itemView.isSelected = renderers[position] == PlaybackService.renderer.value
+                holder.binding.rendererName.setTextColor(tvModalRowInk())
+                holder.binding.rendererIcon.imageTintList = tvModalRowInk()
+            } else if (renderers[position] == PlaybackService.renderer.value) {
                 holder.binding.rendererName.setTextColor(orangeColor)
                 ImageViewCompat.setImageTintList(holder.binding.rendererIcon, ColorStateList.valueOf(orangeColor))
             } else ImageViewCompat.setImageTintList(holder.binding.rendererIcon, null)

@@ -1,10 +1,20 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.InfuseCodecBadgeRow
+import org.videolan.vlc.getAllTracks
+import org.videolan.television.viewmodel.parseTvMedia
+import org.videolan.television.viewmodel.toTrackData
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.text.format.Formatter
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -43,7 +53,7 @@ internal class BrowserInspectorView(context: Context, private val scope: Corouti
     }.apply {
         setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(10))
         scaleType = ImageView.ScaleType.CENTER_INSIDE
-        background = CinemaStyle.card(context, 12f)
+        background = InfuseSurfaceDrawables(context).groupedPanel(12f)
         clipToOutline = true
     }
     private val title = context.cinemaText(size = 22f).apply {
@@ -51,11 +61,9 @@ internal class BrowserInspectorView(context: Context, private val scope: Corouti
         maxLines = 2
     }
     private val path = context.cinemaText(size = 13f, color = CinemaStyle.Muted).apply { maxLines = 3 }
-    private val facts = context.cinemaText(size = 13f, color = CinemaStyle.Accent).apply {
-        maxLines = 3
-        background = CinemaStyle.chip(context, accent = true)
-        setPadding(context.dp(8), context.dp(5), context.dp(8), context.dp(5))
-    }
+    private val facts = context.cinemaText(size = 13f, color = InfuseTokens.TEXT_SECONDARY).apply { maxLines = 3 }
+    private val badges = InfuseCodecBadgeRow(context)
+    private val codecCache = android.util.LruCache<String, List<String>>(24)
     private val progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 100
         progressDrawable = CinemaStyle.progress(context, 3f)
@@ -74,27 +82,47 @@ internal class BrowserInspectorView(context: Context, private val scope: Corouti
     init {
         isFocusable = false
         descendantFocusability = FOCUS_BLOCK_DESCENDANTS
-        isVerticalScrollBarEnabled = false
-        background = CinemaStyle.card(context, 20f)
+        isVerticalScrollBarEnabled = true
+        background = InfuseSurfaceDrawables(context).groupedPanel()
+        foreground = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply {
+                cornerRadius = context.dp(14).toFloat()
+                setColor(Color.TRANSPARENT)
+                setStroke(context.dp(2), CinemaStyle.AccentLight)
+            })
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
         addView(content)
         content.addView(cover, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        listOf(title, path, movieFacts, facts, synopsis, progressBar, children, hint).forEach {
+        listOf(title, path, movieFacts, facts, badges, synopsis, progressBar, children, hint).forEach {
             content.addView(it, LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, if (it === progressBar) context.dp(3) else LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = context.dp(8) })
         }
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val direction = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> -1
+            KeyEvent.KEYCODE_DPAD_DOWN -> 1
+            else -> return super.dispatchKeyEvent(event)
+        }
+        if (!isFocused || !event.hasNoModifiers()) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN) smoothScrollBy(0, direction * (height * 3 / 4))
+        return true
+    }
+
     fun showState(label: Int) {
         if (inspection == null && stateLabel == label) return
         previewJob?.cancel()
         inspection = null
+        isFocusable = false
         cinemaAmbient()?.setFallback(null)
         stateLabel = label
         scrollTo(0, 0)
         title.setText(label)
         cover.setImageDrawable(null)
-        listOf(cover, path, movieFacts, facts, synopsis, progressBar, children, hint).forEach { it.visibility = GONE }
+        listOf(cover, path, movieFacts, facts, badges, synopsis, progressBar, children, hint).forEach { it.visibility = GONE }
     }
 
     fun show(
@@ -107,13 +135,16 @@ internal class BrowserInspectorView(context: Context, private val scope: Corouti
         val previous = inspection
         if (next == previous) return
         inspection = next
+        isFocusable = true
         if (previous?.card?.key != card.key) cinemaAmbient()?.setFallback(null)
         val folder = item.isBrowserFolder()
         val original = item as? MediaWrapper
         val uri = item.browserUri()
         val originalTitle = item.title?.takeIf(String::isNotBlank) ?: card.title
         if (previous?.card?.key != card.key || folder) showMovieDetails(originalTitle, null)
-        path.text = if (folder) uri?.browserDisplayPath().orEmpty() else original?.fileName.orEmpty()
+        path.text = uri?.browserDisplayPath().orEmpty()
+        val cachedBadges = codecCache.get(card.key)
+        badges.setBadges(if (folder) emptyList() else cachedBadges.orEmpty())
         path.visibility = if (path.text.isNotBlank()) VISIBLE else GONE
         hint.setText(when {
             folder -> R.string.tv_browser_folder_keys
@@ -123,8 +154,11 @@ internal class BrowserInspectorView(context: Context, private val scope: Corouti
         hint.visibility = VISIBLE
         if (folder) {
             previewJob?.cancel()
-            cover.visibility = GONE
-            cover.setImageDrawable(null)
+            cover.visibility = VISIBLE
+            cover.setPadding(context.dp(28), context.dp(28), context.dp(28), context.dp(28))
+            cover.scaleType = ImageView.ScaleType.CENTER_INSIDE
+            cover.imageTintList = ColorStateList.valueOf(InfuseTokens.TEXT_SECONDARY)
+            cover.setImageResource(card.icon)
             progressBar.visibility = GONE
             showFacts(listOfNotNull(
                 card.detail?.replace(org.videolan.vlc.util.folderReplacementMarker, "•")
@@ -162,6 +196,19 @@ internal class BrowserInspectorView(context: Context, private val scope: Corouti
                 cover.imageTintList = null
                 cover.setImageBitmap(bitmap)
                 cinemaAmbient()?.setFallback(bitmap)
+            }
+            if (cachedBadges == null) launch {
+                val labels = withContext(Dispatchers.IO) {
+                    runCatching {
+                        parseTvMedia(context, media) { parsed ->
+                            mediaDetailSpecs(parsed.getAllTracks().map { it.toTrackData() }, media.width, media.height).badges
+                        }
+                    }.getOrNull()
+                }
+                if (stillSelected()) {
+                    if (labels != null) codecCache.put(card.key, labels)
+                    badges.setBadges(labels ?: listOfNotNull(videoResolutionBadge(media.width, media.height)))
+                }
             }
             val input = media.posterInput()
             if (input == null) {
@@ -212,9 +259,9 @@ internal class BrowserInspectorView(context: Context, private val scope: Corouti
         entries.forEach { entry ->
             val row = context.cinemaText(entry.name, 13f).apply {
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 minimumHeight = context.dp(25)
                 gravity = Gravity.CENTER_VERTICAL
-                background = CinemaStyle.card(context, 7f)
                 setPaddingRelative(context.dp(8), 0, context.dp(8), 0)
                 val icon = ContextCompat.getDrawable(context, if (entry.directory) R.drawable.ic_folder else R.drawable.ic_unknown)?.mutate()
                 icon?.setTint(CinemaStyle.Accent)

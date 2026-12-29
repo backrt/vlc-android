@@ -26,7 +26,7 @@ internal suspend fun <T : Any> CinemaCatalogGridView.collectPaging(
     card: (T) -> CinemaShelfCard,
     onLoadState: (CombinedLoadStates) -> Unit = {},
     onSnapshot: (ItemSnapshotList<T>) -> Unit = {},
-    submitItems: ((List<CinemaGridItem>) -> Unit)? = null,
+    submitItems: (suspend (List<CinemaGridItem>) -> Unit)? = null,
 ) = coroutineScope {
     val differ = AsyncPagingDataDiffer(diff, object : ListUpdateCallback {
         override fun onInserted(position: Int, count: Int) = Unit

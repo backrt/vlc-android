@@ -35,7 +35,9 @@ import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.videolan.medialibrary.MLServiceLocator
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
+import org.videolan.tools.Settings
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.showTvModalMessage
 
 const val SAF_REQUEST = 85
 const val TAG = "OtgAccess"
@@ -48,24 +50,25 @@ class OtgAccess : BaseHeadlessFragment() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        if (savedInstanceState == null) {
+        if (savedInstanceState != null) return
+        if (Settings.showTvUi) {
+            requireActivity().showTvModalMessage(R.string.allow_otg, R.string.allow_otg_description, R.string.ok,
+                onCancel = ::exit, onConfirm = ::openPicker).setOnCancelListener { exit() }
+        } else {
             AlertDialog.Builder(requireActivity())
-                    .setTitle(resources.getString(R.string.allow_otg))
-                    .setMessage(resources.getString(R.string.allow_otg_description))
+                .setTitle(R.string.allow_otg)
+                .setMessage(R.string.allow_otg_description)
+                .setPositiveButton(R.string.ok) { _, _ -> openPicker() }
+                .setOnCancelListener { exit() }
+                .show()
+        }
+    }
 
-                    .setPositiveButton(R.string.ok) { _, _ ->
-                        val safIntent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                        try {
-                            startActivityForResult(safIntent, SAF_REQUEST)
-                        } catch (e: ActivityNotFoundException) {
-                            exit()
-                        }
-                    }
-
-                    .setOnCancelListener {
-                        exit()
-                    }
-                    .show()
+    private fun openPicker() {
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), SAF_REQUEST)
+        } catch (_: ActivityNotFoundException) {
+            exit()
         }
     }
 

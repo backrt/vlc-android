@@ -2,10 +2,19 @@ package org.videolan.television.ui.nativeview
 
 import android.app.Activity
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.StateListDrawable
+import android.text.TextUtils
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -14,6 +23,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.TextClock
 import android.widget.TextView
 import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
@@ -22,126 +32,219 @@ import org.videolan.television.R
 import org.videolan.television.metadata.MediaArtwork
 import org.videolan.television.viewmodel.TrackData
 import org.videolan.vlc.PlaybackService
+import org.videolan.vlc.gui.tv.infuse.InfuseCodecBadgeRow
+import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.view.TvEdgeDirection
+import org.videolan.vlc.gui.view.TvEdgeKeys
 import org.videolan.vlc.util.LocaleUtil
 
 internal data class MediaDetailContent(
     val title: String,
     val year: Int? = null,
-    val section: String = "",
+    val section: String? = null,
     val originalTitle: String? = null,
+    val rating: String? = null,
     val duration: String? = null,
-    val resolution: String? = null,
-    val specifications: String? = null,
+    val fileSize: String? = null,
+    val specs: MediaDetailSpecs = MediaDetailSpecs(emptyList(), null, null),
     val synopsis: String? = null,
     val source: String? = null,
     val backdrop: Bitmap? = null,
-    val poster: Bitmap? = null,
-    val rating: String? = null,
-    val resume: Boolean = false,
+    val resumeMs: Long? = null,
     val favorite: Boolean? = null,
 ) {
-    val facts get() = listOfNotNull(year?.toString(), rating, duration, resolution, specifications?.takeIf(String::isNotBlank))
-        .joinToString("  ·  ")
+    val facts get() = detailSpecLine(year?.toString(), duration, fileSize)
 }
 
 internal class MediaDetailPage(private val activity: Activity) {
-    val view = CinemaToolPage(activity, "", clock = true)
-    private val section = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-    private val scroll = ScrollView(activity).apply {
-        isFocusable = false
-        descendantFocusability = ScrollView.FOCUS_AFTER_DESCENDANTS
+    private val inset = activity.dp(56)
+    private val surfaces = InfuseSurfaceDrawables(activity)
+    private val tint = ColorStateList(
+        arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+        intArrayOf(InfuseTokens.INK_DARK, InfuseTokens.FOCUS_WHITE),
+    )
+    val view = FrameLayout(activity).apply {
+        clipChildren = false
         clipToPadding = false
-        isVerticalScrollBarEnabled = false
-        addView(section, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        setBackgroundColor(InfuseTokens.CANVAS)
     }
-    private val hero = DetailBackdrop(activity)
-    private val poster = ImageView(activity).apply {
-        scaleType = ImageView.ScaleType.FIT_CENTER
+    private val backdrop = ImageView(activity).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        background = CinemaStyle.card(activity, 10f)
-        clipToOutline = true
-        isVisible = false
     }
-    private val title = activity.cinemaText(size = 38f).apply {
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private var displayedArtwork: Bitmap? = null
+    private val back = pill().apply {
+        setText(R.string.tv_detail_back)
+        setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_arrow_back, 0, 0, 0)
+        compoundDrawableTintList = tint
+        compoundDrawablePadding = activity.dp(5)
+        textSize = 14f
+        setOnClickListener { activity.finish() }
+    }
+    private val title = activity.cinemaText(size = 52f, color = Color.WHITE).apply {
+        setTypeface(typeface, Typeface.BOLD)
+        setShadowLayer(activity.dp(12).toFloat(), 0f, activity.dp(2).toFloat(), 0xB3000000.toInt())
         maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
     }
-    private val original = activity.cinemaText(size = 17f, color = CinemaStyle.Muted)
-    private val facts = activity.cinemaText(size = 15f, color = CinemaStyle.AccentLight)
-    private val synopsis = activity.cinemaText(size = 17f).apply { setLineSpacing(activity.dp(3).toFloat(), 1f) }
-    private val source = activity.cinemaText(size = 13f, color = CinemaStyle.Muted).apply { maxLines = 2 }
-    private val actions = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
-    private val play = activity.mediaPrimaryButton(activity.getString(R.string.tv_detail_play_now)) {}
-    private val restart = activity.mediaCircleButton(R.drawable.ic_repeat, R.string.play_from_start) {}
-    private val subtitle = activity.mediaCircleButton(R.drawable.ic_subtitles, R.string.download_subtitles) {}
-    private val playlist = activity.mediaCircleButton(R.drawable.ic_addtoplaylist, R.string.add_to_playlist) {}
-    private val tracks = activity.cinemaButton(activity.getString(R.string.tv_detail_tracks)) {}
-    private val favorite = activity.mediaCircleButton(R.drawable.ic_favorite, R.string.tv_detail_favorite_add) {}
-    private val info = activity.mediaCircleButton(R.drawable.ic_information, R.string.info) {}
-    private val more = activity.mediaCircleButton(R.drawable.ic_nav_more, R.string.more) {}
-    private val buttons = listOf(play, restart, subtitle, playlist, tracks, favorite, info, more)
+    private val facts = activity.cinemaText(size = 15f, color = 0xD9FFFFFF.toInt()).apply {
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+    }
+    private val badges = InfuseCodecBadgeRow(activity)
+    private val metadata = LinearLayout(activity).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(facts, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        addView(badges, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+    }
+    private val synopsis = activity.cinemaText(size = 16f, color = 0xD1FFFFFF.toInt()).apply {
+        maxWidth = activity.dp(680)
+        maxLines = 3
+        ellipsize = TextUtils.TruncateAt.END
+        setLineSpacing(activity.dp(3).toFloat(), 1f)
+    }
+    private val play = pill(R.drawable.ic_play)
+    private val restart = pill().apply { setText(R.string.play_from_start) }
+    private val tracks = pill().apply { setText(R.string.tv_detail_tracks) }
+    private val favorite = pill(circle = true).apply { textSize = 26f }
+    private val more = pill(circle = true).apply {
+        text = "•••"
+        contentDescription = activity.getString(R.string.more)
+    }
+    private val buttons = mapOf(
+        MediaDetailAction.Play to play, MediaDetailAction.Restart to restart, MediaDetailAction.Tracks to tracks,
+        MediaDetailAction.Favorite to favorite, MediaDetailAction.More to more,
+    )
+    private val actions = LinearLayout(activity).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        clipChildren = false
+        clipToPadding = false
+    }
+    private val videoSummary = SpecColumn(R.string.track_video)
+    private val audioSummary = SpecColumn(R.string.track_audio)
+    private val sourceSummary = SpecColumn(R.string.tv_detail_source_path)
+    private val pipeline = LinearLayout(activity).apply {
+        addView(videoSummary, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.2f).apply { marginEnd = activity.dp(18) })
+        addView(audioSummary, LinearLayout.LayoutParams(0, WRAP_CONTENT, .8f).apply { marginEnd = activity.dp(18) })
+        addView(sourceSummary, LinearLayout.LayoutParams(0, WRAP_CONTENT, 2.6f))
+    }
+    private val divider = View(activity).apply { setBackgroundColor(0x1AFFFFFF) }
+    private val firstScreen = FrameLayout(activity).apply {
+        clipChildren = false
+        clipToPadding = false
+    }
     private val chapters = DetailShelf(R.string.tv_detail_chapter_preview)
     private val related = DetailShelf(R.string.tv_detail_same_folder)
+    private val section = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        clipChildren = false
+        clipToPadding = false
+    }
+    private val scroll = object : ScrollView(activity) {
+        private val focusBounds = Rect()
+
+        override fun requestChildFocus(child: View?, focused: View?) {
+            if (focused == null || !isLaidOut || android.os.Build.VERSION.SDK_INT < 26) {
+                super.requestChildFocus(child, focused)
+                return
+            }
+            val reveal = focused.revealOnFocusHint
+            focused.revealOnFocusHint = false
+            super.requestChildFocus(child, focused)
+            focused.revealOnFocusHint = reveal
+            focused.getDrawingRect(focusBounds)
+            offsetDescendantRectToMyCoords(focused, focusBounds)
+            val gutter = activity.dp(24)
+            val target = when {
+                focused.parent === actions && firstScreen.height <= height -> 0
+                focusBounds.bottom + gutter > scrollY + height -> focusBounds.bottom + gutter - height
+                focusBounds.top - gutter < scrollY -> focusBounds.top - gutter
+                else -> scrollY
+            }
+            if (target != scrollY) smoothScrollTo(0, target.coerceAtLeast(0))
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val viewportHeight = MeasureSpec.getSize(heightMeasureSpec)
+            if (firstScreen.minimumHeight != viewportHeight) firstScreen.minimumHeight = viewportHeight
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }.apply {
+        isFocusable = false
+        descendantFocusability = ScrollView.FOCUS_AFTER_DESCENDANTS
+        clipChildren = false
+        clipToPadding = false
+        isVerticalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        addView(section, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    }
     private val loadingView = ProgressBar(activity)
     private val unavailable = activity.cinemaText(activity.getString(R.string.tv_brand_material_unavailable), 21f)
     private var rendered = false
+    private var playAction: () -> Unit = {}
+    private var moreAction: (View) -> Unit = {}
 
     init {
-        val text = LinearLayout(activity).apply {
+        val details = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.BOTTOM
-            background = CinemaStyle.card(activity, 18f)
-            setPaddingRelative(activity.dp(16), activity.dp(20), activity.dp(16), activity.dp(14))
+            clipChildren = false
+            clipToPadding = false
+            setPaddingRelative(inset, activity.dp(84), inset, activity.dp(48))
             addView(title, lineParams(0))
-            addView(original, lineParams(4))
-            addView(facts, lineParams(8))
-            addView(synopsis, lineParams(10))
-            addView(source, lineParams(8))
-            buttons.forEach { actions.addMediaControl(it, if (it === play || it === tracks) WRAP_CONTENT else activity.dp(44)) }
-            addView(actions, lineParams(18))
+            addView(metadata, lineParams(18))
+            addView(synopsis, lineParams(16, WRAP_CONTENT))
+            addView(actions, lineParams(28))
+            addView(divider, LinearLayout.LayoutParams(MATCH_PARENT, 1).apply { topMargin = activity.dp(34) })
+            addView(pipeline, lineParams(20))
         }
-        hero.addView(LinearLayout(activity).apply {
-            gravity = Gravity.BOTTOM
-            addView(text, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            addView(poster, LinearLayout.LayoutParams(activity.dp(104), activity.dp(156)).apply {
-                marginStart = activity.dp(14)
-                bottomMargin = activity.dp(14)
-            })
-        }, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
-        section.addView(hero, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        for (shelf in listOf(chapters, related)) {
-            section.addView(shelf, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-                topMargin = activity.dp(CinemaShelfRowSpacing)
+        buttons.values.forEachIndexed { index, button ->
+            val width = if (button === favorite || button === more) activity.dp(50) else WRAP_CONTENT
+            actions.addView(button, LinearLayout.LayoutParams(width, activity.dp(50)).apply {
+                if (index > 0) marginStart = activity.dp(14)
             })
         }
-        view.addView(FrameLayout(activity).apply {
-            addView(scroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            addView(loadingView, FrameLayout.LayoutParams(activity.dp(32), activity.dp(32), Gravity.CENTER))
-            addView(unavailable, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
-        }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-        view.back.mediaVerticalFocus(down = ::focusPlay)
-        buttons.forEach { button ->
-            button.mediaVerticalFocus(up = view.back::requestCinemaNativeFocus, down = {
-                chapters.enter() || related.enter()
-            })
-        }
-        chapters.grid.moveUp = ::focusPlay
-        chapters.grid.moveDown = related::enter
-        related.grid.moveUp = { chapters.enter() || focusPlay() }
+        firstScreen.addView(details, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        section.addView(firstScreen, lineParams(0))
+        section.addView(related, lineParams(16))
+        section.addView(chapters, lineParams(16))
+        view.addView(backdrop, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        view.addView(DetailScrims(activity), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        view.addView(scroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        view.addView(loadingView, FrameLayout.LayoutParams(activity.dp(32), activity.dp(32), Gravity.CENTER))
+        view.addView(unavailable, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+        view.addView(back, FrameLayout.LayoutParams(WRAP_CONTENT, activity.dp(36), Gravity.TOP or Gravity.START).apply {
+            topMargin = activity.dp(28)
+            marginStart = inset
+        })
+        view.addView(TextClock(activity).apply {
+            setTextColor(InfuseTokens.TEXT_SECONDARY)
+            textSize = 14f
+            gravity = Gravity.CENTER_VERTICAL
+            isFocusable = false
+        }, FrameLayout.LayoutParams(WRAP_CONTENT, activity.dp(36), Gravity.TOP or Gravity.END).apply {
+            topMargin = activity.dp(28)
+            marginEnd = inset
+        })
+
+        back.mediaVerticalFocus(down = ::focusPlay)
+        buttons.values.forEach(::bindActionKeys)
+        related.grid.moveUp = ::focusPlay
+        related.grid.moveDown = chapters::enter
+        chapters.grid.moveUp = { related.enter() || focusPlay() }
         chapters.grid.focusFallback = ::focusPlay
         related.grid.focusFallback = ::focusPlay
     }
 
-    private fun lineParams(top: Int) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = activity.dp(top) }
-
     fun focusPlay() = play.isShown && play.requestCinemaNativeFocus()
 
     fun status(loading: Boolean) {
-        view.cinemaAmbient()?.setFallback(null)
         scroll.isVisible = false
         loadingView.isVisible = loading
         unavailable.isVisible = !loading
-        view.doOnLayout { if (!rendered) view.back.requestFocus() }
+        view.doOnLayout { if (!rendered) back.requestFocus() }
     }
 
     fun render(
@@ -150,9 +253,7 @@ internal class MediaDetailPage(private val activity: Activity) {
         related: List<CinemaShelfCard>,
         onPlay: () -> Unit,
         onStart: (() -> Unit)? = null,
-        onDownload: (() -> Unit)? = null,
-        onPlaylist: (() -> Unit)? = null,
-        onTracks: (View, Boolean) -> Unit,
+        onTracks: ((View) -> Unit)? = null,
         onMore: (View) -> Unit,
         onFavorite: () -> Unit,
         onTile: (String) -> Unit,
@@ -164,29 +265,38 @@ internal class MediaDetailPage(private val activity: Activity) {
         scroll.isVisible = true
         loadingView.isVisible = false
         unavailable.isVisible = false
-        view.setSection(content.section, null)
         title.text = content.title
-        original.bindLine(content.originalTitle)
+        if (displayedArtwork !== content.backdrop) {
+            val firstArtwork = displayedArtwork == null
+            displayedArtwork = content.backdrop
+            backdrop.setImageBitmap(content.backdrop)
+            // Keep the same image while metadata and playback state are refreshed.
+            if (firstArtwork) {
+                backdrop.animate().cancel()
+                backdrop.alpha = 0f
+                backdrop.animate().alpha(1f).setDuration(220L)
+            }
+        }
         facts.bindLine(content.facts)
-        synopsis.bindLine(content.synopsis)
-        source.bindLine(content.source)
-        hero.bind(content.backdrop)
-        view.cinemaAmbient()?.setFallback(content.backdrop ?: content.poster)
-        poster.setImageBitmap(content.poster)
-        poster.isVisible = content.poster != null
-        play.setText(if (content.resume) R.string.tv_cinema_continue_playing else R.string.tv_detail_play_now)
-        play.setOnClickListener { onPlay() }
-        buttons.forEach { it.setOnLongClickListener { origin -> onMore(origin); true } }
-        restart.bindAction(onStart)
-        subtitle.bindAction(onDownload)
-        playlist.bindAction(onPlaylist)
-        tracks.isVisible = onStart != null
-        tracks.setOnClickListener { onTracks(tracks, true) }
-        info.setOnClickListener { onTracks(info, false) }
-        favorite.isVisible = content.favorite != null
-        setFavorite(content.favorite == true)
+        badges.setBadges(content.specs.badges)
+        (badges.layoutParams as LinearLayout.LayoutParams).marginStart = if (facts.isVisible) activity.dp(10) else 0
+        synopsis.bindLine(visibleDetailSynopsis(content.synopsis, content.duration))
+        videoSummary.value.text = content.specs.videoSummary ?: "—"
+        audioSummary.value.text = content.specs.audioSummary ?: "—"
+        sourceSummary.value.text = content.source ?: "—"
+        play.text = content.resumeMs?.let { activity.getString(R.string.tv_detail_resume_at, audioTime(it)) }
+            ?: activity.getString(R.string.play)
+        playAction = onPlay
+        moreAction = onMore
+        play.setOnClickListener { playAction() }
+        restart.setOnClickListener { onStart?.invoke() }
+        tracks.setOnClickListener { onTracks?.invoke(tracks) }
         favorite.setOnClickListener { onFavorite() }
-        more.setOnClickListener { onMore(more) }
+        more.setOnClickListener { moreAction(more) }
+        setFavorite(content.favorite == true)
+        val enabled = mediaDetailActions(content.resumeMs.takeIf { onStart != null }, onTracks != null, content.favorite)
+        if (buttons.any { (action, button) -> action !in enabled && button.hasFocus() }) focusPlay()
+        buttons.forEach { (action, button) -> button.isVisible = action in enabled }
         this.chapters.bind(chapters, onTile) { null }
         this.related.bind(related, onTile, loadArtwork)
         this.related.grid.onCardOptions = { key, _ ->
@@ -195,71 +305,132 @@ internal class MediaDetailPage(private val activity: Activity) {
         if (firstRender) play.doOnLayout { play.requestFocus() }
     }
 
+    private fun bindActionKeys(button: View) {
+        button.setOnLongClickListener { origin -> moreAction(origin); true }
+        val directions = TvEdgeKeys()
+        button.setOnKeyListener { origin, code, event ->
+            when {
+                code.isCinemaOptionsKey() -> {
+                    if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) moreAction(origin)
+                    true
+                }
+                code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                    if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) playAction()
+                    true
+                }
+                else -> directions.intercept(event) {
+                    when (it) {
+                        TvEdgeDirection.Up -> back.requestCinemaNativeFocus()
+                        TvEdgeDirection.Down -> related.enter() || chapters.enter()
+                        else -> false
+                    }
+                }
+            }
+        }
+    }
+
     fun setFavorite(selected: Boolean) {
+        favorite.text = if (selected) "♥" else "♡"
         favorite.isActivated = selected
         favorite.contentDescription = activity.getString(
             if (selected) R.string.tv_detail_favorite_remove else R.string.tv_detail_favorite_add,
         )
     }
 
-    private fun View.bindAction(action: (() -> Unit)?) {
-        isVisible = action != null
-        setOnClickListener(if (action == null) null else View.OnClickListener { action() })
+    private fun pill(icon: Int = 0, circle: Boolean = false) = TextView(activity).apply {
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), if (circle) surfaces.whiteCircle() else surfaces.whiteFocusBar(999f))
+            addState(intArrayOf(), if (circle) surfaces.ghostCircle() else surfaces.ghostPill())
+        }
+        setTextColor(tint)
+        setTypeface(typeface, Typeface.BOLD)
+        textSize = 16f
+        gravity = Gravity.CENTER
+        setSingleLine(true)
+        includeFontPadding = false
+        isFocusable = true
+        isClickable = true
+        if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
+        if (!circle) setPaddingRelative(activity.dp(22), 0, activity.dp(22), 0)
+        if (icon != 0) {
+            val drawable = context.getDrawable(icon)?.mutate()?.apply {
+                setBounds(0, 0, activity.dp(16), activity.dp(16))
+            }
+            setCompoundDrawablesRelative(drawable, null, null, null)
+            compoundDrawableTintList = tint
+            compoundDrawablePadding = activity.dp(5)
+        }
+        setOnFocusChangeListener { element, focused -> InfuseFocusAnimator.applyPillLift(element, focused) }
     }
+
+    private fun lineParams(top: Int, width: Int = MATCH_PARENT) =
+        LinearLayout.LayoutParams(width, WRAP_CONTENT).apply { topMargin = activity.dp(top) }
 
     private fun TextView.bindLine(value: String?) {
         text = value
         isVisible = !value.isNullOrBlank()
     }
 
+    private inner class SpecColumn(label: Int) : LinearLayout(activity) {
+        val value = activity.cinemaText(size = 14f, color = 0xE6FFFFFF.toInt()).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.MIDDLE
+        }
+
+        init {
+            orientation = VERTICAL
+            addView(activity.cinemaText(activity.getString(label), 12f, InfuseTokens.TEXT_SECONDARY), lineParams(0))
+            addView(value, lineParams(5))
+        }
+    }
+
     private inner class DetailShelf(label: Int) : LinearLayout(activity) {
         private val selection = CinemaShelfSelection()
-        val grid = CinemaGridView(activity)
+        val grid = CinemaGridView(activity, infuseCards = true)
 
         init {
             orientation = VERTICAL
             clipChildren = false
             clipToPadding = false
             addView(activity.cinemaText(activity.getString(label), 19f).apply {
-                val inset = activity.dp(CinemaShelfSideGutter)
-                val headingPadding = activity.dp(CinemaShelfHeadingPadding)
-                setPaddingRelative(inset, headingPadding, inset, headingPadding)
+                setPaddingRelative(inset, activity.dp(4), inset, activity.dp(4))
+                if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
             }, lineParams(0))
             addView(grid, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
 
         fun enter() = isShown && selection.requestFocus()
+
         fun bind(cards: List<CinemaShelfCard>, onTile: (String) -> Unit, artwork: suspend (CinemaShelfCard) -> MediaArtwork?) {
             isVisible = cards.isNotEmpty()
             grid.onCardClick = onTile
             grid.artwork = artwork
-            grid.update(cards, selection, CinemaShelfSideGutter, 12f, 96f)
+            grid.update(cards, selection, 56f, 18f, 96f)
         }
     }
 }
 
-internal fun detailBackdropHeight(width: Int) = width * 9 / 16
+private class DetailScrims(context: Context) : View(context) {
+    private val left = Paint()
+    private val bottom = Paint()
 
-private class DetailBackdrop(context: Context) : FrameLayout(context) {
-    private val art = CinemaBackdropImageView(context)
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
-    init {
-        minimumHeight = context.dp(232)
-        addView(art, LayoutParams(0, 0, Gravity.TOP or Gravity.RIGHT))
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        if (w == 0 || h == 0) return
+        val ink = InfuseTokens.CANVAS and 0xFFFFFF
+        left.shader = LinearGradient(0f, 0f, w.toFloat(), 0f,
+            intArrayOf(ink or 0xBD000000.toInt(), ink or 0x47000000, ink),
+            floatArrayOf(0f, .42f, .86f), Shader.TileMode.CLAMP)
+        bottom.shader = LinearGradient(0f, 0f, 0f, h.toFloat(),
+            intArrayOf(ink or 0x38000000, ink or 0x14000000, ink or 0xAD000000.toInt(),
+                ink or 0xF5000000.toInt(), InfuseTokens.CANVAS),
+            floatArrayOf(0f, .30f, .66f, .86f, 1f), Shader.TileMode.CLAMP)
     }
 
-    fun bind(bitmap: Bitmap?) {
-        art.setImageBitmap(bitmap)
-        art.isVisible = bitmap != null
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val width = (MeasureSpec.getSize(widthMeasureSpec) * .68f).toInt()
-        art.layoutParams.apply {
-            this.width = width
-            height = detailBackdropHeight(width)
-        }
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), left)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bottom)
     }
 }
 
@@ -267,6 +438,8 @@ internal fun showMediaTrackPanel(
     activity: Activity, origin: View, content: MediaDetailContent, parsed: List<TrackData>,
     loading: Boolean = false, tracksOnly: Boolean = false, playback: PlaybackService? = null,
     counts: List<String> = emptyList(), download: (() -> Unit)? = null, openPlayer: (() -> Unit)? = null,
+    preferences: Map<Int, String> = emptyMap(),
+    saveTrack: ((type: Int, id: Int, onSaved: () -> Unit) -> Unit)? = null,
 ) {
     CinemaOptionsDialog.show(activity, activity.getString(if (tracksOnly) R.string.tv_detail_tracks else R.string.info),
         origin::requestCinemaNativeFocus,
@@ -283,7 +456,8 @@ internal fun showMediaTrackPanel(
         }
         if (!tracksOnly) {
             line(content.title, true)
-            (listOfNotNull(content.facts, content.source, content.synopsis) + counts)
+            (listOfNotNull(content.originalTitle, content.section, detailSpecLine(content.facts, content.rating),
+                content.specs.badges.joinToString("  ·  "), content.source, visibleDetailSynopsis(content.synopsis, content.duration)) + counts)
                 .filter(String::isNotBlank).forEach { line(it) }
         }
         val types = listOf(
@@ -301,9 +475,25 @@ internal fun showMediaTrackPanel(
             if (entries.isEmpty() && live.isEmpty()) return@forEach
             hasTracks = true
             line(activity.getString(label), true)
+            val savedRows = mutableMapOf<Int, View>()
+            fun addTrackChoice(id: Int, label: String) {
+                val row = activity.cinemaOption(label) {
+                    saveTrack?.invoke(type, id) {
+                        savedRows.forEach { (key, view) -> view.isActivated = key == id }
+                    }
+                }
+                row.isActivated = preferences[type] == id.toString()
+                savedRows[id] = row
+                column.addCinemaOption(row)
+            }
             entries.forEach { track ->
                 val value = track.values(activity).joinToString("  ·  ")
-                if (value.isNotBlank()) line(value)
+                if (saveTrack != null && type in preferences && track.id > 0) {
+                    addTrackChoice(track.id, value.ifBlank { "#${track.id}" })
+                } else if (value.isNotBlank()) line(value)
+            }
+            if (type == IMedia.Track.Type.Text && savedRows.isNotEmpty()) {
+                addTrackChoice(-1, activity.getString(R.string.disabled))
             }
             if (playback != null) {
                 val selectors = mutableMapOf<String, View>()

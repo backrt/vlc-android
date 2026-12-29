@@ -1,5 +1,8 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
@@ -16,28 +19,32 @@ import org.videolan.vlc.gui.view.TvEdgeDirection
 import org.videolan.vlc.gui.view.TvEdgeKeys
 
 internal class CinemaToolPage(activity: Activity, title: CharSequence, clock: Boolean = false) : LinearLayout(activity) {
-    private val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-    val back = context.cinemaIconButton(R.drawable.ic_arrow_back, R.string.close, activity::finish)
-    private val section = context.cinemaText(title, 22f).apply { maxLines = 1 }
+    private val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+    val back = context.cinemaIconButton(R.drawable.ic_arrow_back, R.string.close, activity::finish).apply { styleInfuseControl() }
+    private val section = context.cinemaText(title, 28f).apply {
+        maxLines = 1
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+    }
     private val breadcrumb = context.cinemaText(size = 15f, color = CinemaStyle.Muted).apply { visibility = GONE }
 
     init {
         orientation = VERTICAL
         clipChildren = false
         clipToPadding = false
-        val inset = context.dp(48)
-        setPaddingRelative(inset, inset, inset, inset)
+        background = InfuseSurfaceDrawables(context).canvas()
+        val inset = context.dp(64)
+        setPaddingRelative(inset, context.dp(36), inset, context.dp(24))
         header.addView(back, LayoutParams(context.dp(42), context.dp(42)))
         header.addView(breadcrumb, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             marginStart = context.dp(14)
         })
         header.addView(section, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(14) })
         if (clock) addHeaderAction(TextClock(context).apply {
-            setTextColor(CinemaStyle.Muted)
+            setTextColor(InfuseTokens.TEXT_SECONDARY)
             textSize = 16f
             isFocusable = false
         })
-        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(48)).apply { bottomMargin = context.dp(12) })
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(42)).apply { bottomMargin = context.dp(28) })
     }
 
     fun setSection(parent: CharSequence, current: CharSequence?) {
@@ -61,7 +68,7 @@ internal fun View.routeToolDirections(handle: (TvEdgeDirection) -> Boolean) {
     setOnKeyListener { _, _, event -> directions.intercept(event, handle) }
 }
 
-internal fun Context.cinemaEditText(): EditText = object : EditText(this) {
+internal fun Context.cinemaEditText(infuse: Boolean = false): EditText = object : EditText(this) {
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER && isFocused) {
             context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
@@ -80,6 +87,11 @@ internal fun Context.cinemaEditText(): EditText = object : EditText(this) {
     setPaddingRelative(context.dp(14), 0, context.dp(14), 0)
     background = CinemaStyle.trough(context, 12f, focusable = true)
     useCinemaFocus()
+    if (infuse) {
+        styleInfuseControl(InfuseTokens.INPUT_SURFACE, 12f, scale = 1f)
+        setHintTextColor(InfuseSurfaceDrawables.controlText(InfuseTokens.TEXT_SECONDARY, InfuseTokens.INK_DARK_SECONDARY))
+        highlightColor = CinemaStyle.alpha(InfuseTokens.ACCENT_BLUE, .32f)
+    }
 }
 
 internal fun Context.cinemaSeekBar(): SeekBar = SeekBar(this).apply {

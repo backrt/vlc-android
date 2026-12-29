@@ -84,7 +84,7 @@ class VideoPlayerResizeDelegate(private val player: VideoPlayerActivity) {
                 if (tvDrawer == null) {
                     tvOrigin = origin
                     if (::scrollView.isInitialized) scrollView.setGone()
-                    tvDrawer = TvAspectRatioDrawer(player, browseFrameLayout, ::setVideoScale)
+                    tvDrawer = TvAspectRatioDrawer(player, browseFrameLayout) { setVideoScale(it) }
                     resizeMainView.setOnClickListener { dismissTvDrawer() }
                 }
                 resizeMainView.setVisible()
@@ -191,10 +191,10 @@ class VideoPlayerResizeDelegate(private val player: VideoPlayerActivity) {
      * Resize the video layout to a given aspect ratio
      * @param scale the new aspect ratio
      */
-    fun setVideoScale(scale: MediaPlayer.ScaleType) = player.service?.run {
+    fun setVideoScale(scale: MediaPlayer.ScaleType, showFeedback: Boolean = true) = player.service?.run {
         mediaplayer.videoScale = scale
         tvDrawer?.renderSelection(mediaplayer.videoScale)
-        when (scale) {
+        if (showFeedback) when (scale) {
             MediaPlayer.ScaleType.SURFACE_BEST_FIT -> overlayDelegate.showInfo(R.string.surface_best_fit, 1000, R.string.resize_tip)
             MediaPlayer.ScaleType.SURFACE_FIT_SCREEN -> overlayDelegate.showInfo(R.string.surface_fit_screen, 1000, R.string.resize_tip)
             MediaPlayer.ScaleType.SURFACE_FILL -> overlayDelegate.showInfo(R.string.surface_fill, 1000, R.string.resize_tip)

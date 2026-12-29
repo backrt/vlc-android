@@ -1,7 +1,6 @@
 package org.videolan.vlc.gui
 
 import android.graphics.drawable.BitmapDrawable
-import android.content.res.ColorStateList
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -81,10 +80,14 @@ class SimpleAdapter(val handler: ClickHandler, private val tvModalRows: Boolean 
             if (tvModalRows) {
                 itemView.applyTvModalListRow()
                 binding.textView16.textSize = 18f
-                binding.textView16.setTextColor(itemView.context.getColor(R.color.tv_player_text))
+                binding.textView16.isDuplicateParentStateEnabled = true
+                binding.textView16.setTextColor(tvModalRowInk())
                 binding.subtitle.applyTvModalBody()
+                binding.subtitle.isDuplicateParentStateEnabled = true
+                binding.subtitle.setTextColor(tvModalRowInk(binding.subtitle.currentTextColor))
                 binding.mlItemOverlay.setImageDrawable(null)
-                binding.selectedCheck.imageTintList = ColorStateList.valueOf(itemView.context.getColor(R.color.tv_player_copper))
+                binding.selectedCheck.isDuplicateParentStateEnabled = true
+                binding.selectedCheck.imageTintList = tvModalRowInk(itemView.context.getColor(R.color.tv_player_copper))
             }
         }
 

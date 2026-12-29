@@ -105,6 +105,7 @@ import org.videolan.vlc.gui.helpers.talkbackAppend
 import org.videolan.vlc.gui.helpers.UiTools
 import org.videolan.vlc.gui.helpers.UiTools.showVideoTrack
 import org.videolan.vlc.gui.helpers.hf.checkPIN
+import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.gui.view.PlayerProgress
 import org.videolan.vlc.isVLC4
 import org.videolan.vlc.manageAbRepeatStep
@@ -184,7 +185,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
     private var queueNeedsFocus = false
     internal val isTvQueueShowing get() = tvQueue != null
     internal val hasTvPlayerDrawer get() = isTvQueueShowing ||
-        bookmarkListDelegate?.tvVisible == true || player.statsDelegate.tvVisible
+        bookmarkListDelegate?.tvVisible == true
     var foldingFeature: FoldingFeature? = null
         set(value) {
             field = value
@@ -281,7 +282,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
         player.findViewById<FrameLayout>(R.id.player_surface_frame).children.forEach { it.requestLayout() }
     }
 
-    fun showTracks() {
+    fun showTracks(initialTvTab: VideoTracksDialog.TrackType = VideoTracksDialog.TrackType.SPU) {
         player.showVideoTrack(
                 {
                     when (it) {
@@ -290,7 +291,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
                         VideoTracksDialog.VideoTrackOption.SUB_DOWNLOAD -> downloadSubtitles()
                         VideoTracksDialog.VideoTrackOption.SUB_PICK -> pickSubtitles()
                     }
-                }, ::selectTrack)
+                }, ::selectTrack, initialTvTab)
     }
 
     internal fun selectTrack(trackID: String, trackType: VideoTracksDialog.TrackType) {
@@ -320,14 +321,14 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
         player.tipsDelegate.currentTip == null && player.service?.currentMediaWrapper != null &&
         player.service?.playlistManager?.abRepeatOn?.value == false
 
-    internal fun openTvTracks(trackType: VideoTracksDialog.TrackType, trigger: View? = null) {
+    internal fun openTvInfusePanel(entry: TvInfuseEntry, trigger: View? = null) {
         if (!canUseTvHud()) return
         showOverlayTimeout(VideoPlayerActivity.OVERLAY_INFINITE)
-        tvHud?.openPanel(trackType, trigger)
+        tvHud?.openPanel(entry, trigger)
         player.handler.removeMessages(VideoPlayerActivity.FADE_OUT)
     }
 
-    internal fun closeTvTracks(): Boolean {
+    internal fun closeTvInfusePanel(): Boolean {
         if (tvHud?.closePanel() != true) return false
         scheduleTvHudTimeout()
         return true
@@ -360,9 +361,9 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
         invalidateTvHudIfUnavailable()
     }
 
-    internal fun onTvTracksChanged(video: Boolean) {
+    internal fun onTvTracksChanged() {
         invalidateTvHudIfUnavailable()
-        tvHud?.tracksChanged(video)
+        tvHud?.tracksChanged()
     }
 
     internal fun onTvMetadataChanged() {
@@ -383,6 +384,11 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
             initOverlay()
             if (player.isLocalTvHudPlayback && ::hudBinding.isInitialized) hudBinding.progress = null
         }
+    }
+
+    internal fun startTvAbRepeat() {
+        prepareLegacyTvHud()
+        player.service?.playlistManager?.toggleABRepeat()
     }
 
     internal fun restoreTvOptionsHud() {
@@ -720,7 +726,10 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
                 hudRightBinding = DataBindingUtil.bind(player.findViewById(R.id.hud_right_overlay)) ?: return
                 if (player.isTv) {
                     hudRightBinding.applyTvLegacyChrome()
-                    hudRightBackground?.setBackgroundResource(R.drawable.tv_player_scrim_top)
+                    hudRightBackground?.apply {
+                        setBackgroundResource(R.drawable.tv_player_scrim_top)
+                        layoutParams = layoutParams.apply { height = context.drawerPx(180) }
+                    }
                 }
                 if (!player.isBenchmark && player.enableCloneMode && !player.settings.contains(KEY_ENABLE_CLONE_MODE)) {
                     UiTools.snackerConfirm(player, player.getString(R.string.video_save_clone_mode)) { player.settings.putSingle(KEY_ENABLE_CLONE_MODE, true) }
@@ -737,7 +746,10 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
                 abRepeatAddMarker = hudBinding.abRepeatContainer.findViewById(R.id.ab_repeat_add_marker)
                 if (player.isTv) {
                     hudBinding.applyTvLegacyChrome(abRepeatAddMarker)
-                    hudBackground?.setBackgroundResource(R.drawable.tv_player_legacy_hud_surface)
+                    hudBackground?.apply {
+                        setBackgroundResource(R.drawable.tv_player_scrim_bottom)
+                        layoutParams = layoutParams.apply { height = context.drawerPx(240) }
+                    }
                 }
                 service.playlistManager.abRepeat.observe(player) { abvalues ->
                     val restoreTvFocus = player.isTv && (abRepeatAddMarker.hasFocus() || hudBinding.abRepeatReset.hasFocus() || hudBinding.abRepeatStop.hasFocus())
@@ -1113,7 +1125,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
 
     fun updateScreenshotButton() {
         if (!::hudRightBinding.isInitialized) return
-        hudRightBinding.playerScreenshot.visibility =  if (!player.isLocked && Settings.getInstance(player).getString(SCREENSHOT_MODE, "0") in arrayOf("1", "3")) View.VISIBLE else View.GONE
+        hudRightBinding.playerScreenshot.visibility =  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !player.isLocked && Settings.getInstance(player).getString(SCREENSHOT_MODE, "0") in arrayOf("1", "3")) View.VISIBLE else View.GONE
         hudRightBinding.playerScreenshot.setOnClickListener(player)
     }
 
@@ -1180,7 +1192,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
         val context = player.tvUiContext()
         initPlaylistUi()
         hideOverlay(true, forceTalkback = true)
-        val drawer = TvPlayerDrawer(context, context.getString(R.string.tv_hud_queue)) { closeTvQueue() }
+        val drawer = TvPlayerDrawer(context, context.getString(R.string.tv_infuse_queue)) { closeTvQueue() }
         val list = context.tvPlayerDrawerList().apply { adapter = playlistAdapter }
         drawer.body.addView(list, LinearLayout.LayoutParams(-1, -1))
         tvQueue = drawer
@@ -1216,10 +1228,6 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
 
     internal fun dismissTvPlayerDrawer(): Boolean {
         if (closeTvQueue()) return true
-        if (player.statsDelegate.tvVisible) {
-            player.service?.playlistManager?.videoStatsOn?.value = false
-            return true
-        }
         val bookmarks = bookmarkListDelegate ?: return false
         if (!bookmarks.tvVisible) return false
         if (!bookmarks.dismissTvActions()) {
@@ -1266,7 +1274,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
             hudRightBinding.videoSecondaryDisplay.contentDescription = player.resources.getString(if (secondary) R.string.video_remote_disable else R.string.video_remote_enable)
 
             hudRightBinding.playlistToggle.visibility = if (show && player.service?.hasPlaylist() == true) View.VISIBLE else View.GONE
-            hudRightBinding.playerScreenshot.visibility = if (!player.isLocked && Settings.getInstance(player).getString(SCREENSHOT_MODE, "0") in arrayOf("1", "3")) View.VISIBLE else View.GONE
+            hudRightBinding.playerScreenshot.visibility = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !player.isLocked && Settings.getInstance(player).getString(SCREENSHOT_MODE, "0") in arrayOf("1", "3")) View.VISIBLE else View.GONE
             hudRightBinding.playerOverlayNavmenu.visibility = if (player.menuIdx >= 0) View.VISIBLE else View.GONE
             hudRightBinding.sleepQuickAction.visibility = if (show && PlaybackService.playerSleepTime.value != null) View.VISIBLE else View.GONE
 
@@ -1454,9 +1462,9 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
         player.lockBackButton = false
     }
 
-    private fun pickSubtitles() {
+    internal fun pickSubtitles() {
         val uri = player.videoUri ?: return
-        val media = if (uri.scheme.isSchemeFile() || uri.scheme.isSchemeNetwork()) MediaWrapperImpl(FileUtils.getParent(uri.toString())!!.toUri()) else null
+        val media = if (uri.scheme.isSchemeFile() || uri.scheme.isSchemeNetwork()) FileUtils.getParent(uri.toString())?.let { MediaWrapperImpl(it.toUri()) } else null
         player.isShowingDialog = true
         val filePickerIntent = Intent(player, FilePickerActivity::class.java)
         filePickerIntent.putExtra(KEY_MEDIA, media)
@@ -1464,7 +1472,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
 
     }
 
-    private fun downloadSubtitles() = player.service?.currentMediaWrapper?.let {
+    internal fun downloadSubtitles() = player.service?.currentMediaWrapper?.let {
         MediaUtils.getSubs(player, it)
     }
 

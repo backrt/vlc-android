@@ -27,6 +27,7 @@ package org.videolan.television.viewmodel
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import org.videolan.tools.displayLocation
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
@@ -78,7 +79,7 @@ class MediaInfoViewModel @Inject constructor(
     private var loadJob: Job? = null
     private var favoriteJob: Job? = null
 
-    fun setup(id: Long, type: Int, directMedia: MediaWrapper? = null) {
+    fun setup(id: Long, type: Int, directMedia: MediaWrapper? = null, artworkPixels: Int = 1440) {
         val key = ItemKey(id, type, directMedia?.uri)
         if (key == currentItem && _uiState.value !is MediaInfoUiState.Error) return
         currentItem = key
@@ -96,7 +97,7 @@ class MediaInfoViewModel @Inject constructor(
                 launch {
                     val input = initial.item.posterInput()
                     if (input == null) {
-                        val cover = loadArtwork(initial.item)
+                        val cover = loadArtwork(initial.item, artworkPixels)
                         updateItem(key) { it.copy(cover = cover) }
                     } else {
                         posters.enqueueIfNeeded(input)
@@ -115,7 +116,7 @@ class MediaInfoViewModel @Inject constructor(
                                         cover = state.cover.takeIf { state.presentation.backdrop == presentation.backdrop },
                                     )
                                 }
-                                val cover = loadArtwork(initial.item)?.takeIf { it.width > it.height }
+                                val cover = loadArtwork(initial.item, artworkPixels)
                                 val poster = if (presentation.hasValidPoster) {
                                     tryRead { metadata.loadArtwork(initial.item, ArtworkRole.Poster, 540)?.bitmap }
                                         ?.takeIf { it.width < it.height }
@@ -204,7 +205,7 @@ class MediaInfoViewModel @Inject constructor(
         withContext(Dispatchers.IO) {
             val role = if (pixels > 500) ArtworkRole.Backdrop else ArtworkRole.Thumbnail
             tryRead { metadata.loadArtwork(item, role, pixels)?.bitmap }
-                ?: if (allowFallback) tryRead { ThumbnailsProvider.obtainBitmap(item, minOf(pixels, 512)) } else null
+                ?: if (allowFallback) tryRead { ThumbnailsProvider.obtainBitmap(item, minOf(pixels, 960)) } else null
         }
 
     private fun sameFolder(media: MediaWrapper): List<MediaWrapper> {
@@ -226,27 +227,14 @@ class MediaInfoViewModel @Inject constructor(
             .filterNotNull().filter { it.id != media.id && it.uri != uri }.take(24)
     }
 
-    private fun parseMedia(wrapper: MediaWrapper): ParsedMedia {
-        val factory = FactoryManager.getFactory(IMediaFactory.factoryId) as IMediaFactory
-        val media = factory.getFromUri(VLCInstance.getInstance(context), wrapper.uri)
-        try {
-            media.parse()
-            return ParsedMedia(
-                title = media.getMeta(IMedia.Meta.Title)?.takeIf { it.isNotBlank() },
-                description = media.getMeta(IMedia.Meta.Description)?.takeIf { it.isNotBlank() },
-                duration = media.duration.takeIf { it > 0 },
-                subtitles = media.slaves.orEmpty().asIterable().subtitleFormats(),
-                tracks = media.getAllTracks().map { track ->
-                    val video = track as? IMedia.VideoTrack
-                    val audio = track as? IMedia.AudioTrack
-                    TrackData(track.type, track.codec.orEmpty(), track.bitrate, track.language, track.description,
-                        video?.width ?: 0, video?.height ?: 0, video?.frameRateNum ?: 0, video?.frameRateDen ?: 0,
-                        audio?.channels ?: 0, audio?.rate ?: 0)
-                },
-            )
-        } finally {
-            media.release()
-        }
+    private fun parseMedia(wrapper: MediaWrapper): ParsedMedia = parseTvMedia(context, wrapper) { media ->
+        ParsedMedia(
+            title = media.getMeta(IMedia.Meta.Title)?.takeIf { it.isNotBlank() },
+            description = media.getMeta(IMedia.Meta.Description)?.takeIf { it.isNotBlank() },
+            duration = media.duration.takeIf { it > 0 },
+            subtitles = media.slaves.orEmpty().asIterable().subtitleFormats(),
+            tracks = media.getAllTracks().map(IMedia.Track::toTrackData),
+        )
     }
 
     private fun Iterable<IMedia.Slave>.subtitleFormats() = filter { it.type == IMedia.Slave.Type.Subtitle }
@@ -258,14 +246,6 @@ class MediaInfoViewModel @Inject constructor(
         "content" -> context.contentResolver.query(this, arrayOf(OpenableColumns.SIZE), null, null, null)
             ?.use { if (it.moveToFirst()) it.getLong(0) else 0 } ?: 0
         else -> 0
-    }
-
-    private fun Uri.displayLocation(): String? {
-        if (scheme == "file") return path
-        val protocol = scheme ?: return null
-        val server = host ?: return lastPathSegment
-        val endpoint = if (port > 0) "$server:$port" else server
-        return "$protocol://$endpoint${path.orEmpty()}"
     }
 
     private inline fun <T> tryRead(block: () -> T): T? = try {
@@ -320,4 +300,25 @@ data class TrackData(
     val frameRateDen: Int = 0,
     val channels: Int = 0,
     val rate: Int = 0,
+    val id: Int = -1,
 )
+
+
+internal inline fun <T> parseTvMedia(context: Context, wrapper: MediaWrapper, read: (IMedia) -> T): T {
+    val factory = FactoryManager.getFactory(IMediaFactory.factoryId) as IMediaFactory
+    val media = factory.getFromUri(VLCInstance.getInstance(context), wrapper.uri)
+    try {
+        media.parse()
+        return read(media)
+    } finally {
+        media.release()
+    }
+}
+
+internal fun IMedia.Track.toTrackData(): TrackData {
+    val video = this as? IMedia.VideoTrack
+    val audio = this as? IMedia.AudioTrack
+    return TrackData(type, codec.orEmpty(), bitrate, language, description,
+        video?.width ?: 0, video?.height ?: 0, video?.frameRateNum ?: 0, video?.frameRateDen ?: 0,
+        audio?.channels ?: 0, audio?.rate ?: 0, id)
+}

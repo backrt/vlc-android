@@ -6,16 +6,25 @@ import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.ColorRes
 import org.videolan.vlc.R
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
-import org.videolan.vlc.gui.tv.glass.TvGlassLevel
+import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import kotlin.math.roundToInt
 
 internal fun Context.drawerPx(dp: Int): Int = (dp * resources.displayMetrics.density).roundToInt()
+
+internal fun ViewGroup.insetTvDrawerRows() {
+    clipChildren = false
+    clipToPadding = false
+    setPaddingRelative(context.drawerPx(6), context.drawerPx(8), context.drawerPx(6), context.drawerPx(8))
+}
 
 internal fun Context.drawerText(
     text: CharSequence,
@@ -34,9 +43,12 @@ internal fun View.drawerFocusRing() {
 
 internal fun View.drawerRowChrome() {
     isFocusable = true
-    id = View.generateViewId()
+    if (id == View.NO_ID) id = View.generateViewId()
     if (Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
-    background = TvFrostedGlass.drawable(context, focusable = true)
+    background = InfuseSurfaceDrawables(context).groupedRow(sidebar = true)
+    onFocusChangeListener = View.OnFocusChangeListener { row, focused ->
+        InfuseFocusAnimator.applyGroupedRowLift(row, focused)
+    }
 }
 
 internal fun Context.drawerButton(text: CharSequence, size: Float = 16f, onClick: () -> Unit): TextView =
@@ -50,8 +62,7 @@ internal fun Context.drawerButton(text: CharSequence, size: Float = 16f, onClick
         isFocusable = true
         id = View.generateViewId()
         if (Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
-        background = TvFrostedGlass.drawable(context, TvGlassLevel.BUTTON, focusable = true)
-        setTextColor(context.getColorStateList(R.color.tv_player_control_text))
+        styleInfuseControl(normalColor = InfuseTokens.TOOL_SURFACE)
         setOnClickListener { onClick() }
     }
 
@@ -64,7 +75,9 @@ internal class TvDrawerPanel(context: Context, title: CharSequence) : LinearLayo
 
     init {
         orientation = VERTICAL
-        setBackgroundResource(R.drawable.tv_drawer_surface)
+        clipChildren = false
+        clipToPadding = false
+        background = InfuseSurfaceDrawables(context).playbackPanel()
         val inset = context.drawerPx(16)
         setPadding(inset, inset, inset, inset)
         isClickable = true

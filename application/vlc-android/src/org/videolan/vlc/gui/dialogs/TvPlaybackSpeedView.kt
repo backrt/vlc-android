@@ -13,7 +13,10 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.view.isVisible
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.applyTvModalAction
 import org.videolan.vlc.gui.applyTvSliderChrome
+import org.videolan.vlc.gui.tvModalPanel
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.view.TvDrawerPanel
 import org.videolan.vlc.gui.view.drawerButton
 import org.videolan.vlc.gui.view.drawerPx
@@ -57,7 +60,7 @@ internal class TvPlaybackSpeedView(
         context.drawerButton(formatSpeed(rate, if (rate * 10 % 1f == 0f) 1 else 2)) { onSpeed(rate) }
     }
     private val warning = context.drawerText(context.getString(R.string.warning_stream_speed), 13f, R.color.tv_player_danger).apply {
-        setBackgroundResource(R.drawable.tv_glass_pill_destructive)
+        background = InfuseSurfaceDrawables(context).groupedPanel(14f)
         visibility = View.GONE
         val padding = context.drawerPx(8)
         setPadding(padding, padding, padding, padding)
@@ -69,6 +72,10 @@ internal class TvPlaybackSpeedView(
         setOnClickListener { onDismiss() }
         isFocusable = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        if (!forVideo) {
+            panel.background = context.tvModalPanel()
+            (listOf(single, global, minus, plus, reset) + presets.values).forEach { it.applyTvModalAction() }
+        }
 
         val stepper = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -82,7 +89,7 @@ internal class TvPlaybackSpeedView(
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(LinearLayout(context).apply {
-                setBackgroundResource(R.drawable.tv_glass_card_normal)
+                background = InfuseSurfaceDrawables(context).groupedPanel(14f)
                 val inset = context.drawerPx(3)
                 setPadding(inset, inset, inset, inset)
                 addView(single, equalWidth())
@@ -91,7 +98,7 @@ internal class TvPlaybackSpeedView(
             addView(explanation, fullRow(4))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundResource(R.drawable.tv_glass_card_normal)
+                background = InfuseSurfaceDrawables(context).groupedPanel(14f)
                 setPadding(context.drawerPx(10), context.drawerPx(8), context.drawerPx(10), context.drawerPx(7))
                 addView(stepper, fullRow())
                 addView(reset, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {

@@ -1,7 +1,9 @@
 package org.videolan.television.update
 
-import org.videolan.vlc.gui.tv.glass.TvGlassLevel
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.InfuseRowAppearance
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.ClipDrawable
@@ -21,7 +23,7 @@ import android.widget.TextView
 import androidx.core.view.isVisible
 import org.videolan.television.R
 import org.videolan.television.ui.nativeview.CinemaStyle
-import org.videolan.television.ui.nativeview.cinemaButton
+import org.videolan.television.ui.nativeview.infuseButton
 import org.videolan.television.ui.nativeview.cinemaText
 import org.videolan.television.ui.nativeview.dp
 import org.videolan.television.ui.nativeview.routeToolDirections
@@ -59,7 +61,10 @@ internal class AppUpdatePanel(
     }.apply {
         id = View.generateViewId()
         useCinemaFocus()
-        background = CinemaStyle.focusBackground(context, radius = 10f)
+        onFocusChangeListener = OnFocusChangeListener { _, focused ->
+            noteText.setTextColor(InfuseRowAppearance.primary(focused))
+        }
+        styleInfuseControl(normalColor = 0, cornerDp = 14f, scale = 1.018f)
         setPaddingRelative(context.dp(10), context.dp(7), context.dp(10), context.dp(7))
         addView(noteText, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
@@ -91,19 +96,21 @@ internal class AppUpdatePanel(
     private val checkTimeFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
     private val card = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = TvFrostedGlass.drawable(context, TvGlassLevel.MODAL, 23f)
-        elevation = context.dp(16).toFloat()
+        background = InfuseSurfaceDrawables(context).groupedPanel()
+        clipChildren = false
+        clipToPadding = false
         val horizontal = context.dp(24)
         val vertical = context.dp(19)
         setPaddingRelative(horizontal, vertical, horizontal, vertical)
     }
 
     init {
+        background = InfuseSurfaceDrawables(context).canvas()
         val maxWidth = context.resources.displayMetrics.widthPixels - context.dp(56)
         val width = minOf(context.dp(574), maxWidth.coerceAtLeast(1))
         addView(card, LayoutParams(width, WRAP_CONTENT, Gravity.CENTER))
 
-        val brand = context.cinemaText(context.getText(SharedR.string.app_name), 13f, CinemaStyle.Accent).apply {
+        val brand = context.cinemaText(context.getText(SharedR.string.app_name), 13f, InfuseTokens.TEXT_SECONDARY).apply {
             letterSpacing = .08f
         }
         val title = horizontal().apply {
@@ -232,7 +239,7 @@ internal class AppUpdatePanel(
 
     private fun focusAction() = (if (primary.isEnabled) primary else back).requestFocus()
 
-    private fun action(onClick: () -> Unit, accent: Boolean = false) = context.cinemaButton("", accent = accent, onClick = onClick).apply {
+    private fun action(onClick: () -> Unit, accent: Boolean = false) = context.infuseButton("", primary = accent, onClick = onClick).apply {
         maxLines = 2
         minimumHeight = context.dp(42)
     }
@@ -242,7 +249,7 @@ internal class AppUpdatePanel(
         return context.cinemaText(size = 13f, color = tint).apply {
             maxLines = 2
             setPaddingRelative(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
-            background = CinemaStyle.button(context, 20f, accent = highlighted)
+            background = InfuseSurfaceDrawables(context).ghostPill()
         }
     }
 

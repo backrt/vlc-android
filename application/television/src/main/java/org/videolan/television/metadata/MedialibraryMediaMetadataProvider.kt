@@ -33,7 +33,7 @@ class MedialibraryMediaMetadataProvider @Inject constructor(
             if (it.width > 0 && it.height > 0) "${it.width}×${it.height}" else null
         }
         val movie = media?.let { PosterMedia.from(it) }
-        val snapshot = movie?.key?.let(posters::snapshot)
+        val snapshot = movie?.key?.let { posters.readSnapshot(it, movie) }
         if (movie != null) posters.enqueueIfNeeded(movie)
         val metadata = snapshot?.metadata
         return MediaPresentation(

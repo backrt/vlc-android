@@ -75,7 +75,6 @@ const val CONFIRM_PLAYLIST_RENAME_DIALOG_RESULT = "CONFIRM_PLAYLIST_RENAME_DIALO
 
 class RenameDialog : VLCBottomSheetDialogFragment() {
     override val tvModalWidth = 580
-    override val blurTvModal = true
 
     private lateinit var renameButton: Button
     private lateinit var newNameInputtext: TextInputEditText
@@ -147,7 +146,7 @@ class RenameDialog : VLCBottomSheetDialogFragment() {
                 id = R.id.new_name
                 hint = getString(R.string.new_title)
                 inputType = InputType.TYPE_CLASS_TEXT
-                isSingleLine = true
+                setSingleLine(true)
                 imeOptions = EditorInfo.IME_ACTION_DONE
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }

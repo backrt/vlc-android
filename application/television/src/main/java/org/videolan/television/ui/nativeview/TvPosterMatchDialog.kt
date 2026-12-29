@@ -33,6 +33,11 @@ import org.videolan.television.metadata.PosterSearchStatus
 import org.videolan.television.metadata.PosterSource
 import org.videolan.vlc.R as SharedR
 import org.videolan.vlc.gui.TvModalDialog
+import org.videolan.vlc.gui.applyTvModalAction
+import org.videolan.vlc.gui.applyTvModalGroup
+import org.videolan.vlc.gui.applyTvModalInput
+import org.videolan.vlc.gui.applyTvModalRow
+import org.videolan.vlc.gui.tvModalRowInk
 import org.videolan.vlc.util.ContextOption
 
 internal fun Context.posterRating(rating: Float): String = getString(R.string.tv_poster_rating, rating)
@@ -77,7 +82,7 @@ internal class TvPosterMatchDialog(
     private val media: PosterMedia,
     private val restoreFocus: () -> Boolean,
 ) {
-    private val dialog = TvModalDialog(activity, 740).apply { useFrostedGlass() }
+    private val dialog = TvModalDialog(activity, 740)
     private val context = dialog.contentInflater.context
     private val parsed = Uri.parse(media.location).path.orEmpty().let { path ->
         val folder = path.substringBeforeLast('/', "")
@@ -92,7 +97,7 @@ internal class TvPosterMatchDialog(
         setText(parsed.title.ifBlank { media.vlc.title.orEmpty() })
         selectAll()
         imeOptions = EditorInfo.IME_ACTION_SEARCH
-        background = CinemaStyle.trough(context, 12f, focusable = true)
+        applyTvModalInput()
         setOnEditorActionListener { _, action, _ ->
             if (action != EditorInfo.IME_ACTION_SEARCH) false else {
                 runSearch()
@@ -119,36 +124,33 @@ internal class TvPosterMatchDialog(
         isFocusable = false
         indeterminateTintList = ColorStateList.valueOf(CinemaStyle.Accent)
     }
+    private val statusRow = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(spinner, LinearLayout.LayoutParams(context.dp(24), context.dp(24)).apply {
+            marginEnd = context.dp(8)
+        })
+        addView(statusText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    }
     private var searchGeneration = 0
     private var searchJob: Job? = null
     private var saveJob: Job? = null
 
     fun show() {
-        val body = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
+        val actions = LinearLayout(context).apply {
             clipChildren = false
-            addView(context.cinemaText(context.getText(R.string.tv_poster_match), 23f), line())
-            addView(query, line(12))
-            addView(LinearLayout(context).apply {
-                clipChildren = false
-                for (button in listOf(searchButton, clear, cancelSearch, close)) {
-                    addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, context.dp(40)).apply {
-                        marginEnd = context.dp(6)
-                    })
-                }
-            }, line(8))
-            addView(LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                addView(spinner, LinearLayout.LayoutParams(context.dp(24), context.dp(24)).apply {
-                    marginEnd = context.dp(8)
+            clipToPadding = false
+            setPaddingRelative(context.dp(10), 0, context.dp(10), 0)
+            for (button in listOf(searchButton, clear, cancelSearch, close)) {
+                button.applyTvModalAction()
+                button.maxLines = 2
+                button.setPaddingRelative(context.dp(8), 0, context.dp(8), 0)
+                addView(button, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                    if (button !== searchButton) marginStart = context.dp(10)
                 })
-                addView(statusText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            }, line(8))
-            addView(results, line(6).apply {
-                height = (context.resources.displayMetrics.heightPixels - context.dp(290))
-                    .coerceIn(context.dp(100), context.dp(365))
-            })
+            }
         }
+        val body = PosterMatchLayout(context, context.cinemaText(context.getText(R.string.tv_poster_match), 23f),
+            query, actions, statusRow, results)
         status(null)
         results.visibility = View.GONE
         body.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -163,11 +165,8 @@ internal class TvPosterMatchDialog(
         dialog.showWithFocus(query) { activity.restoreCinemaWindowFocus(restoreFocus) }
     }
 
-    private fun line(gap: Int = 0) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-        topMargin = context.dp(gap)
-    }
-
     private fun status(message: Int?, working: Boolean = false) {
+        statusRow.isVisible = message != null || working
         statusText.isVisible = message != null
         if (message != null) statusText.setText(message)
         spinner.isVisible = working
@@ -245,11 +244,41 @@ internal class TvPosterMatchDialog(
     }
 }
 
+internal class PosterMatchLayout(
+    context: Context, title: View, query: View, actions: View, status: View, private val results: View,
+) : LinearLayout(context) {
+    init {
+        orientation = VERTICAL
+        clipChildren = false
+        clipToPadding = false
+        addView(title, line(0))
+        addView(query, line(12))
+        addView(actions, line(8))
+        addView(status, line(8))
+        addView(results, line(6).apply { height = 0; weight = 1f })
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // The centered dialog wraps an empty form and gives visible results the measured remainder.
+        val height = if (results.isVisible && MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.AT_MOST) {
+            MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(heightMeasureSpec), MeasureSpec.EXACTLY)
+        } else heightMeasureSpec
+        super.onMeasure(widthMeasureSpec, height)
+    }
+
+    private fun line(gap: Int) = LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(gap) }
+}
+
 private class PosterCandidateGrid(
     context: Context,
     private val repository: PosterMetadataRepository,
     private val choose: (PosterCandidate) -> Unit,
 ) : CinemaVerticalView<PosterCandidate>(context, { "${it.source}:${it.id}" }, { old, new -> old == new }) {
+    init {
+        applyTvModalGroup()
+        setPaddingRelative(context.dp(8), context.dp(6), context.dp(8), context.dp(6))
+    }
+
     override fun viewType(item: PosterCandidate) = 0
 
     override fun createHolder(parent: ViewGroup, type: Int): RecyclerView.ViewHolder {
@@ -257,8 +286,8 @@ private class PosterCandidateGrid(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPaddingRelative(context.dp(10), context.dp(6), context.dp(12), context.dp(6))
-            background = CinemaStyle.focusBackground(context)
             useCinemaFocus()
+            applyTvModalRow()
             layoutParams = parent.cinemaChildParams(MATCH_PARENT, context.dp(96))
         }
         val image = ImageView(context).apply {
@@ -273,27 +302,32 @@ private class PosterCandidateGrid(
         val year = context.cinemaText(size = 13f, color = CinemaStyle.Muted).apply { maxLines = 1 }
         val source = context.cinemaText(size = 11f, color = CinemaStyle.AccentLight).apply {
             maxLines = 1
-            background = CinemaStyle.chip(context, accent = true)
             setPaddingRelative(context.dp(7), context.dp(3), context.dp(7), context.dp(3))
         }
         val labels = LinearLayout(context).apply {
+            isDuplicateParentStateEnabled = true
             gravity = Gravity.CENTER_VERTICAL
             addView(year, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = context.dp(8) })
             addView(source, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         }
         val plot = context.cinemaText(size = 13f, color = CinemaStyle.Muted).apply { maxLines = 2 }
         row.addView(LinearLayout(context).apply {
+            isDuplicateParentStateEnabled = true
             orientation = LinearLayout.VERTICAL
             listOf(title, labels, plot).forEach {
                 addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(3) })
             }
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        listOf(title, year, source, plot).forEach { label ->
+            label.isDuplicateParentStateEnabled = true
+            label.setTextColor(tvModalRowInk(label.currentTextColor))
+        }
         return CandidateHolder(row, image, title, year, source, plot)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w > 0) configure(1, (w - context.dp(8)).coerceAtLeast(1), 0, context.dp(6), context.dp(4), context.dp(4))
+        if (w > 0) configure(1, (w - paddingLeft - paddingRight).coerceAtLeast(1), 0, 0, paddingStart, paddingTop)
     }
 
     override fun bindHolder(holder: RecyclerView.ViewHolder, item: PosterCandidate, position: Int) {

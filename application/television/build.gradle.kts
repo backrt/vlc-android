@@ -27,6 +27,8 @@ android {
         dataBinding = true
     }
 
+    testOptions.unitTests.isIncludeAndroidResources = true
+
     defaultConfig {
         buildConfigField("String", "APP_UPDATE_MIRROR_BASE", updateBuildConfigLiteral("appUpdateMirrorBase"))
         buildConfigField("String", "APP_UPDATE_TEST_BASE", "\"\"")
@@ -61,6 +63,7 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
+    testImplementation(libs.robolectric)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.test.ext.junit)
     implementation(libs.colorpicker)

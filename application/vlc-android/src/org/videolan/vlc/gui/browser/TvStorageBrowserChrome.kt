@@ -1,12 +1,14 @@
 package org.videolan.vlc.gui.browser
 
-import org.videolan.vlc.gui.tv.glass.TvGlassLevel
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
+import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
+import org.videolan.vlc.gui.tv.infuse.InfuseRowAppearance
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
-import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -25,14 +27,29 @@ internal const val TvStorageSafeInset = 48
 
 internal fun Context.storagePx(dp: Int) = (resources.displayMetrics.density * dp).roundToInt()
 
-internal fun View.applyTvStorageFocus(radius: Int, level: TvGlassLevel = TvGlassLevel.CARD) {
-    background = TvFrostedGlass.drawable(context, level, radius.toFloat(), focusable = true)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) defaultFocusHighlightEnabled = false
+internal fun View.bindTvStorageRowSurface(title: TextView, subtitle: TextView) {
+    background = InfuseSurfaceDrawables(context).groupedRow()
+    applyTvStorageRowColors(isFocused, title, subtitle)
+}
+
+internal fun applyTvStorageRowColors(focused: Boolean, title: TextView, subtitle: TextView) {
+    title.setTextColor(InfuseRowAppearance.primary(focused))
+    subtitle.setTextColor(InfuseRowAppearance.secondary(focused))
+}
+
+internal fun View.animateTvStorageRow(onFocus: (Boolean) -> Unit) {
+    val previous = onFocusChangeListener
+    onFocusChangeListener = View.OnFocusChangeListener { view, focused ->
+        InfuseFocusAnimator.applyGroupedRowLift(view, focused)
+        onFocus(focused)
+        (view.parent as? View)?.invalidate()
+        previous?.onFocusChange(view, focused)
+    }
 }
 
 internal fun View.applyTvStorageChevron() {
     val chevron = context.getDrawable(R.drawable.ic_chevron_right)?.mutate() ?: return
-    chevron.setTint(context.getColor(R.color.tv_player_text_muted))
+    chevron.setTintList(InfuseSurfaceDrawables.controlText(InfuseTokens.TEXT_SECONDARY, InfuseTokens.INK_DARK_SECONDARY))
     foreground = LayerDrawable(arrayOf(chevron)).apply {
         setLayerSize(0, context.storagePx(16), context.storagePx(16))
         setLayerGravity(0, Gravity.END or Gravity.CENTER_VERTICAL)
@@ -42,6 +59,7 @@ internal fun View.applyTvStorageChevron() {
 
 internal fun RecyclerView.applyTvStorageList() {
     clipToPadding = false
+    clipChildren = false
     itemAnimator = null
 }
 
@@ -62,17 +80,17 @@ internal class TvStorageNavigation(
 
     init {
         orientation = VERTICAL
-        background = TvFrostedGlass.drawable(context, TvGlassLevel.TROUGH, 18f)
+        clipChildren = false
+        clipToPadding = false
         setPadding(0, 0, 0, context.storagePx(12))
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(ImageButton(context).apply {
                 contentDescription = context.getString(androidx.appcompat.R.string.abc_action_bar_up_description)
                 setImageResource(R.drawable.ic_arrow_back)
-                imageTintList = TvFrostedGlass.buttonText()
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
                 setPadding(context.storagePx(11), context.storagePx(11), context.storagePx(11), context.storagePx(11))
-                applyTvStorageFocus(22, TvGlassLevel.BUTTON)
+                styleInfuseControl()
                 setOnClickListener { onBack() }
             }, LayoutParams(context.storagePx(44), context.storagePx(44)).apply { marginEnd = context.storagePx(10) })
             addView(pathScroll, LayoutParams(0, context.storagePx(44), 1f))
@@ -115,8 +133,7 @@ internal class TvStorageNavigation(
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         textSize = 15f
-        setTextColor(TvFrostedGlass.buttonText())
-        applyTvStorageFocus(18, TvGlassLevel.BUTTON)
+        styleInfuseControl(normalColor = 0)
         isFocusable = click != null
         if (click != null) setOnClickListener { click() } else setTypeface(typeface, Typeface.BOLD)
     }

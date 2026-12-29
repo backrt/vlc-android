@@ -10,29 +10,33 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.videolan.television.ui.nativeview.CinemaNativeRow
-import org.videolan.television.ui.nativeview.categoryUnderlineVisible
+import org.videolan.vlc.gui.tv.infuse.InfuseRowAppearance
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.television.ui.nativeview.nativeSource
 
 class NativeSettingsUiTest {
     @Test
-    fun sidebarUnderlineAppearsOnlyWhenTheSelectedCategoryIsUnfocused() {
-        val selected = CinemaNativeRow("general", "通用", category = true, highlighted = true)
-        assertTrue(categoryUnderlineVisible(selected, focused = false))
-        assertFalse(categoryUnderlineVisible(selected, focused = true))
-        assertFalse(categoryUnderlineVisible(selected.copy(highlighted = false), focused = false))
-        assertFalse(categoryUnderlineVisible(selected.copy(highlighted = false), focused = true))
-        assertFalse(categoryUnderlineVisible(selected.copy(category = false), focused = false))
-        assertTrue("row.category -> OnFocusChangeListener { _, focused -> updateCategoryUnderline(row, focused) }" in
-            nativeSource("CinemaNativeRows.kt"))
+    fun sidebarAndDetailUseWhiteLiftAndSubtleUnfocusedSelection() {
+        assertEquals(0, InfuseRowAppearance.surface(false, false, sidebar = true))
+        assertEquals(0x1AFFFFFF, InfuseRowAppearance.surface(false, true, sidebar = true))
+        assertEquals(0, InfuseRowAppearance.surface(false, true))
+        assertEquals(0xFFFFFFFF.toInt(), InfuseRowAppearance.surface(true, true, sidebar = true))
+        assertEquals(0xFFFFFFFF.toInt(), InfuseRowAppearance.surface(true, false))
+        assertEquals(InfuseTokens.INK_DARK, InfuseRowAppearance.primary(true))
+        assertEquals(InfuseTokens.INK_DARK_SECONDARY, InfuseRowAppearance.secondary(true))
+        assertEquals(12f, InfuseRowAppearance.corner(true), 0f)
+        assertEquals(14f, InfuseRowAppearance.corner(false), 0f)
+        assertEquals(1.03f, InfuseRowAppearance.scale(true), 0f)
+        assertEquals(1.018f, InfuseRowAppearance.scale(false), 0f)
     }
 
     @Test
     fun settingsCategoriesDetailAndSearchUseTheSharedVerticalGrid() {
         val settings = nativeSource("../preferences/SettingsScreen.kt")
 
-        for (pane in listOf("sidebar", "detail", "results")) {
-            assertTrue("val $pane = CinemaNativeRowsView(activity)" in settings)
+        assertTrue("val sidebar = CinemaNativeRowsView(activity, infuse = true)" in settings)
+        for (pane in listOf("detail", "results")) {
+            assertTrue("val $pane = CinemaNativeRowsView(activity, infuse = true, grouped = true)" in settings)
         }
         assertFalse("windowAlignment" in settings)
     }

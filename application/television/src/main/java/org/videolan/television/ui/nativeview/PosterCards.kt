@@ -20,18 +20,18 @@ internal data class VideoCardMetadata(
 
 internal fun MediaLibraryItem.posterInput() = (this as? MediaWrapper)?.let { PosterMedia.from(it) }
 
-internal fun PosterMetadataRepository.cardMetadata(media: PosterMedia): VideoCardMetadata =
-    VideoCardMetadata(media.key?.let(::snapshot), artworkCacheVersion, media.key)
+internal suspend fun PosterMetadataRepository.cardMetadata(media: PosterMedia): VideoCardMetadata =
+    VideoCardMetadata(media.key?.let { readSnapshot(it, media) }, artworkCacheVersion, media.key)
 
 /** Paging can append cells while scrolling. Existing cells keep their applied metadata until the idle commit. */
 internal class PosterTileMetadata {
     private var applied = emptyMap<String, VideoCardMetadata>()
 
-    fun project(
+    suspend fun project(
         tiles: List<CinemaGridItem>,
         media: Map<String, PosterMedia>,
         refreshExisting: Boolean,
-        resolve: (PosterMedia) -> VideoCardMetadata,
+        resolve: suspend (PosterMedia) -> VideoCardMetadata,
     ): List<CinemaGridItem> {
         val previous = applied
         val next = HashMap<String, VideoCardMetadata>(media.size)

@@ -43,7 +43,7 @@ import org.videolan.tools.Settings
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.BookmarkItemBinding
 import org.videolan.vlc.gui.DiffUtilAdapter
-import org.videolan.vlc.gui.tvCopperTint
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.view.TvPlayerDrawerRow
 import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.gui.view.drawerRowChrome
@@ -60,7 +60,7 @@ class BookmarkAdapter(val bookmarkManager: IBookmarkManager, private val useTvCh
         val more = ImageView(context).apply {
             drawerRowChrome()
             setImageResource(R.drawable.ic_more)
-            imageTintList = tvCopperTint()
+            imageTintList = InfuseSurfaceDrawables.controlText()
             contentDescription = context.getString(R.string.more_actions)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
         }

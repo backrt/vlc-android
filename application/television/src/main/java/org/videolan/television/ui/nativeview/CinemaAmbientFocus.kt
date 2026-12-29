@@ -22,7 +22,7 @@ internal class CinemaAmbientFocus(private val backdrop: TvAmbientBackdropView, f
 
     init {
         backdrop.tag = this
-        backdrop.isArtworkIdle = { !followsMedia || !focusIsScrolling() }
+        backdrop.isArtworkIdle = ::isIdle
         backdrop.addOnAttachStateChangeListener(this)
         if (backdrop.isAttachedToWindow) onViewAttachedToWindow(backdrop)
     }
@@ -31,7 +31,7 @@ internal class CinemaAmbientFocus(private val backdrop: TvAmbientBackdropView, f
         followsMedia = followMedia
         fallback = artwork
         backdrop.removeCallbacks(update)
-        backdrop.setArtwork(artwork)
+        backdrop.setFocusedFanart(artwork)
         if (followMedia) refresh()
     }
 
@@ -44,8 +44,10 @@ internal class CinemaAmbientFocus(private val backdrop: TvAmbientBackdropView, f
     fun refresh() {
         if (!backdrop.isAttachedToWindow) return
         backdrop.removeCallbacks(update)
-        backdrop.postDelayed(update, 90)
+        backdrop.post(update)
     }
+
+    fun isIdle() = !followsMedia || !focusIsScrolling()
 
     private fun focusIsScrolling(): Boolean {
         var view = backdrop.rootView.findFocus()
@@ -58,11 +60,7 @@ internal class CinemaAmbientFocus(private val backdrop: TvAmbientBackdropView, f
 
     private fun publish() {
         if (!followsMedia) {
-            backdrop.setArtwork(fallback)
-            return
-        }
-        if (focusIsScrolling()) {
-            refresh()
+            backdrop.setFocusedFanart(fallback)
             return
         }
         var focus = backdrop.rootView.findFocus()
@@ -72,7 +70,7 @@ internal class CinemaAmbientFocus(private val backdrop: TvAmbientBackdropView, f
             if (focus is CinemaNativeRowView) art = focus.ambientArtwork
             focus = focus.parent as? View
         }
-        backdrop.setArtwork(art ?: fallback)
+        backdrop.setFocusedFanart(art ?: fallback)
     }
 
     override fun onGlobalFocusChanged(oldFocus: View?, newFocus: View?) {

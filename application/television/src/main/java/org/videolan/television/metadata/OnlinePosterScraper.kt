@@ -221,7 +221,7 @@ internal class OnlinePosterScraper(
 
         private suspend fun get(path: List<String>, language: String, query: List<Pair<String, String>> = emptyList()): JsonObject? {
             if (blocked) return null
-            if (api == null || images == null) {
+            if (api == null || images == null || !config.credentials.authorizedFor(api)) {
                 attempt = PosterSearchAttempt(PosterSearchStatus.InvalidConfiguration)
                 return null
             }

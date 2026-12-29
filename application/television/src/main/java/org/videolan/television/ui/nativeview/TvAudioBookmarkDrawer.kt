@@ -24,6 +24,7 @@ import org.videolan.vlc.gui.dialogs.CONFIRM_BOOKMARK_RENAME_DIALOG_RESULT
 import org.videolan.vlc.gui.dialogs.ConfirmDeleteDialog
 import org.videolan.vlc.gui.dialogs.RenameDialog
 import org.videolan.vlc.gui.view.TvPlayerDrawer
+import org.videolan.vlc.gui.applyTvModalGroup
 import org.videolan.vlc.viewmodels.BookmarkModel
 import org.videolan.vlc.viewmodels.PlaylistModel
 
@@ -43,7 +44,7 @@ internal class TvAudioBookmarkDrawer(
     private val rows = CinemaNativeRowsView(activity)
     private val markers = BookmarkMarkersView(activity)
     private val navigation = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
-    private val previous = activity.cinemaButton(activity.getString(R.string.previous_bookmark)) {
+    private val previous = activity.infuseButton(activity.getString(R.string.previous_bookmark)) {
         bookmarks.findPrevious()?.let { bookmarks.service?.setTime(it.time) }
     }
     private var data = emptyMap<String, Bookmark>()
@@ -51,6 +52,8 @@ internal class TvAudioBookmarkDrawer(
     private var open = false
 
     init {
+        drawer.applyTvModalPanel()
+        rows.applyTvModalGroup()
         drawer.body.addView(add, LinearLayout.LayoutParams(MATCH_PARENT, activity.dp(44)))
         drawer.body.addView(FrameLayout(activity).apply {
             addView(rows, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -72,7 +75,7 @@ internal class TvAudioBookmarkDrawer(
         navigation.addMediaControl(activity.mediaCircleButton(R.drawable.ic_next, R.string.next) {
             playlist.jump(true, false, activity)
         }, activity.dp(40))
-        navigation.addView(activity.cinemaButton(activity.getString(R.string.next_bookmark)) {
+        navigation.addView(activity.infuseButton(activity.getString(R.string.next_bookmark)) {
             bookmarks.findNext()?.let { bookmarks.service?.setTime(it.time) }
         }, LinearLayout.LayoutParams(0, activity.dp(42), 1f).apply { marginStart = activity.dp(8) })
         add.mediaVerticalFocus(down = { selection.enter() || (navigation.isShown && previous.requestCinemaNativeFocus()) })

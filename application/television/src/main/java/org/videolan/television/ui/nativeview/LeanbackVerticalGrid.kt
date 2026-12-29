@@ -502,8 +502,8 @@ internal class CinemaCatalogGridView(context: Context) : CinemaVerticalView<Cine
         val view = when (type) {
             1 -> CinemaCatalogRowView(parent.context)
             3 -> CinemaCatalogRowView(parent.context, browserStyle = true)
-            2 -> CinemaDeviceView(parent.context, focusWidth = 3f)
-            else -> CinemaCoverView(parent.context, coverBorder = true)
+            2 -> CinemaDeviceView(parent.context)
+            else -> CinemaCoverView(parent.context, infuse = true)
         }
         view.layoutParams = parent.cinemaChildParams(cellWidth, height)
         return CinemaCardHolder(view)
@@ -518,7 +518,7 @@ internal class CinemaCatalogGridView(context: Context) : CinemaVerticalView<Cine
         val art = if (rows) artHeight else cinemaArtworkHeight(cellWidth, card.artworkRole, artHeight)
         val cardHeight = if (rows || browserRows || card.device != null) {
             height + if (rows && card.sectionTitle != null) context.dp(28) else 0
-        } else art + card.coverLabelHeight(coverBorder = true, context::dp)
+        } else art + card.coverLabelHeight(coverBorder = false, context::dp)
         cardHolder.render(card, cellWidth, art, cardHeight)
         fun itemAtBinding() = entries.getOrNull(holder.bindingAdapterPosition)
         holder.itemView.setOnClickListener { itemAtBinding()?.let(onClick) }

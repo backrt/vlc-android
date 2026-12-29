@@ -57,6 +57,7 @@ import org.videolan.vlc.gui.tvModalActions
 import org.videolan.vlc.gui.tvModalButton
 import org.videolan.vlc.gui.tvModalColumn
 import org.videolan.vlc.gui.tvUiContext
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.gui.view.drawerText
 import org.videolan.vlc.gui.helpers.OnRepeatListenerKey
@@ -181,7 +182,7 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
         val done = context.tvModalButton(R.string.tv_delay_apply) {}.apply { id = R.id.close }
         val panel = context.tvModalColumn().apply {
             id = R.id.delay_container
-            setBackgroundResource(R.drawable.tv_drawer_surface)
+            background = InfuseSurfaceDrawables(context).playbackPanel()
             val pad = context.drawerPx(16)
             setPadding(pad, pad, pad, pad)
             addTvModalSection(context.drawerText("", 24f).apply { id = R.id.delay_title })
@@ -189,7 +190,7 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
                 id = R.id.delay_textinfo
                 typeface = android.graphics.Typeface.MONOSPACE
                 gravity = Gravity.CENTER
-                setBackgroundResource(R.drawable.tv_glass_card_normal)
+                background = InfuseSurfaceDrawables(context).groupedPanel(14f)
                 minimumHeight = context.drawerPx(50)
             }
             addTvModalSection(LinearLayout(context).apply {

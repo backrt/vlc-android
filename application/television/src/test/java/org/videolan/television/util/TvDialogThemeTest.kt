@@ -64,6 +64,22 @@ class TvDialogThemeTest {
     }
 
     @Test
+    fun tvDialogThemeUsesTheBorderlessInfusePanel() {
+        val panel = parse(sharedRes.resolve("drawable/tv_infuse_modal_panel.xml"))
+        assertEquals("20dp", elements(panel, "corners").single().getAttribute("android:radius"))
+        assertEquals("#E611151E", elements(panel, "solid").single().getAttribute("android:color"))
+        assertEquals(0, elements(panel, "stroke").size)
+        for ((theme, attribute) in listOf(
+            "ThemeOverlay.CineVault.Tv.Alert" to "android:windowBackground",
+            "Theme.CineVault.Tv.PlatformAlert" to "android:windowBackground",
+            "CineVault.Tv.BottomSheet" to "android:background",
+        )) {
+            val surface = elements(checkNotNull(styles[theme]), "item").single { it.getAttribute("name") == attribute }
+            assertEquals("@drawable/tv_infuse_modal_panel", surface.textContent.trim())
+        }
+    }
+
+    @Test
     fun tvBottomSheetWindowUsesTheAttachedActivityAndFullTheme() {
         val fragmentSource = applicationDir.resolve(
             "vlc-android/src/org/videolan/vlc/gui/dialogs/VLCBottomSheetDialogFragment.kt",
@@ -102,7 +118,7 @@ class TvDialogThemeTest {
         assertToken("depth", "0D1017", CinemaStyle.Depth)
         assertToken("glass", "141821", CinemaStyle.Glass)
         assertToken("glass_focus", "1F2636", CinemaStyle.Raised)
-        assertToken("rim", "1CFFFFFF", CinemaStyle.Rim)
+        assertToken("rim", "11FFFFFF", CinemaStyle.Rim)
         assertToken("copper", "7EB6FF", CinemaStyle.Accent)
         assertToken("primary_idle", "1B283D", CinemaStyle.AccentSurface)
         assertToken("glass_activated", "267EB6FF", CinemaStyle.alpha(CinemaStyle.Accent, .15f))

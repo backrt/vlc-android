@@ -25,7 +25,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.content.res.ColorStateList
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.view.doOnNextLayout
@@ -43,9 +42,9 @@ import org.videolan.vlc.R
 import org.videolan.vlc.VlcMigrationHelper
 import org.videolan.vlc.databinding.ContextItemBinding
 import org.videolan.vlc.databinding.ContextualSheetBinding
-import org.videolan.vlc.gui.TvModalAction
 import org.videolan.vlc.gui.applyTvModalListRow
-import org.videolan.vlc.gui.applyTvModalRow
+import org.videolan.vlc.gui.applyTvModalGroup
+import org.videolan.vlc.gui.tvModalRowInk
 import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.util.ContextOption
 import org.videolan.vlc.util.ContextOption.CTX_ADD_FOLDER_AND_SUB_PLAYLIST
@@ -166,6 +165,7 @@ class ContextSheet : VLCBottomSheetDialogFragment() {
                 it.maxLines = 2
                 it.ellipsize = android.text.TextUtils.TruncateAt.END
             }
+            binding.ctxList.applyTvModalGroup()
             binding.ctxList.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             binding.ctxList.doOnNextLayout { list ->
                 if (list.isFocused) binding.ctxList.getChildAt(0)?.requestFocus()
@@ -178,7 +178,6 @@ class ContextSheet : VLCBottomSheetDialogFragment() {
     inner class ContextAdapter : RecyclerView.Adapter<ContextAdapter.ViewHolder>() {
 
         inner class ViewHolder(val binding: ContextItemBinding) : RecyclerView.ViewHolder(binding.root) {
-            var tvAction = TvModalAction.SECONDARY
             private val textColor = binding.contextOptionTitle.currentTextColor
             private val focusedColor by lazy(LazyThreadSafetyMode.NONE) { ContextCompat.getColor(itemView.context, R.color.orange500transparent) }
 
@@ -216,13 +215,14 @@ class ContextSheet : VLCBottomSheetDialogFragment() {
                 val danger = menuItems[position].id == CTX_DELETE
                 val titleColor = if (danger) R.color.tv_player_danger else R.color.tv_player_text
                 val iconColor = if (danger) R.color.tv_player_danger else R.color.tv_player_text_muted
-                val action = if (danger) TvModalAction.DANGER else TvModalAction.SECONDARY
-                if (holder.tvAction != action) {
-                    holder.itemView.applyTvModalRow(action)
-                    holder.tvAction = action
+                holder.binding.contextOptionTitle.apply {
+                    isDuplicateParentStateEnabled = true
+                    setTextColor(tvModalRowInk(context.getColor(titleColor)))
                 }
-                holder.binding.contextOptionTitle.setTextColor(context.getColor(titleColor))
-                holder.binding.contextOptionIcon.imageTintList = ColorStateList.valueOf(context.getColor(iconColor))
+                holder.binding.contextOptionIcon.apply {
+                    isDuplicateParentStateEnabled = true
+                    imageTintList = tvModalRowInk(context.getColor(iconColor))
+                }
             }
         }
     }

@@ -38,7 +38,8 @@ class TvStartupTest {
         assertFalse(xml(application.resolve("app/src/main/AndroidManifest.xml")).names("category")
             .any { it.endsWith("LAUNCHER") })
         val activity = tvCode.resolve("ui/MainActivity.kt").readText()
-        assertTrue("startOnHome = intent.action == Intent.ACTION_MAIN" in activity)
+        assertTrue("intentRoute = intent.sectionRoute()" in activity)
+        assertFalse("startOnHome" in activity)
     }
 
     @Test
@@ -52,7 +53,7 @@ class TvStartupTest {
         assertEquals(parent["android:windowBackground"], homeTheme["android:windowSplashScreenBackground"])
         assertEquals("@android:color/transparent", homeTheme["android:windowSplashScreenAnimatedIcon"])
         assertEquals("@null", homeTheme["android:windowAnimationStyle"])
-        assertEquals("#070A10", tvResources.resources("color")["tv_cinema_window"])
+        assertEquals("#080A0F", tvResources.resources("color")["tv_cinema_window"])
         assertEquals("#080A0F", xml(shared.resolve("res/values/tv_player_palette.xml")).resources("color")["tv_player_onyx"])
 
         val aliases = xml(shared.resolve("res/values-television/launch_window.xml")).resources("item")
@@ -70,9 +71,14 @@ class TvStartupTest {
         val activities = xml(tv.resolve("AndroidManifest.xml")).names("activity")
         assertFalse(activities.any { it.endsWith("OnboardingActivity") })
         val screen = tvCode.resolve("ui/nativeview/TvMainView.kt").readText()
-        assertTrue("if (startOnHome) TvRoute.Home" in screen)
+        assertTrue("show(initialTvRoute(saved?.getString(RouteKey), intentRoute))" in screen)
+        assertFalse("TvSettings.initialRoute" in screen)
         val activity = tvCode.resolve("ui/MainActivity.kt").readText()
         assertTrue("setContentView(mainView)" in activity)
+        assertTrue("intentRoute = intent.sectionRoute()" in activity)
+        assertTrue("override fun onNewIntent(intent: Intent)" in activity)
+        assertTrue("mainView.navigate(intent.sectionRoute() ?: TvRoute.Home)" in activity)
+        assertTrue("mainView.dispatchLibraryBackKey(event)" in activity)
         assertFalse("SplashScreen" in screen)
         assertFalse("WhatsNewDialog" in screen)
         val model = tvCode.resolve("viewmodel/MainActivityViewModel.kt").readText()

@@ -23,7 +23,7 @@
 
 package org.videolan.vlc.gui
 
-import org.videolan.vlc.gui.tv.glass.TvAmbientBackdropView
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import android.content.Intent
 import android.os.Bundle
 import android.view.Menu
@@ -147,9 +147,8 @@ class SecondaryActivity : ContentActivity(), IDialogManager {
     }
 
     private fun installTvStorageNavigation(content: View) {
-        TvAmbientBackdropView.install(this)
         findViewById<View>(R.id.coordinator).apply {
-            background = null
+            background = InfuseSurfaceDrawables(context).canvas()
             setPaddingRelative(storagePx(TvStorageSafeInset), storagePx(28), storagePx(TvStorageSafeInset), 0)
         }
         val appBar = findViewById<AppBarLayout>(R.id.appbar)

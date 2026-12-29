@@ -111,7 +111,8 @@ internal class LocalSidecarAndNfoScanner(
             }
         }
         val exact = readNfo(current.named("$stem.nfo"))
-        val isTv = parsed.isTv || exact?.isTv == true || current.named("tvshow.nfo") != null
+        val isTv = exact?.isTv ?: (parsed.isTv ||
+            (directory.videoCount == 1 && current.named("tvshow.nfo") != null))
         val series: KodiNfo?
         val seriesEntries: Map<String, List<SidecarEntry>>
         if (isTv) {
@@ -140,14 +141,19 @@ internal class LocalSidecarAndNfoScanner(
             episodeMetadata.copy(title = parsed.title.takeIf(String::isNotBlank), originalTitle = null,
                 year = null, imdbId = null, tmdbId = null, episodeTitle = episodeMetadata.title)
         } else episodeMetadata.fillFrom(movie?.metadata ?: PosterMetadata())
-        val posters = images(current, listOf("$stem-poster", "poster", "folder", "cover", stem)) +
-            references(exact?.poster.orEmpty() + movie?.poster.orEmpty(), current, newerThan) +
-            references(series?.poster.orEmpty(), seriesEntries, newerThan) +
-            if (seriesEntries.isNotEmpty() && seriesEntries !== current) images(seriesEntries, listOf("poster", "folder", "cover")) else emptyList()
-        val backdrops = images(current, listOf("$stem-fanart", "fanart", "backdrop", "background")) +
-            references(exact?.backdrop.orEmpty() + movie?.backdrop.orEmpty(), current, newerThan) +
-            references(series?.backdrop.orEmpty(), seriesEntries, newerThan) +
-            if (seriesEntries.isNotEmpty() && seriesEntries !== current) images(seriesEntries, listOf("fanart", "backdrop", "background")) else emptyList()
+        // Only the matching sidecar and the item's own NFO can identify artwork in a shared directory.
+        val allowFolderArt = directory.videoCount == 1 && current.named(filename) != null
+        fun artwork(
+            exactStems: List<String>, explicit: List<String>, show: List<String>, generic: List<String>,
+        ) = images(current, exactStems) + references(explicit, current, newerThan) +
+            if (allowFolderArt) references(show, seriesEntries, newerThan) + images(current, generic) +
+                (if (seriesEntries !== current) images(seriesEntries, generic) else emptyList())
+            else emptyList()
+        val posters = artwork(listOf("$stem-poster", stem), exact?.poster.orEmpty() + movie?.poster.orEmpty(),
+            series?.poster.orEmpty(), listOf("poster", "folder", "cover"))
+        val backdrops = artwork(listOf("$stem-fanart", "$stem-backdrop", "$stem-background"),
+            exact?.backdrop.orEmpty() + movie?.backdrop.orEmpty(), series?.backdrop.orEmpty(),
+            listOf("fanart", "backdrop", "background"))
         (posters + backdrops).forEach { versions.add("${it.location.substringAfterLast('/')}:${it.revision}") }
         base.copy(revision = base.revision.copy(sidecars = posterHash(versions.joinToString("\n"))),
             metadata = metadata, posterOptions = posters.distinct(), backdropOptions = backdrops.distinct(),

@@ -33,8 +33,9 @@ import org.videolan.tools.setGone
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.DialogTimePickerBinding
 import org.videolan.vlc.gui.helpers.TalkbackUtil
-import org.videolan.vlc.gui.applyTvActionChrome
-import org.videolan.vlc.gui.applyTvFocusRing
+import org.videolan.vlc.gui.TvModalAction
+import org.videolan.vlc.gui.applyTvModalAction
+import org.videolan.vlc.gui.applyTvModalCheckBox
 
 abstract class PickTimeFragment : PlaybackBottomSheetDialogFragment(), View.OnClickListener, View.OnFocusChangeListener {
 
@@ -72,16 +73,16 @@ abstract class PickTimeFragment : PlaybackBottomSheetDialogFragment(), View.OnCl
         binding.timPicTitle.setText(getTitle())
         arrayOf(binding.timPic0, binding.timPic1, binding.timPic2, binding.timPic3, binding.timPic4, binding.timPic5, binding.timPic6, binding.timPic7, binding.timPic8, binding.timPic9, binding.timPic00, binding.timPic30, binding.timPicDelete, binding.timPicOk).forEach {
             it.setOnClickListener(this)
-            if (useCinemaTvDialog) it.applyTvActionChrome()
+            if (useCinemaTvDialog) it.applyTvModalAction()
             else it.onFocusChangeListener = this
         }
 
         binding.timPicDeleteCurrent.setOnClickListener(this)
         binding.timPicDeleteCurrent.visibility = if (showDeleteCurrent()) View.VISIBLE else View.GONE
         if (useCinemaTvDialog) {
-            binding.timPicDeleteCurrent.applyTvActionChrome()
-            binding.timPicWaitCheckbox.applyTvFocusRing()
-            binding.timPicResetCheckbox.applyTvFocusRing()
+            binding.timPicDeleteCurrent.applyTvModalAction(TvModalAction.DANGER)
+            binding.timPicWaitCheckbox.applyTvModalCheckBox()
+            binding.timPicResetCheckbox.applyTvModalCheckBox()
         } else binding.timPicDeleteCurrent.onFocusChangeListener = this
 
         mTextColor = binding.timPicTimetojump.currentTextColor
