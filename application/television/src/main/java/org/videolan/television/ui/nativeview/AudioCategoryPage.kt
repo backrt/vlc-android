@@ -1,5 +1,6 @@
 package org.videolan.television.ui.nativeview
 
+import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -8,6 +9,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
@@ -39,6 +41,25 @@ import org.videolan.vlc.util.ThumbnailsProvider
 import org.videolan.vlc.viewmodels.PlaylistModel
 import org.videolan.vlc.viewmodels.mobile.AlbumSongsViewModel
 
+internal class AudioCategoryHeader(
+    context: Context, cover: ImageView, title: CharSequence, summary: TextView,
+) : LinearLayout(context) {
+    val controls = context.audioControlStrip()
+
+    init {
+        gravity = Gravity.CENTER_VERTICAL
+        allowCinemaFocusOverflow()
+        addView(cover, LayoutParams(context.dp(104), context.dp(104)))
+        addView(LinearLayout(context).apply {
+            orientation = VERTICAL
+            allowCinemaFocusOverflow()
+            addView(context.cinemaText(title, 29f).apply { maxLines = 1 }, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(summary, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) })
+            addView(controls, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }, LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = context.dp(20) })
+    }
+}
+
 internal class AudioCategoryPage(
     private val activity: AudioCategoryActivity,
     private val item: MediaLibraryItem,
@@ -57,7 +78,7 @@ internal class AudioCategoryPage(
     private var tracksLoading = true
     private var albumsLoading: LoadState = LoadState.Loading
     private val playlist = PlaylistModel.get(activity)
-    val view = CinemaToolPage(activity, item.title.orEmpty(), clock = true)
+    val view = CinemaToolPage(activity, item.title.orEmpty(), clock = true).apply { background = null }
     private val cover = activity.mediaArtwork(when (item) {
         is Artist -> R.drawable.ic_artist_big
         is Genre -> R.drawable.ic_genre_big
@@ -77,40 +98,31 @@ internal class AudioCategoryPage(
     private val activeSelection get() = if (showAlbums) albumFocus else trackFocus
 
     init {
-        val controls = LinearLayout(activity).apply {
-            val circle = activity.dp(44)
+        val header = AudioCategoryHeader(activity, cover, item.title.orEmpty(), summary)
+        header.controls.apply {
             addMediaControl(play)
             addMediaControl(activity.mediaCircleButton(R.drawable.ic_shuffle, R.string.shuffle_play) {
                 MediaUtils.playTracks(activity, item, 0, shuffle = true)
-            }, circle)
+            })
             addMediaControl(activity.mediaCircleButton(R.drawable.ic_tv_list_append, R.string.insert_next) {
                 if (tracks.isNotEmpty()) MediaUtils.insertNext(activity, tracks.toTypedArray())
-            }, circle)
+            })
             addMediaControl(activity.mediaCircleButton(R.drawable.ic_tv_list_playnext, R.string.append) {
                 if (tracks.isNotEmpty()) MediaUtils.appendMedia(activity, tracks)
-            }, circle)
+            })
             addMediaControl(activity.mediaCircleButton(R.drawable.ic_addtoplaylist, R.string.add_to_playlist) {
                 if (tracks.isNotEmpty()) activity.addToPlaylist(tracks.toTypedArray(), SavePlaylistDialog.KEY_NEW_TRACKS)
-            }, circle)
+            })
             if (item is Playlist) addMediaControl(activity.mediaCircleButton(R.drawable.ic_delete, R.string.delete) {
                 ConfirmDeleteDialog.newInstance(arrayListOf(item)).apply { setListener(this@AudioCategoryPage.activity::finish) }
                     .show(activity.supportFragmentManager, "category_delete")
-            }, circle)
+            })
             for (index in 0 until childCount) getChildAt(index).mediaVerticalFocus(
                 up = view.back::requestCinemaNativeFocus, down = { if (hasAlbums) tabs.focusSelected() else enterList() },
             )
         }
         view.back.mediaVerticalFocus(down = play::requestCinemaNativeFocus)
-        view.addView(LinearLayout(activity).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(cover, LinearLayout.LayoutParams(activity.dp(104), activity.dp(104)))
-            addView(LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(activity.cinemaText(item.title.orEmpty(), 29f).apply { maxLines = 1 }, lineParams(0))
-                addView(summary, lineParams(4))
-                addView(controls, lineParams(8))
-            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = activity.dp(20) })
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        view.addView(header, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         if (hasAlbums) {
             view.addView(CinemaTabHeader(activity, tabs, showTrack = false), LinearLayout.LayoutParams(MATCH_PARENT, activity.dp(CinemaTabHeaderStyle.HeightDp)).apply {
                 marginStart = activity.dp(4)
@@ -167,19 +179,19 @@ internal class AudioCategoryPage(
             loadArtwork = { albums[it.key]?.catalogArtwork(false) }
         }
         view.addView(FrameLayout(activity).apply {
+            allowCinemaFocusOverflow()
             addView(trackRows, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(albumGrid, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
+                allowCinemaFocusOverflow(8)
                 addView(state, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 addView(retry, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
             addOnLayoutChangeListener { _, l, _, r, _, oldL, _, oldR, _ ->
                 if (r - l != oldR - oldL) {
-                    val width = (r - l - activity.dp(8)).coerceAtLeast(1)
-                    trackRows.configure(1, width, 0, activity.dp(5), activity.dp(4), activity.dp(8))
-                    trackRows.sizeCells(width, activity.dp(54), focusableBounds = true)
+                    trackRows.sizeAudioRows(r - l, heightDp = 54, gapDp = 5, topDp = 10)
                     albumGrid.sizeMediaPage(r - l, cards = true, wide = false)
                 }
             }
@@ -240,7 +252,6 @@ internal class AudioCategoryPage(
         state.putInt("category_album_index", albumFocus.memory.position)
     }
 
-    private fun lineParams(top: Int) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = activity.dp(top) }
     private fun focusAboveList() = if (hasAlbums) tabs.focusSelected() else play.requestCinemaNativeFocus()
     private fun enterList() = activeSelection.enter() || (retry.isShown && retry.requestCinemaNativeFocus()) || dock.focusEntry()
     private fun enterOrHeader() = activeSelection.enter() || focusAboveList()
@@ -276,7 +287,7 @@ internal class AudioCategoryPage(
                 if (section != null) add(CinemaNativeRow("section:$key", section, heading = true))
                 add(CinemaNativeRow(key, tvAudioTitle(track.uri.encodedPath, track.title), track.artistName,
                     value = track.length.takeIf { it > 0 }?.let(::audioTime), icon = R.drawable.ic_song_big,
-                    artKey = track.artworkMrl, highlighted = index == playingIndex, focusStroke = 3f,
+                    artKey = track.artworkMrl, highlighted = index == playingIndex,
                     badges = if (index == playingIndex) listOf(R.drawable.ic_play_tv) else emptyList()))
             }
         }

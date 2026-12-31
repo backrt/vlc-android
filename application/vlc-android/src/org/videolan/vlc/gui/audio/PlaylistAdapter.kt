@@ -215,7 +215,12 @@ class PlaylistAdapter(private val player: IPlayer, private val useTvDrawer: Bool
     override fun onItemDismiss(position: Int) {
         model?.let {
             val media = getItemByPosition(position)
-            val message = String.format(AppContextProvider.appResources.getString(R.string.remove_playlist_item), media.title)
+            val context = when (player) {
+                is Fragment -> player.requireContext()
+                is Activity -> player
+                else -> AppContextProvider.appContext
+            }
+            val message = context.getString(R.string.remove_playlist_item, media.title)
             val originalPosition = it.getOriginalPosition(position)
             if (player is Fragment) {
                 UiTools.snackerWithCancel(player.requireActivity(), message, overAudioPlayer = true, action = {}) {

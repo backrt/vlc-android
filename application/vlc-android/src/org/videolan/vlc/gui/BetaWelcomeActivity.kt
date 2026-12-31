@@ -1,12 +1,12 @@
 package org.videolan.vlc.gui
 
 import android.os.Bundle
-import androidx.appcompat.app.AppCompatActivity
+import org.videolan.resources.LocalizedActivity
 import androidx.databinding.DataBindingUtil
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.ActivityBetaWelcomeBinding
 
-class BetaWelcomeActivity : AppCompatActivity() {
+class BetaWelcomeActivity : LocalizedActivity() {
 
     private lateinit var binding: ActivityBetaWelcomeBinding
 

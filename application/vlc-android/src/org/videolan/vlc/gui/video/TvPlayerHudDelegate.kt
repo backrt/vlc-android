@@ -2,12 +2,15 @@ package org.videolan.vlc.gui.video
 
 import android.graphics.Color
 import android.net.Uri
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.lifecycle.Observer
 import org.videolan.libvlc.interfaces.IMedia
@@ -15,9 +18,11 @@ import org.videolan.medialibrary.Tools
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
 import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.glass.TvDialogBlurHelper
 import org.videolan.vlc.getAllTracks
 import org.videolan.vlc.gui.tv.infuse.InfuseCodecBadgeRow
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.TvFocusRingController
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import org.videolan.vlc.gui.view.TvEdgeBump
 import org.videolan.vlc.gui.view.TvEdgeDirection
@@ -28,7 +33,8 @@ import org.videolan.vlc.media.Progress
 import org.videolan.vlc.util.LocaleUtil
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
+import org.videolan.resources.AppContextProvider
+import org.videolan.vlc.gui.tvUiInflater
 
 internal const val TvHudControlInk = 0xD1FFFFFF.toInt()
 
@@ -45,18 +51,24 @@ internal class TvPlayerHudDelegate(
     private val title = root.findViewById<TextView>(R.id.tv_hud_title)
     private val specs = root.findViewById<TextView>(R.id.tv_hud_specs)
     private val badges = InfuseCodecBadgeRow(context)
+    private val pauseDimVeil = root.findViewById<View>(R.id.tv_hud_pause_dim_veil)
+    private val centerPlayEmblem = root.findViewById<View>(R.id.tv_hud_center_play_emblem)
+    private val pausedBadge = root.findViewById<TextView>(R.id.tv_hud_paused_badge)
     private val endTime = root.findViewById<TextView>(R.id.tv_hud_end_time)
     private val elapsed = root.findViewById<TextView>(R.id.tv_hud_elapsed)
     private val remaining = root.findViewById<TextView>(R.id.tv_hud_remaining)
     private val hint = root.findViewById<TextView>(R.id.tv_hud_panel_hint)
     private val panel = root.findViewById<TvPlayerInfusePanel>(R.id.tv_infuse_panel)
+    private val panelBackdrop = TvDialogBlurHelper.attach(player, root, video = true).apply { isVisible = false }
     private val chrome = intArrayOf(R.id.tv_hud_top_scrim, R.id.tv_hud_bottom_scrim, R.id.tv_hud_header, R.id.tv_hud_bottom)
         .map { root.findViewById<View>(it) }
     private val shortcuts = intArrayOf(R.id.tv_hud_audio, R.id.tv_hud_subtitles, R.id.tv_hud_speed,
         R.id.tv_hud_aspect, R.id.tv_hud_stats, R.id.tv_hud_options).map { root.findViewById<View>(it) }
     private val controls = listOf(rewind, play, forward) + shortcuts
+    private val hudFocus = TvHudFocus(player.window, play, root.findViewById(R.id.tv_hud_bottom),
+        canFocus = player.overlayDelegate::canFocusTvControls)
     private val edgeKeys = TvEdgeKeys()
-    private val endFormatter = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val endFormatter = SimpleDateFormat("HH:mm", AppContextProvider.effectiveLocale)
     private val progressObserver = Observer<Progress> { refresh() }
     private val refreshTracks = Runnable { refresh(includeTracks = true) }
     private val fadeHint = Runnable { hint.animate().alpha(0f).setDuration(350L).start() }
@@ -68,7 +80,6 @@ internal class TvPlayerHudDelegate(
     private var details = TvPlaybackDetails()
     private var chapterTitle = Int.MIN_VALUE
     private var panelTrigger: View? = null
-    private var returnFocusId = View.NO_ID
     private var showedHint = false
 
     val isVisible get() = root.isVisible
@@ -77,7 +88,8 @@ internal class TvPlayerHudDelegate(
     init {
         panel.bind(player)
         root.findViewById<LinearLayout>(R.id.tv_hud_metadata).addView(badges, 0,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { marginEnd = context.drawerPx(8) })
         hint.background = InfuseSurfaceDrawables(context).playbackPanel()
         seekBar.onSeekBy = ::seekBy
         seekBar.setOnClickListener { player.doPlayPause() }
@@ -109,16 +121,15 @@ internal class TvPlayerHudDelegate(
         }
     }
 
-    fun returnToOptions() {
-        returnFocusId = R.id.tv_hud_options
-    }
-
-    fun show(service: PlaybackService) {
+    fun show(service: PlaybackService, restoreOptions: Boolean) {
         val wasVisible = isVisible
         if (!wasVisible) {
             root.isVisible = true
+            hudFocus.setActive(true)
             detailsDirty = true
             chapterTitle = Int.MIN_VALUE
+            // Observing progress can trigger refresh() synchronously.
+            if (restoreOptions) root.findViewById<View>(R.id.tv_hud_options).requestDrawerFocus()
         }
         if (observedService !== service) {
             stopObserving()
@@ -126,14 +137,24 @@ internal class TvPlayerHudDelegate(
             service.playlistManager.player.progress.observe(player, progressObserver)
         }
         refresh()
-        if (!wasVisible) {
-            if (root.findViewById<View>(returnFocusId)?.requestDrawerFocus() != true) focusControls()
-            returnFocusId = View.NO_ID
-            if (!showedHint) {
-                showedHint = true
-                hint.alpha = 1f
-                root.postDelayed(fadeHint, 3_000L)
-            }
+        if (!wasVisible && !showedHint && !player.overlayDelegate.isTvPlaybackPaused) {
+            showedHint = true
+            hint.alpha = 1f
+            root.postDelayed(fadeHint, 3_000L)
+        }
+    }
+
+    /** The ViewStub has already been consumed. Replace only its HUD, including the tab labels. */
+    fun relocalize(): TvPlayerHudDelegate {
+        val parent = root.parent as ViewGroup
+        val index = parent.indexOfChild(root)
+        val replacement = player.tvUiInflater().inflate(R.layout.player_tv_hud, parent, false) as ConstraintLayout
+        hide()
+        parent.removeViewAt(index)
+        parent.addView(replacement, index, root.layoutParams)
+        return TvPlayerHudDelegate(player, replacement).also {
+            it.showedHint = showedHint
+            it.opening = opening
         }
     }
 
@@ -144,7 +165,10 @@ internal class TvPlayerHudDelegate(
         root.removeCallbacks(refreshTracks)
         dismissHint()
         seekBar.clearPreview()
+        TvFocusRingController.suppressHandoffDrawing(root)
         root.isVisible = false
+        hudFocus.setActive(false)
+        setPauseVisible(false)
         panel.close(animateClose = false)
         setChromeVisible(true)
         panelTrigger = null
@@ -162,6 +186,7 @@ internal class TvPlayerHudDelegate(
         dismissHint()
         seekBar.clearPreview()
         panel.open(entry, details, opening)
+        setPauseVisible(false)
         setChromeVisible(false)
     }
 
@@ -169,18 +194,34 @@ internal class TvPlayerHudDelegate(
         if (!isPanelVisible) return false
         setChromeVisible(true)
         panel.close(animateClose = true)
-        if (panelTrigger?.takeIf(::canFocusControl)?.requestDrawerFocus() != true) focusControls()
+        panelTrigger?.takeIf(::canFocusControl)?.requestDrawerFocus()
         panelTrigger = null
         refresh()
         return true
     }
 
     private fun setChromeVisible(show: Boolean) {
+        panelBackdrop.isVisible = !show
         chrome.forEach { it.isVisible = show }
     }
 
-    fun focusControls() {
-        if (!isPanelVisible && !play.requestDrawerFocus()) controls.firstOrNull(::canFocusControl)?.requestDrawerFocus()
+    private fun setPauseVisible(show: Boolean) {
+        if (centerPlayEmblem.isVisible == show) return
+        centerPlayEmblem.animate().cancel()
+        pauseDimVeil.isVisible = show
+        pausedBadge.isVisible = show
+        centerPlayEmblem.isVisible = show
+        if (show) {
+            dismissHint()
+            centerPlayEmblem.alpha = 0f
+            centerPlayEmblem.animate().alpha(1f).setDuration(150L).start()
+        }
+    }
+
+    fun ensureFocus() = hudFocus.ensureFocus()
+
+    private fun focusControls() {
+        if (!canFocusControl(play) || !play.requestDrawerFocus()) controls.firstOrNull(::canFocusControl)?.requestDrawerFocus()
     }
 
     fun interceptDpad(event: KeyEvent): Boolean = edgeKeys.intercept(event) { direction ->
@@ -272,7 +313,9 @@ internal class TvPlayerHudDelegate(
         val time = if (opening) 0L else service.getTime().coerceAtLeast(0L)
         val canSeek = !opening && service.isSeekable && length > 0L
         val canPreview = canSeek && media?.type != MediaWrapper.TYPE_STREAM
-        val playing = service.isPlaying
+        val paused = !opening && player.overlayDelegate.isTvPlaybackPaused
+        val playing = !paused && service.isPlaying
+        setPauseVisible(paused && !isPanelVisible)
         seekBar.update(time, length, canSeek, canPreview)
         if (!opening && length > 0L && chapterTitle != service.titleIdx) {
             chapterTitle = service.titleIdx
@@ -284,15 +327,12 @@ internal class TvPlayerHudDelegate(
         if (length > 0L) remaining.setTextIfChanged("−" + Tools.millisToString((length - time).coerceAtLeast(0L)))
         rewind.isEnabled = canSeek
         forward.isEnabled = canSeek
-        rewind.alpha = if (canSeek) 1f else .4f
-        forward.alpha = rewind.alpha
         val playDescription = player.getText(if (playing) R.string.pause else R.string.play)
         if (play.contentDescription != playDescription) {
             play.setImageResource(if (playing) R.drawable.ic_pause_player else R.drawable.ic_play_player)
             play.contentDescription = playDescription
         }
         play.isEnabled = service.isPausable
-        play.alpha = if (play.isEnabled) 1f else .4f
         title.setTextIfChanged(media?.title.orEmpty())
 
         val rate = service.rate
@@ -312,14 +352,16 @@ internal class TvPlayerHudDelegate(
             detailsDirty = false
             details = readDetails(service, media)
             badges.setBadges(tvResolutionBadge(details.width, details.height), details.videoCodec)
+            badges.children.filterIsInstance<TextView>().forEach {
+                it.minimumHeight = pausedBadge.layoutParams.height
+                it.gravity = Gravity.CENTER
+            }
             val summary = listOfNotNull(details.audioFormat, details.subtitleName).joinToString(" · ")
-            (specs.layoutParams as LinearLayout.LayoutParams).apply {
-                marginStart = if (badges.isVisible && summary.isNotEmpty()) context.drawerPx(10) else 0
-            }.also { specs.layoutParams = it }
             specs.setTextIfChanged(summary)
         }
         val snapshot = if (opening || media == null) TvPlaybackDetails(media?.title.orEmpty(), media?.uri) else details
         panel.refresh(snapshot, opening, includeTracks || mediaChanged || refreshDetails)
+        ensureFocus()
     }
 
     private fun readDetails(service: PlaybackService, media: MediaWrapper): TvPlaybackDetails {

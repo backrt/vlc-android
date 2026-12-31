@@ -1,17 +1,17 @@
 package org.videolan.television.ui.preferences
 
+import org.videolan.vlc.gui.tv.infuse.TvThemeManager
 import android.app.Activity
 import android.content.Context
 import android.text.InputType
 import android.widget.SeekBar
 import org.videolan.television.ui.nativeview.CinemaNativeRow
 import org.videolan.television.ui.nativeview.CinemaStyle
-import org.videolan.television.ui.nativeview.CinemaToggleRow
 import org.videolan.television.ui.nativeview.CinemaToolDialog
 import org.videolan.television.ui.nativeview.cinemaSeekBar
 import org.videolan.television.ui.nativeview.cinemaText
 import org.videolan.television.ui.nativeview.editCinemaText
-import org.videolan.vlc.R
+import org.videolan.tools.KEY_SET_LOCALE
 import org.videolan.television.R as TvR
 
 internal fun Context.nativeSettingsRow(item: SettingItem, provider: SettingsProvider): CinemaNativeRow {
@@ -21,8 +21,11 @@ internal fun Context.nativeSettingsRow(item: SettingItem, provider: SettingsProv
         is SettingItem.Toggle -> row.copy(subtitle = provider.getSummary(item), checked = provider.getBooleanValue(item))
         is SettingItem.Action -> row.copy(subtitle = provider.getSummary(item))
         is SettingItem.Options -> {
+            if (item.key == KEY_SET_LOCALE) return row.copy(subtitle = provider.getSummary(item))
             val current = provider.getStringValue(item)
-            row.copy(subtitle = item.entries.getOrNull(item.entryValues.indexOf(current)) ?: current)
+            val label = item.entries.getOrNull(item.entryValues.indexOf(current)) ?: current
+            if (item.key == TvThemeManager.KEY) row.copy(subtitle = getString(TvR.string.tv_theme_summary), value = label, emphasizeValue = true)
+            else row.copy(subtitle = label)
         }
         is SettingItem.MultiOptions -> {
             val values = provider.getStringSetValue(item)
@@ -56,22 +59,6 @@ internal val InputKind.androidInputType: Int
 internal fun Activity.editSettingsItem(item: SettingItem, provider: SettingsProvider, restoreFocus: () -> Unit) {
     val title = getText(item.title)
     when (item) {
-        is SettingItem.Toggle -> {
-            val dialog = CinemaToolDialog(this, title)
-            provider.getSummary(item)?.takeIf { it.isNotBlank() }?.let {
-                dialog.add(dialog.context.cinemaText(it, color = CinemaStyle.Muted), 12)
-            }
-            val checked = provider.getBooleanValue(item)
-            val label = if (checked) R.string.tv_options_on else R.string.tv_options_off
-            val toggle = CinemaToggleRow(dialog.context, getText(label)) {
-                dialog.dismiss()
-                provider.updateBooleanSetting(this, item, !checked)
-            }
-            toggle.bind(checked)
-            dialog.add(toggle, 12)
-            dialog.actions()
-            dialog.show(toggle, restoreFocus)
-        }
         is SettingItem.Options -> {
             val dialog = CinemaToolDialog(this, title)
             val current = provider.getStringValue(item)
@@ -129,6 +116,6 @@ internal fun Activity.editSettingsItem(item: SettingItem, provider: SettingsProv
             }
             dialog.show(slider, restoreFocus)
         }
-        is SettingItem.Header, is SettingItem.Color, is SettingItem.Action -> Unit
+        is SettingItem.Header, is SettingItem.Color, is SettingItem.Action, is SettingItem.Toggle -> Unit
     }
 }

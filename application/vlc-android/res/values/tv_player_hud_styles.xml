@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="tv_player_control_focus_stroke">2.5dp</dimen>
+    <dimen name="tv_player_control_focus_stroke">4dp</dimen>
     <dimen name="tv_player_tab_radius">20dp</dimen>
     <dimen name="tv_player_tab_label_padding">8dp</dimen>
     <dimen name="tv_player_tab_label_lift">2dp</dimen>

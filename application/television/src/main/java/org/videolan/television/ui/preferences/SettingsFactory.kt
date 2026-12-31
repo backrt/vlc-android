@@ -24,9 +24,12 @@
 
 package org.videolan.television.ui.preferences
 
+import org.videolan.vlc.gui.tv.infuse.TvTheme
+import org.videolan.vlc.gui.tv.infuse.TvThemeManager
 import android.content.Context
 import android.os.Build
 import android.graphics.Color
+import org.videolan.resources.util.hasRemoteAccessWebApp
 import org.videolan.television.update.AppUpdater
 import org.videolan.tools.*
 import org.videolan.vlc.R
@@ -54,7 +57,7 @@ object SettingsFactory {
      * @return A list of [SettingCategory].
      */
     fun createSettings(context: Context): List<SettingCategory> {
-        return listOf(
+        return listOfNotNull(
             createSearchCategory(),
             createGeneralCategory(context),
             createUiCategory(context),
@@ -62,7 +65,7 @@ object SettingsFactory {
             createSubtitlesCategory(context),
             createAudioCategory(context),
             createParentalControlCategory(),
-            createRemoteAccessCategory(context),
+            if (context.hasRemoteAccessWebApp()) createRemoteAccessCategory(context) else null,
             createAdvancedCategory(context)
         )
     }
@@ -495,6 +498,17 @@ object SettingsFactory {
         title = R.string.interface_prefs_screen,
         icon = R.drawable.ic_ui,
         items = listOf(
+            SettingItem.Options(
+                key = TvThemeManager.KEY,
+                title = org.videolan.television.R.string.tv_theme_title,
+                summary = org.videolan.television.R.string.tv_theme_summary,
+                entries = listOf(
+                    context.getString(org.videolan.television.R.string.tv_theme_default),
+                    context.getString(org.videolan.television.R.string.tv_theme_light),
+                ),
+                entryValues = listOf(TvTheme.DARK.name, TvTheme.LIGHT.name),
+                defaultValue = TvTheme.DARK.name,
+            ),
             SettingItem.Toggle(
                 key = PREF_TV_UI,
                 title = R.string.tv_ui_title,
@@ -815,7 +829,7 @@ object SettingsFactory {
                 key = KEY_ENABLE_VERBOSE_MODE,
                 title = R.string.enable_verbose_mode,
                 summary = R.string.enable_verbose_mode_summary,
-                defaultValue = true
+                defaultValue = false
             ),
             SettingItem.Action(
                 key = KEY_ACTION_DEBUG_LOGS,

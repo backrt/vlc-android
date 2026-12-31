@@ -64,10 +64,13 @@ import org.videolan.tools.VIDEO_HUD_TIMEOUT
 import org.videolan.tools.coerceInOrDefault
 import org.videolan.tools.readableString
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.insetTvModalScroll
 import org.videolan.vlc.gui.video.VideoPlayerActivity
 import org.videolan.vlc.gui.tvUiConfiguration
 import org.videolan.vlc.gui.view.drawerPx
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.view.drawerRowChrome
 
 class PreferencesVideoControls : BasePreferenceFragment(), SharedPreferences.OnSharedPreferenceChangeListener  {
@@ -98,38 +101,57 @@ class PreferencesVideoControls : BasePreferenceFragment(), SharedPreferences.OnS
 
     override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> {
         if (!inTvDrawer) return super.onCreateAdapter(preferenceScreen)
-        return object : PreferenceGroupAdapter(preferenceScreen) {
-            override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
-                super.onBindViewHolder(holder, position)
-                val row = holder.itemView
-                val context = row.context
-                val category = getItem(position) is PreferenceCategory
-                if (!category) {
-                    row.drawerRowChrome()
-                    row.isFocusable = getItem(position)?.isSelectable == true && row.isEnabled
-                    (row.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = context.drawerPx(6)
+        return TvDrawerAdapter(preferenceScreen)
+    }
+
+    internal class TvDrawerAdapter(screen: PreferenceScreen) : PreferenceGroupAdapter(screen) {
+        override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
+            super.onBindViewHolder(holder, position)
+            val row = holder.itemView
+            val context = row.context
+            val preference = getItem(position) ?: return
+            val category = preference is PreferenceCategory
+            val palette = context.tvPalette
+            if (!category) {
+                // Re-evaluate dependencies on every AndroidX rebind, including recycled rows.
+                row.isEnabled = preference.isEnabled && preference.isSelectable
+                row.drawerRowChrome()
+                row.isFocusable = row.isEnabled
+                (row.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = context.drawerPx(InfuseTokens.MENU_ROW_GAP_DP)
+            }
+            val title = holder.findViewById(android.R.id.title) as? TextView
+            val summary = holder.findViewById(android.R.id.summary) as? TextView
+            title?.textSize = if (category) 14f else 16f
+            summary?.textSize = 13f
+            fun updateInk(focused: Boolean) {
+                title?.setTextColor(when {
+                    category -> context.getColor(R.color.tv_player_copper)
+                    !row.isEnabled -> palette.disabledPrimary
+                    focused -> palette.focusOuter
+                    else -> palette.primary
+                })
+                summary?.setTextColor(when {
+                    !category && !row.isEnabled -> palette.disabledSecondary
+                    focused -> palette.focusOuter
+                    else -> palette.secondary
+                })
+            }
+            updateInk(row.isFocused && !category)
+            if (!category) {
+                val lift = row.onFocusChangeListener
+                row.onFocusChangeListener = View.OnFocusChangeListener { view, focused ->
+                    updateInk(focused)
+                    lift?.onFocusChange(view, focused)
                 }
-                val title = holder.findViewById(android.R.id.title) as? TextView
-                val summary = holder.findViewById(android.R.id.summary) as? TextView
-                title?.textSize = if (category) 14f else 16f
-                summary?.textSize = 13f
-                fun updateInk(focused: Boolean) {
-                    title?.setTextColor(when {
-                        category -> context.getColor(R.color.tv_player_copper)
-                        focused -> InfuseTokens.INK_DARK
-                        else -> InfuseTokens.TEXT_PRIMARY
-                    })
-                    summary?.setTextColor(if (focused) InfuseTokens.INK_DARK_SECONDARY else InfuseTokens.TEXT_SECONDARY)
-                }
-                updateInk(row.isFocused && !category)
-                if (!category) {
-                    val lift = row.onFocusChangeListener
-                    row.onFocusChangeListener = View.OnFocusChangeListener { view, focused ->
-                        updateInk(focused)
-                        lift?.onFocusChange(view, focused)
-                    }
-                }
-                (holder.findViewById(android.R.id.checkbox) as? SwitchCompat)?.isFocusable = false
+            }
+            (holder.findViewById(android.R.id.checkbox) as? SwitchCompat)?.apply {
+                isFocusable = false
+                isEnabled = row.isEnabled
+                val surfaces = InfuseSurfaceDrawables(context)
+                thumbTintList = surfaces.switchThumb(context.getColor(R.color.tv_player_text_muted),
+                    context.getColor(R.color.tv_player_copper))
+                trackTintList = surfaces.switchTrack(context.getColor(R.color.tv_player_glass_focus),
+                    context.getColor(R.color.tv_player_glass_pressed))
             }
         }
     }
@@ -178,6 +200,7 @@ class PreferencesVideoControls : BasePreferenceFragment(), SharedPreferences.OnS
             view.background = null
             listView.background = null
             listView.itemAnimator = null
+            listView.insetTvModalScroll()
             setDivider(null)
         }
     }

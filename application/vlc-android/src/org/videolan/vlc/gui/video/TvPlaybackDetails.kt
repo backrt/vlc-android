@@ -2,6 +2,7 @@ package org.videolan.vlc.gui.video
 
 import android.net.Uri
 import java.util.Locale
+import org.videolan.resources.AppContextProvider
 import org.videolan.tools.displayLocation
 
 internal class TvPlaybackDetails(
@@ -76,4 +77,4 @@ internal fun tvCodecBadge(codec: String?): String? {
 }
 
 internal fun tvRateLabel(rate: Float): String =
-    String.format(Locale.getDefault(), if (rate * 10f % 1f < .001f) "%.1f×" else "%.2f×", rate)
+    String.format(AppContextProvider.effectiveLocale, if (rate * 10f % 1f < .001f) "%.1f×" else "%.2f×", rate)

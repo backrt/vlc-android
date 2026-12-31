@@ -17,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.StartActivity
 import org.videolan.vlc.databinding.DialogExtDeviceBinding
 import org.videolan.vlc.gui.TvModalAction
@@ -67,7 +68,7 @@ class DeviceDialog : DialogFragment() {
         return context.tvModalColumn().apply {
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_storage)
-                imageTintList = ColorStateList.valueOf(context.getColor(R.color.tv_player_copper))
+                imageTintList = ColorStateList.valueOf(context.tvPalette.ink(context.getColor(R.color.tv_player_copper)))
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(context.drawerPx(48), context.drawerPx(48)).apply {

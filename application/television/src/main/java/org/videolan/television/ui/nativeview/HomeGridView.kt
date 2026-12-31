@@ -1,5 +1,6 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import android.content.Context
 import android.graphics.Rect
 import android.graphics.Typeface
@@ -64,11 +65,11 @@ internal fun <T> mergeUpNext(resume: List<T>, recent: List<T>, limit: Int, key: 
 internal data class HomeFavoriteTile(val section: TvSection, val preset: TilePreset, val title: Int, val icon: Int)
 
 internal val homeFavoriteTiles = listOf(
-    HomeFavoriteTile(TvSection.ALL_LIBRARY, TilePreset.LIBRARY, R.string.tv_section_all_library, R.drawable.ic_playlist),
-    HomeFavoriteTile(TvSection.MOVIES, TilePreset.MOVIES, R.string.tv_home_movies, R.drawable.ic_play),
-    HomeFavoriteTile(TvSection.SOURCES, TilePreset.FILES, R.string.tv_section_files_nas, R.drawable.ic_folder),
-    HomeFavoriteTile(TvSection.MUSIC, TilePreset.MUSIC, R.string.tv_home_music_albums, R.drawable.ic_menu_audio),
-    HomeFavoriteTile(TvSection.STREAM, TilePreset.STREAM, R.string.tv_section_network_streams, R.drawable.ic_stream_add),
+    HomeFavoriteTile(TvSection.ALL_LIBRARY, TilePreset.LIBRARY, R.string.tv_section_all_library, R.drawable.ic_infuse_tile_all_media),
+    HomeFavoriteTile(TvSection.MOVIES, TilePreset.MOVIES, R.string.tv_home_movies, R.drawable.ic_infuse_tile_movies),
+    HomeFavoriteTile(TvSection.SOURCES, TilePreset.FILES, R.string.tv_section_files_nas, R.drawable.ic_infuse_tile_files_nas),
+    HomeFavoriteTile(TvSection.MUSIC, TilePreset.MUSIC, R.string.tv_home_music_albums, R.drawable.ic_infuse_tile_music),
+    HomeFavoriteTile(TvSection.STREAM, TilePreset.STREAM, R.string.tv_section_network_streams, R.drawable.ic_infuse_tile_streams),
 )
 
 internal fun homeAdjacentPosition(position: Int, itemCount: Int, direction: TvEdgeDirection): Int? =
@@ -105,8 +106,18 @@ internal class HomeGridView(
     private val homeAdapter = HomeGridAdapter()
     private var latest = emptyMap<String, HomeShelf>()
     private var rememberedShelf: String? = null
-    private var pendingFocus: HomeFocusTarget? = null
-    private var pendingLayoutPosition = RecyclerView.NO_POSITION
+    private data class RowRequest(val target: HomeFocusTarget, val smooth: Boolean, val column: Int?)
+    private var pendingFocus: RowRequest? = null
+
+    // A smooth selection can be several key presses ahead of the attached focus.
+    internal val logicalTargetRow: Int
+        get() {
+            val rows = homeAdapter.currentList
+            val target = pendingFocus?.target?.row
+            if (target != null) rows.indexOfFirst { it.key == target }.takeIf { it >= 0 }?.let { return it }
+            return focusedChild?.let(::getChildAdapterPosition)?.takeIf { it in rows.indices }
+                ?: rows.indexOfFirst { it.key == rememberedShelf }.takeIf { it >= 0 } ?: selectedPosition
+        }
     private var ready = false
     private var hasUserNavigated = false
     private var focusedBadges: Pair<String, List<String>>? = null
@@ -149,8 +160,8 @@ internal class HomeGridView(
 
     fun onUserNavigated() {
         hasUserNavigated = true
-        // A late adapter/layout callback must never undo a newer remote action.
-        if (pendingFocus != null) cancelFocusRequest()
+        // Cancel a late startup/restore only. Repeats must advance the in-flight row.
+        if (pendingFocus?.smooth == false) cancelFocusRequest()
     }
 
     fun focusFirst() = requestRow(HomeFocusTarget(firstCard = true))
@@ -175,7 +186,6 @@ internal class HomeGridView(
 
     fun cancelFocusRequest() {
         pendingFocus = null
-        pendingLayoutPosition = RecyclerView.NO_POSITION
         removeCallbacks(retryFocus)
     }
 
@@ -206,12 +216,15 @@ internal class HomeGridView(
         super.onDetachedFromWindow()
     }
 
-    private fun requestRow(target: HomeFocusTarget): Boolean {
+    private fun requestRow(target: HomeFocusTarget, smooth: Boolean = false): Boolean {
         if (!isShown || ready && latest.isEmpty()) return false
-        cancelFocusRequest()
-        pendingFocus = target
-        // Resolve an attached card during the key down. Only a missing row/card needs
-        // the adapter, attachment or layout callbacks to finish the handoff.
+        val row = homeAdapter.currentList.firstOrNull { it.key == target.row }
+        val column = when {
+            target.firstCard -> 0
+            row == null -> null
+            else -> memory.lane(row.key).columnIn(row.shelf.cards)
+        }
+        pendingFocus = RowRequest(target, smooth, column)
         retryPendingFocus()
         return true
     }
@@ -223,7 +236,8 @@ internal class HomeGridView(
     }
 
     private fun retryPendingFocus() {
-        val target = pendingFocus ?: return
+        val request = pendingFocus ?: return
+        val target = request.target
         if (!isShown || !hasWindowFocus() || isComputingLayout || hasPendingAdapterUpdates()) return
         val rows = homeAdapter.currentList
         if (rows.isEmpty()) {
@@ -234,20 +248,20 @@ internal class HomeGridView(
             return
         }
         val position = rows.indexOfFirst { it.key == target.row }.coerceAtLeast(0)
-        var holder = findViewHolderForAdapterPosition(position) as? HomeRowHolder
-        if (pendingLayoutPosition != position && homeRowNeedsAlignment(holder?.itemView, height, target.coldStart)) {
-            pendingLayoutPosition = position
-            // An attached row can still be clipped by the viewport. Bring it into view before entering its shelf.
-            if (selectedPosition == position) setSelectedPosition(position, 1)
-            setSelectedPosition(position, 0)
-            holder = findViewHolderForAdapterPosition(position) as? HomeRowHolder
+        val holder = findViewHolderForAdapterPosition(position) as? HomeRowHolder
+        if (request.smooth) {
+            // An attached card drives FOCUS_SCROLL_ALIGNED itself. Retarget an existing
+            // position scroller too, otherwise its onStop can reclaim the old row.
+            if (holder == null || layoutManager?.isSmoothScrolling == true) {
+                if (selectedPosition != position && !isLayoutRequested) setSelectedPositionSmooth(position)
+                return
+            }
+        } else if (selectedPosition != position && homeRowNeedsAlignment(holder?.itemView, height, target.coldStart)) {
+            setSelectedPosition(position)
         }
         val grid = holder?.grid ?: return
-        when (grid.focusCard(target.firstCard)) {
-            CinemaFocusAttempt.Focused -> {
-                if (selectedPosition != position) selectedPosition = position
-                cancelFocusRequest()
-            }
+        when (grid.focusCard(target.firstCard, request.column, request.smooth)) {
+            CinemaFocusAttempt.Focused -> cancelFocusRequest()
             CinemaFocusAttempt.WaitingForLayout -> Unit
             CinemaFocusAttempt.Unavailable -> cancelFocusRequest()
         }
@@ -257,15 +271,14 @@ internal class HomeGridView(
         if (direction.horizontal) return false // The inner Leanback grid owns both horizontal edges.
         if (!hasFocus()) return false
         val rows = homeAdapter.currentList.map(HomeShelf::key)
-        val position = focusedChild?.let(::getChildAdapterPosition)
-            ?.takeUnless { it == RecyclerView.NO_POSITION }
-            ?: rows.indexOf(rememberedShelf).takeIf { it >= 0 } ?: selectedPosition
+        val position = logicalTargetRow
         val focusDirection = if (direction == TvEdgeDirection.Up) View.FOCUS_UP else View.FOCUS_DOWN
-        homeVerticalFocusTarget(rows, position, focusDirection)?.let { return requestRow(it) }
+        homeVerticalFocusTarget(rows, position, focusDirection)?.let { return requestRow(it, smooth = true) }
 
-        cancelFocusRequest()
-        return if (direction == TvEdgeDirection.Up) handleCinemaEdge(CinemaGridEdge.Top, direction, onTop)
+        val handled = if (direction == TvEdgeDirection.Up) handleCinemaEdge(CinemaGridEdge.Top, direction, onTop)
         else handleCinemaEdge(CinemaGridEdge.Bottom, direction, onBottom)
+        if (!hasFocus()) cancelFocusRequest()
+        return handled
     }
 
     private inner class HomeGridAdapter : ListAdapter<HomeShelf, HomeRowHolder>(HomeGridDiff) {
@@ -292,7 +305,7 @@ internal class HomeGridView(
             clipChildren = false
             clipToPadding = false
         }
-        private val title = context.cinemaText(size = 19f, color = 0xEBFFFFFF.toInt()).apply {
+        private val title = context.cinemaText(size = 19f, color = if (context.tvPalette.isLight) context.tvPalette.primary else 0xEBFFFFFF.toInt()).apply {
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -341,6 +354,7 @@ internal class HomeGridView(
             hint.text = item.hint
             hint.visibility = if (item.hint == null) View.GONE else View.VISIBLE
             showHeader(item.headerFor(selection.key))
+            grid.entryColumn = { pendingFocus?.takeIf { it.target.row == key }?.column }
             grid.onFocusLayoutChanged = ::scheduleFocus
             grid.onCardFocus = { card, focused ->
                 latest[key]?.let {

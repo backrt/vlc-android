@@ -1220,10 +1220,10 @@
         <item quantity="other">Tieto položky už sú v playliste \"%s\".</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 z vybraných položiek už je v playliste \"%s\".</item>
-        <item quantity="few">%d z vybraných položiek už sú v playliste \"%s\".</item>
-        <item quantity="many">%d z vybraných položiek už je v playliste \"%s\".</item>
-        <item quantity="other">%d z vybraných položiek už je v playliste \"%s\".</item>
+        <item quantity="one">%1$d z vybraných položiek už je v playliste \"%2$s\".</item>
+        <item quantity="few">%1$d z vybraných položiek už sú v playliste \"%2$s\".</item>
+        <item quantity="many">%1$d z vybraných položiek už je v playliste \"%2$s\".</item>
+        <item quantity="other">%1$d z vybraných položiek už je v playliste \"%2$s\".</item>
     </plurals>
     <string name="official_website">Oficiálna webová stránka</string>
     <string name="view_online">Zobraziť online</string>

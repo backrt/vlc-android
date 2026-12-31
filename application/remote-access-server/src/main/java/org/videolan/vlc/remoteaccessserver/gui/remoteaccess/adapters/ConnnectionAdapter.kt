@@ -24,12 +24,13 @@
 
 package org.videolan.vlc.remoteaccessserver.gui.remoteaccess.adapters
 
-import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
-import android.os.Build
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.view.updatePaddingRelative
 import androidx.recyclerview.widget.RecyclerView
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import org.videolan.vlc.remoteaccessserver.RemoteAccessServer
 import org.videolan.vlc.remoteaccessserver.databinding.RemoteAccessConnectionItemBinding
 import org.videolan.vlc.R as VlcR
@@ -44,11 +45,11 @@ class ConnnectionAdapter(
         val binding = RemoteAccessConnectionItemBinding.inflate(layoutInflater, parent, false)
         if (tv) {
             val context = parent.context
-            binding.root.background = TvFrostedGlass.drawable(context, focusable = true)
             binding.root.isFocusable = true
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) binding.root.defaultFocusHighlightEnabled = false
+            binding.root.styleInfuseControl(normalColor = 0, cornerDp = 14f, scale = InfuseTokens.WIDE_ROW_SCALE)
             binding.root.updatePaddingRelative(start = (16 * context.resources.displayMetrics.density).toInt())
-            binding.connectionTitle.setTextColor(context.getColor(VlcR.color.tv_player_text_muted))
+            binding.connectionTitle.isDuplicateParentStateEnabled = true
+            binding.connectionTitle.setTextColor(InfuseSurfaceDrawables.controlText(context, context.getColor(VlcR.color.tv_player_text_muted)))
         }
         return ViewHolder(binding)
     }

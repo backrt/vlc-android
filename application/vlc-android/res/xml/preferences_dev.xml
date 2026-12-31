@@ -5,7 +5,7 @@
                                       android:title="@string/developer_prefs_category">
     <CheckBoxPreference
             app:singleLineTitle="false"
-            android:defaultValue="true"
+            android:defaultValue="false"
             android:key="enable_verbose_mode"
             android:summary="@string/enable_verbose_mode_summary"
             android:title="@string/enable_verbose_mode"/>

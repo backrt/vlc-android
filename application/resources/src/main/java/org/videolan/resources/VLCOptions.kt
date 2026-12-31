@@ -108,7 +108,7 @@ object VLCOptions {
             val timeStreching = pref.getBoolean(KEY_ENABLE_TIME_STRETCHING_AUDIO, timeStrechingDefault)
             val subtitlesEncoding = pref.getString(KEY_SUBTITLE_TEXT_ENCODING, "") ?: ""
             val frameSkip = pref.getBoolean(KEY_ENABLE_FRAME_SKIP, false)
-            val verboseMode = pref.getBoolean(KEY_ENABLE_VERBOSE_MODE, true)
+            val verboseMode = BuildConfig.DEBUG || pref.getBoolean(KEY_ENABLE_VERBOSE_MODE, false)
             val castingAudioOnly = pref.getBoolean(KEY_CASTING_AUDIO_ONLY, false)
 
             var deblocking = -1
@@ -201,7 +201,7 @@ object VLCOptions {
             options.add(if (AndroidUtil.isMarshMallowOrLater) "file_crypt,none" else "file_plaintext,none")
             options.add("--keystore-file")
             options.add(File(context.getDir("keystore", Context.MODE_PRIVATE), "file").absolutePath)
-            options.add(if (verboseMode) "-vv" else "-v")
+            if (verboseMode) options.add("-vv")
             // fixme comment temporarily
             if (!isVLC4()) {
                 if (pref.getBoolean(KEY_CASTING_PASSTHROUGH, false))

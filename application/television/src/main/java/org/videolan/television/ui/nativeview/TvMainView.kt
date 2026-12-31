@@ -1,5 +1,6 @@
 package org.videolan.television.ui.nativeview
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Typeface
@@ -33,7 +34,9 @@ import org.videolan.television.showcase.TvShowcaseCatalog
 import org.videolan.television.showcase.TvShowcaseCatalogProvider
 import org.videolan.television.showcase.showSelection
 import kotlinx.coroutines.flow.StateFlow
+import org.videolan.television.ui.AudioDestination
 import org.videolan.television.ui.MainActivity
+import org.videolan.television.ui.VideoDestination
 import org.videolan.television.ui.SearchActivity
 import org.videolan.television.ui.MainDestination
 import org.videolan.television.ui.TvRoute
@@ -52,6 +55,7 @@ import org.videolan.vlc.gui.tv.glass.TvGlassLevel
 import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.view.TvEdgeBump
 import org.videolan.vlc.gui.view.TvEdgeDirection
 import org.videolan.vlc.viewmodels.PlaylistModel
@@ -78,26 +82,33 @@ internal inline fun TvRoute.handleSectionBack(
     return true
 }
 
-internal class LibraryBackKey {
-    private var pressed = false
-
-    fun down(route: TvRoute?, repeatCount: Int): Boolean {
-        if (repeatCount == 0) pressed = route == TvRoute.AllLibrary
-        return pressed
-    }
-
-    fun up(route: TvRoute?, cancelled: Boolean, goBack: () -> Unit): Boolean {
-        if (!pressed) return false
-        pressed = false
-        if (!cancelled && route == TvRoute.AllLibrary) goBack()
-        return true
-    }
-}
-
 internal inline fun restoreTvHomeFocus(
     restoreShortcut: () -> Boolean,
     restorePane: () -> Boolean,
 ) = restoreShortcut() || restorePane()
+
+/** Home and section titles share the same space, leaving the remote's focus order unchanged. */
+internal class TvMainHeading(context: Context) : TextView(context) {
+    init {
+        isFocusable = false
+        isClickable = false
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        includeFontPadding = false
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        setTextColor(context.tvPalette.primary)
+        compoundDrawableTintList = ColorStateList.valueOf(currentTextColor)
+        compoundDrawablePadding = context.dp(10)
+    }
+
+    fun bind(route: TvRoute) {
+        val home = route == TvRoute.Home
+        setText(if (home) R.string.app_name_full else route.titleRes)
+        textSize = if (home) 22f else 24f
+        typeface = if (home) Typeface.create("sans-serif-medium", Typeface.NORMAL) else Typeface.DEFAULT_BOLD
+        setCompoundDrawablesRelativeWithIntrinsicBounds(if (home) R.drawable.tv_home_mark else 0, 0, 0, 0)
+    }
+}
 
 internal class TvMainView(
     private val activity: MainActivity,
@@ -112,23 +123,12 @@ internal class TvMainView(
     private val provider = ViewModelProvider(activity)
     private val showcase = MutableStateFlow<TvShowcaseCatalog>(EmptyShowcaseCatalog)
     private val sources by lazy { activity.watchCinemaSources() }
-    private val pageHost = FrameLayout(context)
+    private val pageHost = FrameLayout(context).apply { allowCinemaFocusOverflow() }
     private val pages = mutableMapOf<TvRoute, CinemaPane>()
     private val surfaces = InfuseSurfaceDrawables(context)
     private val focusedState = intArrayOf(android.R.attr.state_focused)
-    private val tint = ColorStateList(
-        arrayOf(focusedState, intArrayOf()),
-        intArrayOf(InfuseTokens.INK_DARK, InfuseTokens.TEXT_SECONDARY),
-    )
-    private val mark = ImageView(context).apply {
-        setImageResource(R.drawable.cinevault_mark)
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-    private val heading = TextView(context).apply {
-        setTypeface(typeface, Typeface.BOLD)
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-    }
+    private val tint = InfuseSurfaceDrawables.controlText(context, InfuseTokens.TEXT_SECONDARY)
+    private val heading = TvMainHeading(context)
     private val homeButton = TextView(context).apply {
         val arrow = resources.getDrawable(R.drawable.ic_arrow_back, context.theme).mutate().apply {
             isAutoMirrored = true
@@ -143,7 +143,7 @@ internal class TvMainView(
         setSingleLine(true)
         gravity = Gravity.CENTER
         setPaddingRelative(context.dp(12), 0, context.dp(12), 0)
-        configureAction(focusSurface(surfaces.whiteFocusBar(999f), surfaces.ghostPill())) { returnToHome() }
+        configureAction(focusSurface(surfaces.focusBar(999f), surfaces.ghostPill())) { returnToHome() }
     }
     private val search = toolbarIcon(R.drawable.ic_search, R.string.search) {
         activity.startActivity(Intent(activity, SearchActivity::class.java))
@@ -161,7 +161,7 @@ internal class TvMainView(
     }
     private val clock = TextClock(context).apply {
         textSize = 14f
-        setTextColor(InfuseTokens.TEXT_SECONDARY)
+        setTextColor(context.tvPalette.secondary)
         gravity = Gravity.CENTER
         isFocusable = false
     }
@@ -172,9 +172,8 @@ internal class TvMainView(
         clipChildren = false
         clipToPadding = false
         setPaddingRelative(context.dp(InfuseTokens.SCREEN_MARGIN_H), 0, context.dp(InfuseTokens.SCREEN_MARGIN_H), 0)
-        addView(mark, LinearLayout.LayoutParams(context.dp(24), context.dp(24)))
-        addView(homeButton, LinearLayout.LayoutParams(WRAP_CONTENT, actionSize))
-        addView(heading, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = gap })
+        addView(homeButton, LinearLayout.LayoutParams(WRAP_CONTENT, actionSize).apply { marginEnd = gap })
+        addView(heading, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         addView(search, LinearLayout.LayoutParams(actionSize, actionSize).apply { marginStart = gap })
         addView(settingsArea, LinearLayout.LayoutParams(actionSize, actionSize).apply { marginStart = gap })
         addView(clock, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT).apply { marginStart = gap })
@@ -190,7 +189,10 @@ internal class TvMainView(
     private var restoreHomeShortcut = saved?.getString(HomeShortcutKey)?.let { name ->
         TvSection.entries.firstOrNull { it.name == name }
     }
-    private val libraryBackKey = LibraryBackKey()
+    val back = TvMainBackHandler(
+        activity, { currentRoute }, ::dismissOverlayOrNavigate,
+        restoreHome = { active?.focusContent() == true || focusToolbar() },
+    )
     private var preferredTool: View = search
     private val navKeys = mutableSetOf<Int>()
     private var deferredFocus: (() -> Unit)? = ::focusPaneEntry
@@ -233,6 +235,7 @@ internal class TvMainView(
                         snack?.dismiss()
                         snack = message?.let { Snackbar.make(this@TvMainView, it.message, Snackbar.LENGTH_SHORT).apply {
                             view.background = TvFrostedGlass.drawable(context, TvGlassLevel.MODAL, 16f)
+                            setTextColor(context.tvPalette.primary)
                         }.also(Snackbar::show) }
                     }
                 }
@@ -251,6 +254,7 @@ internal class TvMainView(
         super.onWindowFocusChanged(hasWindowFocus)
         if (!hasWindowFocus) {
             navKeys.clear()
+            back.cancelKey()
         } else {
             val focus = deferredFocus
             deferredFocus = null
@@ -274,19 +278,13 @@ internal class TvMainView(
         return super.dispatchKeyEvent(event)
     }
 
-    fun dispatchLibraryBackKey(event: KeyEvent): Boolean {
-        if (event.keyCode != KeyEvent.KEYCODE_BACK) return false
-        return when (event.action) {
-            KeyEvent.ACTION_DOWN -> libraryBackKey.down(currentRoute, event.repeatCount)
-            KeyEvent.ACTION_UP -> libraryBackKey.up(currentRoute, event.isCanceled) { handleBack() }
-            else -> false
+    private fun dismissOverlayOrNavigate(route: TvRoute): Boolean {
+        if (storageDialog?.isShowing == true) return true
+        if (route == TvRoute.Home && snack?.isShown == true) {
+            snack?.dismiss()
+            return true
         }
-    }
-
-    fun handleBack(): Boolean {
-        val paneHandled = active?.back() == true
-        if (currentRoute?.handleSectionBack(paneHandled, libraryCategory, ::navigate) == true) return true
-        return paneHandled || (!nav.hasFocus() && focusToolbar())
+        return route.handleSectionBack(active?.back() == true, libraryCategory, ::navigate)
     }
 
     fun saveState(out: Bundle) {
@@ -296,9 +294,12 @@ internal class TvMainView(
     }
 
     fun release() {
+        back.dismiss()
         storageDialog?.dismiss()
         snack?.dismiss()
         pages.values.forEach(CinemaPane::release)
+        pages.clear()
+        pageHost.removeAllViews()
     }
 
     private fun openSection(section: TvSection) {
@@ -326,6 +327,15 @@ internal class TvMainView(
         else {
             show(route)
             focusWhenReady(::focusPaneEntry)
+        }
+    }
+
+    // A launcher shortcut names a specific tab even when an existing pane remembers another one.
+    fun selectShortcutTab() {
+        when (val pane = active) {
+            is MoviesPaneView -> pane.selectFilter(VideoDestination.Videos.ordinal)
+            is MusicPaneView -> pane.selectFilter(AudioDestination.Albums.ordinal)
+            is SourcesPaneView -> pane.selectFilter(0)
         }
     }
 
@@ -393,7 +403,7 @@ internal class TvMainView(
         isClickable = true
         setOnClickListener { action() }
         setOnFocusChangeListener { view, focused ->
-            InfuseFocusAnimator.applyPillLift(view, focused, scale = 1.06f)
+            InfuseFocusAnimator.applyPillLift(view, focused)
             if (focused && rememberTool) preferredTool = view
         }
     }
@@ -406,13 +416,14 @@ internal class TvMainView(
         val inset = context.dp(10)
         setPadding(inset, inset, inset, inset)
         configureAction(
-            focusSurface(surfaces.whiteCircle(), surfaces.ghostCircle(InfuseTokens.TOOL_SURFACE)),
+            focusSurface(surfaces.focusCircle(), surfaces.ghostCircle(InfuseTokens.TOOL_SURFACE)),
             rememberTool = true, action = action,
         )
     }
 
     private fun show(route: TvRoute) {
         if (route == currentRoute) return
+        back.dismiss()
         libraryCategory = null
         val old = active
         val next = pages.getOrPut(route) {
@@ -435,11 +446,8 @@ internal class TvMainView(
             else -> ambient::isIdle
         }
         val home = !route.showsHomeButton
-        mark.visibility = if (home) VISIBLE else GONE
         homeButton.visibility = if (home) GONE else VISIBLE
-        heading.setText(if (home) R.string.app_name else route.titleRes)
-        heading.textSize = if (home) 20f else 24f
-        heading.setTextColor(if (home) 0xE6FFFFFF.toInt() else InfuseTokens.TEXT_PRIMARY)
+        heading.bind(route)
         next.setCinemaPageActive(true)
         (next as? HomePaneView)?.enter()
     }
@@ -482,6 +490,7 @@ internal class TvMainView(
 
     private fun showStorage(path: String?) {
         if (path == null || storageDialog?.isShowing == true || activity.isFinishing) return
+        back.dismiss()
         val uuid = FileUtils.getFileNameFromPath(path)
         val device = FileUtils.getStorageTag(uuid) ?: uuid
         val restore = findFocus()

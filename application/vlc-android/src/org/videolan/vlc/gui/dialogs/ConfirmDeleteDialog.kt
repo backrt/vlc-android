@@ -21,6 +21,7 @@
  */
 package org.videolan.vlc.gui.dialogs
 
+import android.content.res.Resources
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -146,7 +147,7 @@ class ConfirmDeleteDialog : VLCBottomSheetDialogFragment() {
                 when {
                     nbFiles == 0 -> resources.getQuantityString(R.plurals.confirm_delete_folders, nbFolders, nbFolders)
                     nbFolders == 0 -> resources.getQuantityString(R.plurals.confirm_delete_files, nbFiles, nbFiles)
-                    else -> getString(R.string.confirm_delete_folders_and_files)
+                    else -> resources.mixedDeleteMessage(nbFolders, nbFiles)
                 }
 
             }
@@ -191,3 +192,6 @@ class ConfirmDeleteDialog : VLCBottomSheetDialogFragment() {
         return true
     }
 }
+
+internal fun Resources.mixedDeleteMessage(folders: Int, files: Int): String =
+    getString(R.string.confirm_delete_folders_and_files, folders, files)

@@ -9,21 +9,32 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.ColorRes
+import androidx.recyclerview.widget.RecyclerView
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.infuse.tvPalette
+import org.videolan.vlc.gui.applyTvModalAction
 import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.TvFocusRingController
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import kotlin.math.roundToInt
 
 internal fun Context.drawerPx(dp: Int): Int = (dp * resources.displayMetrics.density).roundToInt()
 
-internal fun ViewGroup.insetTvDrawerRows() {
-    clipChildren = false
-    clipToPadding = false
-    setPaddingRelative(context.drawerPx(6), context.drawerPx(8), context.drawerPx(6), context.drawerPx(8))
+internal fun ViewGroup.insetTvDrawerRows(horizontalDp: Int = 12) {
+    if (this is RecyclerView || this is ScrollView) {
+        clipTvScrollViewport()
+    } else {
+        clipChildren = false
+        clipToPadding = false
+    }
+    val horizontal = context.drawerPx(horizontalDp)
+    val vertical = context.drawerPx(8)
+    setPaddingRelative(horizontal, vertical, horizontal, vertical)
 }
 
 internal fun Context.drawerText(
@@ -33,12 +44,13 @@ internal fun Context.drawerText(
 ): TextView = TextView(this).apply {
     this.text = text
     textSize = size
-    setTextColor(context.getColor(color))
+    setTextColor(context.tvPalette.ink(context.getColor(color)))
 }
 
 internal fun View.drawerFocusRing() {
     if (Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
-    foreground = context.getDrawable(R.drawable.tv_drawer_focus)
+    TvFocusRingController.radius(this, context.drawerPx(18).toFloat())
+    if (Build.VERSION.SDK_INT >= 23) foreground = InfuseSurfaceDrawables(context).cardFocusOutline(18f)
 }
 
 internal fun View.drawerRowChrome() {
@@ -51,7 +63,7 @@ internal fun View.drawerRowChrome() {
     }
 }
 
-internal fun Context.drawerButton(text: CharSequence, size: Float = 16f, onClick: () -> Unit): TextView =
+internal fun Context.drawerButton(text: CharSequence, size: Float = 16f, modal: Boolean = false, onClick: () -> Unit): TextView =
     drawerText(text, size).apply {
         gravity = Gravity.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -62,7 +74,7 @@ internal fun Context.drawerButton(text: CharSequence, size: Float = 16f, onClick
         isFocusable = true
         id = View.generateViewId()
         if (Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
-        styleInfuseControl(normalColor = InfuseTokens.TOOL_SURFACE)
+        if (modal) applyTvModalAction() else styleInfuseControl(normalColor = InfuseTokens.TOOL_SURFACE)
         setOnClickListener { onClick() }
     }
 

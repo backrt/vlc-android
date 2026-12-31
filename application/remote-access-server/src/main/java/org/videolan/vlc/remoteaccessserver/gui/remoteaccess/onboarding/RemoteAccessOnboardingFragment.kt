@@ -24,16 +24,18 @@
 
 package org.videolan.vlc.remoteaccessserver.gui.remoteaccess.onboarding
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.TextView
 import android.view.accessibility.AccessibilityEvent
 import androidx.fragment.app.Fragment
+import androidx.core.view.allViews
 import org.videolan.tools.Settings
 import org.videolan.vlc.gui.applyTvModalAction
 import org.videolan.vlc.gui.tvUiInflater
-import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
 import org.videolan.vlc.remoteaccessserver.R
 import org.videolan.vlc.util.isTalkbackIsEnabled
 
@@ -51,17 +53,21 @@ abstract class RemoteAccessOnboardingFragment: Fragment() {
         if (!Settings.showTvUi) return
         val body = requireView()
         body.background = null
+        val palette = body.context.tvPalette
+        if (palette.isLight) body.allViews.filterIsInstance<TextView>().forEach {
+            if (it.id != R.id.otpDevice && it.id != R.id.otpBrowser) it.setTextColor(palette.primary)
+        }
         (getDefaultViewForTalkback() as TextView).apply {
             textSize = 30f
-            setTextColor(context.getColor(R.color.tv_player_text))
+            setTextColor(palette.primary)
         }
         body.findViewById<TextView>(R.id.textView)?.apply {
             textSize = 17f
-            setTextColor(context.getColor(R.color.tv_player_text_muted))
+            setTextColor(palette.ink(context.getColor(R.color.tv_player_text_muted)))
         }
         body.findViewById<View>(R.id.browser_link)?.let { if (it.isClickable) it.applyTvModalAction() }
         listOf(R.id.medialibrary, R.id.files, R.id.playback).forEach {
-            body.findViewById<View>(it)?.background = InfuseSurfaceDrawables(body.context).groupedPanel(14f)
+            body.findViewById<View>(it)?.styleInfusePanel(14f)
         }
     }
 

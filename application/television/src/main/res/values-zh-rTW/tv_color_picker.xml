@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_picker_background">字幕背景色</string>
+    <string name="tv_picker_shadow">字幕陰影色</string>
+    <string name="tv_picker_outline">字幕描邊色</string>
+    <string name="tv_picker_recommended">推薦顏色</string>
+    <string name="tv_picker_palette">調色盤</string>
+    <string name="tv_picker_preview">即時預覽</string>
+    <string name="tv_picker_sample">末班渡輪就要開了。\n我們還來得及。</string>
+    <string name="tv_picker_previous">原色</string>
+    <string name="tv_picker_new">新顏色</string>
+    <string name="tv_tool_restore_default">還原預設值</string>
+</resources>

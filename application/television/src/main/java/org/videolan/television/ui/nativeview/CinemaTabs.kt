@@ -1,5 +1,7 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.content.Context
@@ -9,7 +11,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.KeyEvent
@@ -21,7 +22,7 @@ import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
 import org.videolan.vlc.gui.view.TvEdgeBump
 import org.videolan.vlc.gui.view.TvEdgeDirection
 
-internal enum class CinemaTabSurface { SelectedPill, FocusedPill, FocusedHighlight }
+internal enum class CinemaTabSurface { SelectedPill, FocusedPill }
 
 internal data class CinemaTabAppearance(
     val text: Int,
@@ -41,8 +42,7 @@ internal enum class CinemaTabLevel(
     Secondary(14f, 9, 6, 2.5f, 0f, 0f);
 
     fun appearance(selected: Boolean, focused: Boolean) = when {
-        focused && this == Primary -> CinemaTabAppearance(CinemaStyle.Canvas, surface = CinemaTabSurface.FocusedPill)
-        focused -> CinemaTabAppearance(CinemaStyle.Focus, surface = CinemaTabSurface.FocusedHighlight)
+        focused -> CinemaTabAppearance(CinemaStyle.Focus, surface = CinemaTabSurface.FocusedPill)
         selected -> CinemaTabAppearance(
             CinemaStyle.Text, CinemaStyle.Accent, if (this == Primary) CinemaTabSurface.SelectedPill else null,
         )
@@ -53,6 +53,7 @@ internal enum class CinemaTabLevel(
 private class CinemaTabView(
     context: Context, label: CharSequence, private val level: CinemaTabLevel, private val infuse: Boolean,
 ) : TextView(context) {
+    private val palette = context.tvPalette
     private val indicator = Paint(Paint.ANTI_ALIAS_FLAG)
     private val focused = level.appearance(selected = false, focused = true)
     private val selected = level.appearance(selected = true, focused = false)
@@ -78,24 +79,23 @@ private class CinemaTabView(
             addState(idleState, tabBackground(idle.surface))
         }
         setTextColor(ColorStateList(
-            arrayOf(focusedState, selectedState, idleState), intArrayOf(focused.text, selected.text, idle.text),
+            arrayOf(focusedState, selectedState, idleState), intArrayOf(palette.ink(focused.text), palette.ink(selected.text), palette.ink(idle.text)),
         ))
         val horizontalPadding = context.dp(level.paddingDp)
         setPaddingRelative(horizontalPadding, 0, horizontalPadding, 0)
         useCinemaFocus()
         if (infuse) {
-            styleInfuseControl(normalColor = Color.TRANSPARENT, scale = 1.03f)
+            styleInfuseControl(normalColor = Color.TRANSPARENT, scale = InfuseTokens.TAB_SCALE)
             setTextColor(ColorStateList(
                 arrayOf(focusedState, selectedState, idleState),
-                intArrayOf(InfuseTokens.INK_DARK, InfuseTokens.TEXT_PRIMARY, InfuseTokens.TEXT_SECONDARY),
+                intArrayOf(palette.focusOuter, palette.primary, palette.secondary),
             ))
         }
     }
 
     private fun tabBackground(surface: CinemaTabSurface?) = when (surface) {
         CinemaTabSurface.SelectedPill -> CinemaStyle.button(context, 30f, accent = true)
-        CinemaTabSurface.FocusedPill -> CinemaStyle.solid(context, CinemaStyle.Text, 30f)
-        CinemaTabSurface.FocusedHighlight -> InsetDrawable(context.cinemaHeaderFocus(), 0, context.dp(3), 0, context.dp(3))
+        CinemaTabSurface.FocusedPill -> InfuseSurfaceDrawables(context).focusBar(999f)
         null -> ColorDrawable(Color.TRANSPARENT)
     }
 
@@ -108,7 +108,7 @@ private class CinemaTabView(
             else -> idle
         }
         val color = appearance.underline ?: return
-        indicator.color = color
+        indicator.color = palette.ink(color)
         val density = resources.displayMetrics.density
         val inset = width * level.indicatorSideInsetFraction
         val bottom = height - level.indicatorBottomInsetDp * density
@@ -193,7 +193,7 @@ internal fun Context.cinemaIconButton(icon: Int, label: Int, click: () -> Unit) 
     setOnClickListener { click() }
     backgroundTintList = null
     background = CinemaStyle.button(context, 30f, focusable = true)
-    imageTintList = TvFrostedGlass.buttonText()
+    imageTintList = TvFrostedGlass.buttonText(context)
 }
 
 internal fun Int.cinemaDirection(): TvEdgeDirection? = when (this) {

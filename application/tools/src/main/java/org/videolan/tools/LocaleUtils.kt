@@ -1,10 +1,11 @@
 package org.videolan.tools
 
-import android.annotation.TargetApi
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Build
+import android.os.LocaleList
 import java.util.Locale
 import java.util.TreeMap
 
@@ -79,66 +80,37 @@ object LocaleUtils {
         return LocalePair(finalLocaleEntries.toTypedArray(), finalLocaleEntryValues.toTypedArray())
     }
 
+    /** The process default may already be overridden by the app. */
+    @Suppress("DEPRECATION")
+    fun systemLocale(): Locale = Resources.getSystem().configuration.let {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) it.locales[0] else it.locale
+    }
+
     fun getLocaleFromString(string: String): Locale {
+        val tag = string.trim().replace('_', '-')
+        return if (tag.isEmpty()) systemLocale() else Locale.forLanguageTag(tag)
+    }
 
-        /**
-         * See [android.content.res.AssetManager.getLocales]
-         */
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            return Locale.forLanguageTag(string)
+    /** Only the application locale owner should change process-wide formatting defaults. */
+    fun syncProcessLocale(locale: Locale, followSystem: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val locales = if (followSystem) Resources.getSystem().configuration.locales else LocaleList(locale)
+            LocaleList.setDefault(locales)
+        } else {
+            Locale.setDefault(locale)
         }
-
-        //Best effort on determining the locale
-
-        val separators = arrayOf("_", "-")
-
-        for (separator in separators) {
-            //see if there is a language and a country
-            if (string.contains(separator)) {
-                val splittedLocale =
-                    string.split(separator.toRegex()).dropLastWhile { it.isEmpty() }.toTypedArray()
-                if (splittedLocale.size == 2) {
-                    return Locale(splittedLocale[0], splittedLocale[1])
-                }
-            }
-        }
-
-
-        return Locale(string)
     }
 }
 
 class LocalePair(val localeEntries: Array<String>, val localeEntryValues: Array<String>)
 
-@Suppress("DEPRECATION")
-fun ContextWrapper.wrap(language: String): ContextWrapper {
-    val config = Configuration(baseContext.resources.configuration)
-    val sysLocale: Locale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        this.getSystemLocale()
-    } else {
-        this.getSystemLocaleLegacy()
-    }
-
-    if (language.isNotEmpty() && sysLocale.language != language) {
-        val locale = if (language.contains("-")) Locale(language.substringBefore("-"), language.substringAfter("-")) else Locale(language)
-        Locale.setDefault(locale)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            config.setLocale(locale)
-        } else {
-            config.locale = locale
-        }
-    }
-
-    val context = baseContext.createConfigurationContext(config)
-    return ContextWrapper(context)
+fun Configuration.applyLocale(locale: Locale) {
+    setLocale(locale)
+    setLayoutDirection(locale)
 }
 
-@Suppress("DEPRECATION")
-fun ContextWrapper.getSystemLocaleLegacy(): Locale = baseContext.resources.configuration.locale
-
-@TargetApi(Build.VERSION_CODES.N)
-fun ContextWrapper.getSystemLocale(): Locale = baseContext.resources.configuration.locales[0]
+fun ContextWrapper.wrap(language: String): ContextWrapper =
+    ContextWrapper(baseContext.getContextWithLocale(language))
 
 @Suppress("DEPRECATION")
 fun Context.getLocaleLanguages(): List<String> {
@@ -153,10 +125,13 @@ fun Context.getLocaleLanguages(): List<String> {
 }
 
 fun Context.getContextWithLocale(appLocale: String?): Context {
-    appLocale.takeIf { !it.isNullOrEmpty() }?.let {
-        return ContextWrapper(this).wrap(it)
-    }
-    return this
+    if (appLocale.isNullOrBlank()) return this
+    val locale = LocaleUtils.getLocaleFromString(appLocale)
+    return createConfigurationContext(Configuration().apply {
+        // Only override locale and direction. Leave density, night mode and font scale inherited.
+        fontScale = 0f
+        applyLocale(locale)
+    })
 }
 
 fun String.substrlng(value: Int): String {

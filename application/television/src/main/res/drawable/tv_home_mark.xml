@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="25dp"
+    android:viewportWidth="37.5"
+    android:viewportHeight="42">
+    <!-- The three faces of the app mark, cropped to the play triangle. -->
+    <group android:translateX="-21" android:translateY="-15">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M21,19.5 A4.5,4.5 0,0,1 27.75,15.603 L40.69,23.1 L21,34.468 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M21,38.062 L43.803,24.897 L51.37,29.267 L21,46.801 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M21,50.387 L54.476,31.06 L56.25,32.103 A4.5,4.5 0,0,1 56.25,39.897 L27.75,56.397 A4.5,4.5 0,0,1 21,52.5 Z" />
+    </group>
+</vector>

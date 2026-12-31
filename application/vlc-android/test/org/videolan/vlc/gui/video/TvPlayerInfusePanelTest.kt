@@ -1,14 +1,35 @@
 package org.videolan.vlc.gui.video
 
+import android.app.Activity
+import android.app.Application
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.text.TextUtils
 import android.view.KeyEvent
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.children
+import androidx.core.view.descendants
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.view.drawerPx
 import org.w3c.dom.Element
 
 class TvPlayerInfusePanelTest {
@@ -91,30 +112,10 @@ class TvPlayerInfusePanelTest {
         listOf("tv_hud_bottom", "tv_hud_specs", "tv_hud_end_time").forEach {
             assertFalse(view(it).hasAttribute("android:background"))
         }
-        assertEquals("0.54", view("tv_infuse_panel_top").getAttribute("app:layout_constraintGuide_percent"))
+        assertEquals("0.40", view("tv_infuse_panel_top").getAttribute("app:layout_constraintGuide_percent"))
         assertEquals("@id/tv_infuse_panel_top", view("tv_infuse_panel").getAttribute("app:layout_constraintTop_toTopOf"))
         assertEquals("gone", view("tv_infuse_panel").getAttribute("android:visibility"))
         assertTrue(view("tv_hud_panel_hint").getAttribute("android:text").endsWith("tv_hud_panel_hint"))
-    }
-
-    @Test
-    fun onlyPanelContentScrollsAndOpenFocusesTheSelectedSegment() {
-        val panel = videoSource("TvPlayerInfusePanel.kt")
-        val scroller = panel.substringAfter("private val scroll = ScrollView(context).apply {")
-            .substringBefore("private val tracks")
-        assertTrue("addView(content)" in scroller)
-        assertTrue("clipToOutline = true" in scroller)
-        assertFalse("tabRail" in scroller)
-
-        val initialization = panel.substringAfter("    init {").substringBefore("    fun bind")
-        assertTrue("orientation = VERTICAL" in initialization)
-        assertTrue("addView(tabRail, LayoutParams(LayoutParams.MATCH_PARENT, px(36)))" in initialization)
-        assertTrue("addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)" in initialization)
-        assertTrue(initialization.indexOf("addView(tabRail,") < initialization.indexOf("addView(scroll,"))
-
-        val open = panel.substringAfter("    fun open(").substringBefore("    fun close(")
-        assertTrue("tabs.getValue(section).requestDrawerFocus()" in open)
-        assertFalse("translationY" in open)
     }
 
     @Test
@@ -141,4 +142,120 @@ class TvPlayerInfusePanelTest {
         DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(module.resolve("res/$path")).documentElement
 
     private fun stops(edge: String) = parse("drawable/tv_player_scrim_$edge.xml").getElementsByTagName("gradient").item(0) as Element
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [28], application = Application::class, qualifiers = "w960dp-h540dp-land-xhdpi")
+class TvPlayerInfuseLayoutTest {
+    private val controller = Robolectric.buildActivity(Activity::class.java).setup()
+    private val activity = controller.get()
+    private val hud = activity.layoutInflater.inflate(R.layout.player_tv_hud, FrameLayout(activity), false)
+    private val panel = hud.findViewById<TvPlayerInfusePanel>(R.id.tv_infuse_panel)
+    private val rail = panel.getChildAt(0) as LinearLayout
+    private val divider = panel.getChildAt(1)
+    private val columns = panel.getChildAt(2) as LinearLayout
+    private val left = columns.getChildAt(0) as ScrollView
+    private val right = columns.getChildAt(1) as ScrollView
+
+    init {
+        activity.setContentView(hud)
+        hud.visibility = View.VISIBLE
+    }
+
+    @After fun destroy() { controller.pause().stop().destroy() }
+
+    private fun px(dp: Int) = activity.drawerPx(dp)
+
+    private fun show(entry: TvInfuseEntry, details: TvPlaybackDetails = TvPlaybackDetails()) {
+        panel.open(entry, details, loading = false)
+        val metrics = activity.resources.displayMetrics
+        hud.measure(View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY))
+        hud.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
+    }
+
+    @Test fun compactRailAndTwoClippedColumnsFitAt960dp() = assertLayout(960)
+
+    @Test
+    @Config(qualifiers = "w1280dp-h720dp-land-hdpi")
+    fun compactRailAndTwoClippedColumnsFitAt1280dp() = assertLayout(1280)
+
+    private fun assertLayout(screenWidth: Int) {
+        for (entry in listOf(TvInfuseEntry.Down, TvInfuseEntry.Audio, TvInfuseEntry.Subtitles, TvInfuseEntry.Speed)) {
+            show(entry)
+            assertEquals(px(screenWidth - 84), panel.width)
+            assertEquals(px(22), hud.height - panel.bottom)
+            assertEquals(px(22), panel.paddingStart)
+            assertEquals(px(22), panel.paddingEnd)
+            assertEquals(px(16), panel.paddingTop)
+            assertEquals(px(16), panel.paddingBottom)
+            val surface = panel.background as GradientDrawable
+            assertEquals(0xE6111622.toInt(), surface.color?.defaultColor)
+            assertEquals(px(24).toFloat(), surface.cornerRadius, .01f)
+
+            assertEquals(4, rail.childCount)
+            assertTrue(rail.width < panel.width / 2)
+            assertEquals(panel.width / 2f, (rail.left + rail.right) / 2f, 1f)
+            rail.children.forEachIndexed { index, tab ->
+                assertEquals(px(96), tab.width)
+                assertEquals(px(36), tab.height)
+                assertEquals(index == entry.section.ordinal, tab.isSelected)
+            }
+            val segment = rail.getChildAt(entry.section.ordinal) as TextView
+            assertSame(segment, panel.findFocus())
+            assertTrue(segment.typeface.isBold)
+            assertEquals(px(1), divider.height)
+            assertTrue(divider.top >= rail.bottom && divider.bottom <= columns.top)
+            assertEquals(2, columns.childCount)
+            assertEquals(px(20), right.left - left.right)
+            assertEquals(54f / 42f, left.width.toFloat() / right.width, .01f)
+            for (viewport in listOf(left, right)) {
+                assertTrue(viewport.isShown && viewport.height > 0)
+                assertTrue(viewport.getChildAt(0).height > 0)
+                assertTrue(viewport.clipChildren && viewport.clipToOutline)
+                assertFalse(viewport.clipToPadding)
+                assertTrue(viewport.paddingStart >= px(8) && viewport.paddingEnd >= px(8))
+                assertTrue(viewport.paddingTop >= px(6) && viewport.paddingBottom >= px(6))
+                if (entry == TvInfuseEntry.Speed || (entry != TvInfuseEntry.Down && viewport === right)) {
+                    assertFalse("Initial controls overflow in $entry", viewport.canScrollVertically(1))
+                    viewport.descendants.filterIsInstance<TextView>().filter { it.isClickable }.forEach { button ->
+                        assertTrue(button.text.toString(), (0 until button.lineCount).all { button.layout.getEllipsisCount(it) == 0 })
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w960dp-h540dp-land-xhdpi")
+    fun chineseLabelsFitTheSameGrid() = assertLayout(960)
+
+    @Test fun infoKeepsMediaBadgesAndTabsInPlaceWhileTrackDetailsScroll() {
+        val details = TvPlaybackDetails(
+            title = "Feature", location = Uri.parse("file:///media/feature.mkv"), width = 1920, height = 1080,
+            videoCodec = "HEVC", frameRate = 23.976, bitrate = 12_000_000, audioCodec = "AAC",
+            audioChannels = 6, audioSampleRate = 48_000, trackDetails = List(20) { "Track $it" },
+        )
+        show(TvInfuseEntry.Down, details)
+        val labels = left.descendants.filterIsInstance<TextView>().associateBy { it.text.toString() }
+        assertTrue(labels.getValue(details.title).typeface.isBold)
+        val path = labels.getValue(details.path)
+        assertEquals(TextUtils.TruncateAt.MIDDLE, path.ellipsize)
+        assertEquals(1, path.maxLines)
+        val badges = listOf("1920×1080", "HEVC", String.format("%.3f fps", 23.976),
+            activity.getString(R.string.tv_hud_bitrate, 12.0), "AAC 5.1", "48000 Hz")
+        for (badge in badges) {
+            val view = labels.getValue(badge)
+            assertTrue(badge, view.isShown && view.width > 0 && view.background != null)
+        }
+        assertTrue(right.descendants.single { it is SwitchCompat }.isShown)
+        assertTrue(right.descendants.filterIsInstance<TextView>().any { it.text == details.trackDetails.last() })
+        val top = rail.top
+        right.scrollTo(0, right.getChildAt(0).height)
+        assertTrue(right.scrollY > 0)
+        assertEquals(0, left.scrollY)
+        assertEquals(top, rail.top)
+        assertEquals(0, panel.scrollY)
+    }
 }

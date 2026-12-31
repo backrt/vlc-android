@@ -1177,8 +1177,8 @@
         <item quantity="other">Deze items staan al in afspeellijst \"%s\".</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">Een van de geselecteerde items staat al in afspeellijst \"%s\".</item>
-        <item quantity="other">%d van de geselecteerde items staan al in afspeellijst \"%s\".</item>
+        <item quantity="one">Een van de geselecteerde items staat al in afspeellijst \"%2$s\".</item>
+        <item quantity="other">%1$d van de geselecteerde items staan al in afspeellijst \"%2$s\".</item>
     </plurals>
     <string name="official_website">Officiële website</string>
     <string name="view_online">Online weergeven</string>

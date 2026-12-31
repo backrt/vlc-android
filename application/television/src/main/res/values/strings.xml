@@ -5,6 +5,10 @@
     <string name="tv_section_files_nas">Files &amp; NAS</string>
     <string name="tv_section_network_streams">Network Streams</string>
     <string name="tv_cinema_home">Home</string>
+    <string name="tv_exit_brand">VLC COMMUNITY</string>
+    <string name="tv_exit_title">Exit VLC Community?</string>
+    <string name="tv_exit_message">Return to the TV home screen.</string>
+    <string name="tv_exit_action">Exit</string>
     <string name="tv_home_up_next">Up Next</string>
     <string name="tv_home_favorites">Favorites &amp; Library</string>
     <string name="tv_home_recent">Recently Added</string>
@@ -125,4 +129,8 @@
         <item quantity="one">%d folder</item>
         <item quantity="other">%d folders</item>
     </plurals>
+    <string name="tv_theme_title">Theme</string>
+    <string name="tv_theme_summary">Choose the cinema dark or soft white appearance</string>
+    <string name="tv_theme_default">Default (Dark)</string>
+    <string name="tv_theme_light">White (Light)</string>
 </resources>

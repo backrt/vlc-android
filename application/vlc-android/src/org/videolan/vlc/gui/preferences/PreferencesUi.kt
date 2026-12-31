@@ -36,6 +36,7 @@ import androidx.preference.TwoStatePreference
 import org.videolan.medialibrary.Tools
 import org.videolan.medialibrary.interfaces.Medialibrary
 import org.videolan.resources.AndroidDevices
+import org.videolan.resources.AppContextProvider
 import org.videolan.tools.KEY_APP_THEME
 import org.videolan.tools.KEY_ARTISTS_SHOW_ALL
 import org.videolan.tools.KEY_BLACK_THEME
@@ -159,10 +160,7 @@ class PreferencesUi : BasePreferenceFragment(), SharedPreferences.OnSharedPrefer
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
         if (sharedPreferences == null || key == null) return
         when (key) {
-            KEY_SET_LOCALE -> {
-                (activity as PreferencesActivity).setRestart()
-                UiTools.restartDialog(requireActivity())
-            }
+            KEY_SET_LOCALE -> AppContextProvider.setLocale(sharedPreferences.getString(key, ""))
             KEY_APP_THEME -> {
                 UiTools.restartDialog(requireActivity())
             }
@@ -190,8 +188,19 @@ class PreferencesUi : BasePreferenceFragment(), SharedPreferences.OnSharedPrefer
 
     private fun prepareLocaleList() {
         val localePair = LocaleUtils.getLocalesUsedInProject(BuildConfig.TRANSLATION_ARRAY, getString(R.string.device_default))
-        val lp = findPreference<ListPreference>(KEY_SET_LOCALE)
-        lp?.entries = localePair.localeEntries
-        lp?.entryValues = localePair.localeEntryValues
+        val lp = findPreference<ListPreference>(KEY_SET_LOCALE) ?: return
+        val saved = lp.value.orEmpty()
+        if (saved.isNotBlank() && saved !in localePair.localeEntryValues) {
+            val canonical = LocaleUtils.getLocaleFromString(saved).toLanguageTag()
+            val index = localePair.localeEntryValues.indexOf(canonical)
+            if (index >= 0) localePair.localeEntryValues[index] = saved
+        }
+        lp.entries = localePair.localeEntries
+        lp.entryValues = localePair.localeEntryValues
+        lp.summaryProvider = Preference.SummaryProvider<ListPreference> {
+            val value = it.value.orEmpty()
+            if (value.isBlank()) getString(R.string.device_default)
+            else it.entry ?: LocaleUtils.getLocaleFromString(value).let { locale -> locale.getDisplayName(locale) }
+        }
     }
 }

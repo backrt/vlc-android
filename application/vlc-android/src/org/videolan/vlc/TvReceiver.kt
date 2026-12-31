@@ -41,29 +41,29 @@ class TvReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
         if (action == null || !AndroidDevices.isAndroidTv) return
-        Log.d(TAG, "onReceive: $action")
+        if (BuildConfig.DEBUG) Log.d(TAG, "onReceive: $action")
         when (action) {
             TvContract.ACTION_INITIALIZE_PROGRAMS -> {
-                Log.d(TAG, "onReceive: ACTION_INITIALIZE_PROGRAMS ")
+                if (BuildConfig.DEBUG) Log.d(TAG, "onReceive: ACTION_INITIALIZE_PROGRAMS ")
                 setChannel(context)
             }
             TvContract.ACTION_PREVIEW_PROGRAM_ADDED_TO_WATCH_NEXT -> {
                 val previewId = intent.getLongExtra(TvContract.EXTRA_PREVIEW_PROGRAM_ID, -1L)
                 val nextId = intent.getLongExtra(TvContract.EXTRA_WATCH_NEXT_PROGRAM_ID, -1L)
-                Log.d(TAG, "onReceive: ACTION_PREVIEW_PROGRAM_ADDED_TO_WATCH_NEXT$previewId, $nextId")
+                if (BuildConfig.DEBUG) Log.d(TAG, "onReceive: ACTION_PREVIEW_PROGRAM_ADDED_TO_WATCH_NEXT$previewId, $nextId")
             }
             TvContract.ACTION_WATCH_NEXT_PROGRAM_BROWSABLE_DISABLED -> {
                 val previewProgramId = intent.getLongExtra(TvContract.EXTRA_PREVIEW_PROGRAM_ID, -1L)
                 val previewInternalId = intent.getLongExtra(TvContract.EXTRA_WATCH_NEXT_PROGRAM_ID, -1L)
-                Log.d(TAG, "onReceive: ACTION_WATCH_NEXT_PROGRAM_BROWSABLE_DISABLED, $previewProgramId, $previewInternalId")
+                if (BuildConfig.DEBUG) Log.d(TAG, "onReceive: ACTION_WATCH_NEXT_PROGRAM_BROWSABLE_DISABLED, $previewProgramId, $previewInternalId")
             }
             TvContract.ACTION_PREVIEW_PROGRAM_BROWSABLE_DISABLED -> {
                 val watchNextProgramId = intent.getLongExtra(TvContract.EXTRA_PREVIEW_PROGRAM_ID, -1L)
                 val watchNextInternalId = intent.getLongExtra(TvContract.EXTRA_WATCH_NEXT_PROGRAM_ID, -1L)
-                Log.d(TAG, "onReceive: ACTION_PREVIEW_PROGRAM_BROWSABLE_DISABLED, $watchNextProgramId, $watchNextInternalId")
+                if (BuildConfig.DEBUG) Log.d(TAG, "onReceive: ACTION_PREVIEW_PROGRAM_BROWSABLE_DISABLED, $watchNextProgramId, $watchNextInternalId")
             }
             Intent.ACTION_BOOT_COMPLETED -> {
-                Log.d(TAG, "onReceive: ACTION_BOOT_COMPLETED ")
+                if (BuildConfig.DEBUG) Log.d(TAG, "onReceive: ACTION_BOOT_COMPLETED ")
                 if (!AndroidUtil.isOOrLater)
                     scheduleRecommendationUpdate(context)
                 else

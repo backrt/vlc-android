@@ -1,6 +1,6 @@
 package org.videolan.television.ui.nativeview
 
-import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -109,7 +109,7 @@ internal class SourcesPaneView(
             onBottom = this@SourcesPaneView.onBottom
         }
         private val empty = activity.cinemaText(activity.getString(R.string.tv_cinema_no_sources), color = CinemaStyle.Muted).apply {
-            background = InfuseSurfaceDrawables(context).groupedPanel()
+            styleInfusePanel()
             setPaddingRelative(context.dp(18), context.dp(12), context.dp(18), context.dp(12))
         }
 

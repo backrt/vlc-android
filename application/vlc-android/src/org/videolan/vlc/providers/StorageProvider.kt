@@ -24,6 +24,9 @@ import android.content.Context
 import android.net.Uri
 import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.MediaBrowser
@@ -31,12 +34,34 @@ import org.videolan.medialibrary.interfaces.Medialibrary
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.medialibrary.media.Storage
 import org.videolan.resources.AndroidDevices
+import org.videolan.resources.AppContextProvider
 import org.videolan.tools.livedata.LiveDataset
 import org.videolan.vlc.R
 import org.videolan.vlc.repository.DirectoryRepository
 import java.io.File
 
 class StorageProvider(context: Context, dataset: LiveDataset<MediaLibraryItem>, url: String?) : FileBrowserProvider(context, dataset, url, false, sort = Medialibrary.SORT_FILENAME, desc = false) {
+
+    init {
+        // BrowserModel survives recreation. Reuse the parsed directory counts without rescanning.
+        AppContextProvider.localeVersions.drop(1).onEach {
+            val items = dataset.value
+            items.filterIsInstance<Storage>().forEach { storage ->
+                storage.description = cachedChildCount(storage)?.let { count -> getDescription(count, 0) }
+                if (url == null) storage.localizeRoot()
+            }
+            // The most recent update is also replayed independently of the dataset.
+            descriptionUpdate.value?.first?.let { index ->
+                items.getOrNull(index)?.let { descriptionUpdate.value = index to it.description.orEmpty() }
+            }
+            dataset.value = items
+        }.launchIn(this)
+    }
+
+    private fun Storage.localizeRoot() {
+        if (uri.scheme == "file" && uri.path == AndroidDevices.EXTERNAL_PUBLIC_DIRECTORY)
+            name = AppContextProvider.appContext.getString(R.string.internal_memory)
+    }
 
     // the ML doesn't index hidden files. no need to display them here
     override fun getFlags(interact: Boolean) = if (interact) MediaBrowser.Flag.NoSlavesAutodetect else 0
@@ -52,8 +77,6 @@ class StorageProvider(context: Context, dataset: LiveDataset<MediaLibraryItem>, 
                 val file = File(mediaDirLocation)
                 if (!file.exists() || !file.canRead()) continue
                 storage = Storage(Uri.fromFile(file))
-                if (AndroidDevices.EXTERNAL_PUBLIC_DIRECTORY == mediaDirLocation)
-                    storage.name = context.getString(R.string.internal_memory)
                 storagesList.add(storage)
             }
             customLoop@ for (customDir in customDirectories) {
@@ -66,17 +89,14 @@ class StorageProvider(context: Context, dataset: LiveDataset<MediaLibraryItem>, 
             }
             storagesList
         }
+        storagesList.filterIsInstance<Storage>().forEach { it.localizeRoot() }
         dataset.value = storagesList
     }
 
-    private val sb = StringBuilder()
     override fun getDescription(folderCount: Int, mediaFileCount: Int): String {
-        val res = context.resources
-        sb.clear()
-        if (folderCount > 0) {
-            sb.append(res.getQuantityString(R.plurals.subfolders_quantity, folderCount, folderCount))
-        } else sb.append(res.getString(R.string.nosubfolder))
-        return sb.toString()
+        val res = AppContextProvider.appResources
+        return if (folderCount > 0) res.getQuantityString(R.plurals.subfolders_quantity, folderCount, folderCount)
+        else res.getString(R.string.nosubfolder)
     }
 
     override suspend fun findMedia(media: IMedia) = media.takeIf { it.isStorage() }?.let { Storage(it.uri) }

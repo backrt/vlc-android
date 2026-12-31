@@ -1,6 +1,8 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import org.videolan.television.R as TvR
@@ -16,9 +18,14 @@ import com.google.android.material.slider.Slider
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.view.EqualizerBar
 import org.videolan.vlc.gui.view.TvEdgeDirection
+import org.videolan.vlc.gui.view.VerticalSeekBarContainer
 import org.videolan.vlc.interfaces.OnEqualizerBarChangeListener
 
-internal class NativeEqualizerScreen(private val activity: Activity) {
+internal class NativeEqualizerScreen(
+    private val activity: Activity,
+    private var snapEnabled: Boolean,
+    private val onSnapChanged: (Boolean) -> Unit,
+) {
     var onEnable: () -> Unit = {}
     var onNew: () -> Unit = {}
     var onManage: () -> Unit = {}
@@ -42,23 +49,22 @@ internal class NativeEqualizerScreen(private val activity: Activity) {
         clipToPadding = false
     }
     private val bars = mutableListOf<EqualizerBar>()
-    private var snapEnabled = false
     private var currentGains: EqualizerGains? = null
 
     init {
+        snap.bind(snapEnabled)
         view.addHeaderAction(add)
         view.addHeaderAction(manage)
         view.addView(enable, LinearLayout.LayoutParams(MATCH_PARENT, activity.dp(46)).apply { bottomMargin = activity.dp(10) })
         view.addView(rail, LinearLayout.LayoutParams(MATCH_PARENT, activity.dp(46)))
         val controls = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = InfuseSurfaceDrawables(context).groupedPanel()
-            val inset = activity.dp(12)
-            setPadding(inset, inset, inset, inset)
-            clipChildren = false
+            styleInfusePanel()
+            allowCinemaFocusOverflow(12)
             addView(bandStrip, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(LinearLayout(activity).apply {
                 gravity = Gravity.CENTER_VERTICAL
+                allowCinemaFocusOverflow()
                 addView(edit, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 addView(undo, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = activity.dp(8) })
                 addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
@@ -91,20 +97,24 @@ internal class NativeEqualizerScreen(private val activity: Activity) {
     fun setFrequencies(frequencies: List<Float>) {
         if (bars.isNotEmpty() || frequencies.isEmpty()) return
         (listOf(0f) + frequencies).forEachIndexed { index, frequency ->
-            val band = EqualizerBar(activity, frequency)
+            val band = EqualizerBar(activity, frequency).apply { allowCinemaFocusOverflow() }
             val label = band.findViewById<TextView>(R.id.equalizer_band)
             val value = band.findViewById<TextView>(R.id.band_value)
             if (index == 0) label.setText(R.string.preamp)
-            label.setTextColor(CinemaStyle.Muted)
-            value.setTextColor(CinemaStyle.Accent)
+            label.setTextColor(InfuseSurfaceDrawables.controlText(activity, InfuseTokens.TEXT_SECONDARY))
+            value.setTextColor(InfuseSurfaceDrawables.controlText(activity, CinemaStyle.Accent))
             val slider = band.findViewById<Slider>(R.id.equalizer_seek).apply {
                 useCinemaFocus()
                 contentDescription = label.text
-                trackActiveTintList = ColorStateList.valueOf(CinemaStyle.Accent)
-                haloTintList = ColorStateList.valueOf(CinemaStyle.AccentSurface)
-                styleInfuseControl(normalColor = 0, cornerDp = 10f, scale = 1.018f)
-                thumbTintList = InfuseSurfaceDrawables.controlText()
-                trackInactiveTintList = InfuseSurfaceDrawables.controlText(InfuseTokens.TEXT_TERTIARY, InfuseTokens.INK_DARK_SECONDARY)
+                trackActiveTintList = ColorStateList.valueOf(activity.tvPalette.ink(CinemaStyle.Accent))
+                haloTintList = ColorStateList.valueOf(if (activity.tvPalette.isLight) activity.tvPalette.selected else CinemaStyle.AccentSurface)
+                styleInfuseControl(normalColor = 0, cornerDp = 10f, scale = InfuseTokens.WIDE_ROW_SCALE)
+                thumbTintList = InfuseSurfaceDrawables.controlText(context)
+                trackInactiveTintList = InfuseSurfaceDrawables.controlText(context, InfuseTokens.TEXT_TERTIARY, InfuseTokens.TEXT_SECONDARY)
+            }
+            (slider.parent as VerticalSeekBarContainer).apply {
+                allowCinemaFocusOverflow(8)
+                layoutParams.width = MATCH_PARENT
             }
             band.setSliderId(View.generateViewId())
             band.gravity = Gravity.CENTER
@@ -144,7 +154,13 @@ internal class NativeEqualizerScreen(private val activity: Activity) {
         val wasAdjusting = bandStrip.hasFocus()
         rail.isFocusable = presets.isNotEmpty()
         rail.render(presets)
-        bars.forEach { it.isEnabled = editable }
+        bars.forEach { band ->
+            if (band.isEnabled != editable) {
+                band.isEnabled = editable
+                band.findViewById<TextView>(R.id.equalizer_band).isEnabled = editable
+                band.findViewById<TextView>(R.id.band_value).isEnabled = editable
+            }
+        }
         if (wasAdjusting && !editable) edit.requestFocus()
         if (gains != currentGains) {
             currentGains = gains
@@ -165,6 +181,7 @@ internal class NativeEqualizerScreen(private val activity: Activity) {
 
     private fun snapChecked(value: Boolean) {
         snapEnabled = value
+        onSnapChanged(value)
         snap.bind(value)
     }
 }

@@ -20,6 +20,7 @@
 package org.videolan.mobile.app
 
 import android.annotation.TargetApi
+import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.util.Log
@@ -38,6 +39,11 @@ class VLCApplication : MultiDexApplication(), Dialog.Callbacks by DialogDelegate
 
     init {
         AppCompatDelegate.setCompatVectorFromResourcesEnabled(true)
+    }
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        appContextProvider.init(this)
     }
 
     @TargetApi(Build.VERSION_CODES.O)

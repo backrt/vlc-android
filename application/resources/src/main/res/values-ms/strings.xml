@@ -1119,7 +1119,7 @@
         <item quantity="other">Item-item ini sudah ada dalam senarai main \"%s\".</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="other">%d daripada item terpilih sudah ada dalam senarai main ini \"%s\".</item>
+        <item quantity="other">%1$d daripada item terpilih sudah ada dalam senarai main ini \"%2$s\".</item>
     </plurals>
     <string name="official_website">Tapak sesawang rasmi</string>
     <string name="view_online">Lihat dalam talian</string>

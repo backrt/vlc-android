@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="tv_hud_paused">PAUSED</string>
     <string name="tv_hud_audio">Audio</string>
     <string name="tv_hud_subtitles">Subs</string>
     <string name="tv_hud_aspect">Aspect</string>
@@ -28,8 +29,15 @@
     <string name="tv_infuse_audio">Audio</string>
     <string name="tv_infuse_stats_switch">Live playback statistics</string>
     <string name="tv_infuse_media_path">Media path</string>
-    <string name="tv_infuse_audio_delay">Audio delay · %1$+d ms</string>
-    <string name="tv_infuse_sub_delay">Subtitle delay · %1$+d ms</string>
+    <string name="tv_infuse_track_details">Track details</string>
+    <string name="tv_infuse_audio_tracks">Audio tracks</string>
+    <string name="tv_infuse_subtitle_tracks">Subtitle tracks</string>
+    <string name="tv_infuse_delay_value">%1$+d ms</string>
+    <string name="tv_infuse_audio_tools">Audio tools</string>
+    <string name="tv_infuse_sync_calibration">Sync calibration</string>
+    <string name="tv_infuse_more_actions">More actions</string>
+    <string name="tv_infuse_speed">Playback speed</string>
+    <string name="tv_infuse_playback_controls">Playback controls</string>
     <string name="tv_infuse_delay_reset">Reset</string>
     <string name="tv_infuse_delay_minus">−50 ms</string>
     <string name="tv_infuse_delay_plus">+50 ms</string>

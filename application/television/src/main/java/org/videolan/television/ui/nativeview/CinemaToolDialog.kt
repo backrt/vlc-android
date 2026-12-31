@@ -9,18 +9,18 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
-import android.widget.EditText
 import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatCheckBox
-import androidx.core.widget.NestedScrollView
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.TvModalAction
 import org.videolan.vlc.gui.TvModalDialog
-import org.videolan.vlc.gui.applyTvModalAction
-import org.videolan.vlc.gui.applyTvModalGroup
-import org.videolan.vlc.gui.applyTvModalInput
+import org.videolan.vlc.gui.TV_MODAL_ACTION_GAP_DP
+import org.videolan.vlc.gui.addTvModalChoiceGroup
+import org.videolan.vlc.gui.applyTvModalButton
 import org.videolan.vlc.gui.applyTvModalRow
 import org.videolan.vlc.gui.tvModalRowInk
+import org.videolan.vlc.gui.tvModalScroll
 
 internal class CinemaToolDialog(activity: Activity, title: CharSequence, widthDp: Int = 480) {
     private val dialog = TvModalDialog(activity, widthDp)
@@ -28,28 +28,22 @@ internal class CinemaToolDialog(activity: Activity, title: CharSequence, widthDp
     private val origin = activity.currentFocus
     private val column = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        clipChildren = false
+        allowCinemaFocusOverflow()
     }
+    private var optionGroup: LinearLayout? = null
 
     init {
         add(context.cinemaText(title, 22f), 0)
     }
 
     fun add(view: View, gap: Int = 8, height: Int = WRAP_CONTENT) {
-        if (view is EditText) view.applyTvModalInput()
         column.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, height).apply {
             topMargin = context.dp(gap)
         })
     }
 
     private fun addOption(view: View) {
-        val last = column.getChildAt(column.childCount - 1)
-        val group = if (last is LinearLayout && last.showDividers == LinearLayout.SHOW_DIVIDER_MIDDLE) last
-        else LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            applyTvModalGroup()
-            add(this)
-        }
+        val group = optionGroup ?: column.addTvModalChoiceGroup(8).also { optionGroup = it }
         group.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
@@ -67,8 +61,8 @@ internal class CinemaToolDialog(activity: Activity, title: CharSequence, widthDp
         AppCompatCheckBox(context).apply {
             text = label
             textSize = 15f
-            setTextColor(CinemaStyle.Text)
-            buttonTintList = tvModalRowInk()
+            setTextColor(context.tvPalette.primary)
+            buttonTintList = context.tvModalRowInk()
             isChecked = checked
             isActivated = checked
             useCinemaFocus()
@@ -88,26 +82,24 @@ internal class CinemaToolDialog(activity: Activity, title: CharSequence, widthDp
         danger: Boolean = false,
         onConfirm: (() -> Unit)? = null,
     ): View {
-        val negative = context.cinemaButton(cancel, onClick = dialog::dismiss).apply { applyTvModalAction() }
+        val negative = context.cinemaButton(cancel, onClick = dialog::dismiss).apply { applyTvModalButton() }
         val row = LinearLayout(context).apply {
             gravity = Gravity.END
+            allowCinemaFocusOverflow(8)
             addView(negative, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         }
         if (onConfirm != null) {
             row.addView(context.cinemaButton(confirm, onClick = onConfirm).apply {
-                applyTvModalAction(if (danger) TvModalAction.DANGER else TvModalAction.PRIMARY)
+                applyTvModalButton(if (danger) TvModalAction.DANGER else TvModalAction.PRIMARY)
             },
-                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = context.dp(8) })
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = context.dp(TV_MODAL_ACTION_GAP_DP) })
         }
-        add(row, 16)
+        add(row, 8)
         return negative
     }
 
     fun show(initial: View, restoreFocus: (() -> Unit)? = null) {
-        dialog.setContentView(NestedScrollView(context).apply {
-            isFocusable = false
-            addView(column, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        })
+        dialog.setContentView(if (optionGroup == null) column.tvModalScroll() else column)
         dialog.showWithFocus(initial) {
             if (restoreFocus != null) restoreFocus()
             else origin?.takeIf { it.isShown && it.isEnabled }?.requestFocus()

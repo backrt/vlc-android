@@ -623,7 +623,7 @@ object UiTools {
      */
     fun FragmentActivity.showPinIfNeeded():Boolean {
         if (Settings.safeMode && PinCodeDelegate.pinUnlocked.value != true) {
-            if (Settings.tvUI) {
+            if (Settings.showTvUi) {
                 lifecycleScope.launch {
                     if (checkPIN(true)) {
                         snacker(this@showPinIfNeeded, R.string.pin_code_access_granted, false)

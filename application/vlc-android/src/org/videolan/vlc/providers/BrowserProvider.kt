@@ -384,15 +384,16 @@ abstract class BrowserProvider(val context: Context, val dataset: LiveDataset<Me
                         } else if (mw is Storage) directories.add(MLServiceLocator.getAbstractMediaWrapper(media))
                     }
                     // all subitems are in
-                    getDescription(directories.size, files.size).takeIf { it.isNotEmpty() }?.let {
-                        val position = currentParsedPosition
-                        directories.addAll(files)
-                        @Suppress("UNCHECKED_CAST")
-                        sort(directories as MutableList<MediaLibraryItem>)
-                        withContext(coroutineContextProvider.Main) {
+                    val folderCount = directories.size
+                    directories.addAll(files)
+                    @Suppress("UNCHECKED_CAST")
+                    sort(directories as MutableList<MediaLibraryItem>)
+                    withContext(coroutineContextProvider.Main) {
+                        // Resolve the text when publishing, even if the language changed during a scan.
+                        getDescription(folderCount, files.size).takeIf { it.isNotEmpty() }?.let {
                             foldersContentMap.put(item, directories.toMutableList())
                             item.description = it
-                            descriptionUpdate.value = Pair(position, it)
+                            descriptionUpdate.value = Pair(currentParsedPosition, it)
                         }
                     }
                     directories.clear()
@@ -411,6 +412,8 @@ abstract class BrowserProvider(val context: Context, val dataset: LiveDataset<Me
     }
 
     data class FolderPreviewEntry(val name: String, val directory: Boolean)
+
+    protected fun cachedChildCount(item: MediaLibraryItem): Int? = foldersContentMap[item]?.size
 
     /** A UI-thread snapshot of entries already loaded by the folder parser. */
     fun folderPreview(item: MediaLibraryItem): List<FolderPreviewEntry> = foldersContentMap[item].orEmpty()

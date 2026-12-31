@@ -1195,8 +1195,8 @@
         <item quantity="other">Need kirjed juba on esitusloendis „%s“.</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 valitud kirje juba on esitusloendis „%s“.</item>
-        <item quantity="other">%d valitud kirjet juba on esitusloendis „%s“.</item>
+        <item quantity="one">%1$d valitud kirje juba on esitusloendis „%2$s“.</item>
+        <item quantity="other">%1$d valitud kirjet juba on esitusloendis „%2$s“.</item>
     </plurals>
     <string name="official_website">Ametlik veebisait</string>
     <string name="view_online">Vaata võrgus</string>

@@ -25,6 +25,7 @@ import org.videolan.medialibrary.interfaces.Medialibrary
 import org.videolan.resources.*
 import org.videolan.tools.*
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.resume
 
 
@@ -255,7 +256,15 @@ fun PackageManager.getPackageInfoCompat(packageName: String, vararg flagArgs: In
     }
 }
 
+/** Check the APK itself. A previous installation may have left stale files in filesDir. */
+fun Context.hasRemoteAccessWebApp(): Boolean = try {
+    assets.open("dist/index.html").use { true }
+} catch (_: IOException) {
+    false
+}
+
 fun Context.startRemoteAccess() {
+    if (!hasRemoteAccessWebApp()) return
     val intent = Intent(ACTION_INIT).setClassName(applicationContext, REMOTE_ACCESS_SERVICE)
     launchForeground(intent)
 }
@@ -267,6 +276,7 @@ fun Context.stopRemoteAccess() {
 }
 
 fun Context.restartRemoteAccess() {
+    if (!hasRemoteAccessWebApp()) return
     sendBroadcast(Intent(ACTION_RESTART_SERVER).apply { `package` = packageName })
 }
 

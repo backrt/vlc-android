@@ -6,6 +6,10 @@
     <string name="tv_section_files_nas">文件与 NAS</string>
     <string name="tv_section_network_streams">网络串流</string>
     <string name="tv_cinema_home">首页</string>
+    <string name="tv_exit_brand">VLC 社区版</string>
+    <string name="tv_exit_title">退出 VLC 社区版？</string>
+    <string name="tv_exit_message">将退出应用并返回电视桌面。</string>
+    <string name="tv_exit_action">退出</string>
     <string name="tv_home_up_next">接下来看</string>
     <string name="tv_home_favorites">媒体库与收藏入口</string>
     <string name="tv_home_recent">最近添加</string>
@@ -124,4 +128,8 @@
     <plurals name="tv_settings_library_folders">
         <item quantity="other">%d 个目录</item>
     </plurals>
+    <string name="tv_theme_title">主题外观</string>
+    <string name="tv_theme_summary">切换深色影院或柔和白色系</string>
+    <string name="tv_theme_default">默认（深色）</string>
+    <string name="tv_theme_light">白色系</string>
 </resources>

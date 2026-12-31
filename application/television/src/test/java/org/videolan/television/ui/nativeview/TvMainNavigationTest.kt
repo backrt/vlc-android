@@ -26,12 +26,23 @@ class TvMainNavigationTest {
     }
 
     @Test
+    fun theBrandStartsAtTheShelfInsetAndOnlyTheBackButtonAddsASectionGap() {
+        val main = nativeSource("TvMainView.kt")
+        assertTrue("heading.bind(route)" in main)
+        assertTrue("setPaddingRelative(context.dp(InfuseTokens.SCREEN_MARGIN_H)" in main)
+        assertTrue("addView(homeButton, LinearLayout.LayoutParams(WRAP_CONTENT, actionSize).apply { marginEnd = gap })" in main)
+        assertTrue("addView(heading, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))" in main)
+        assertTrue("R.string.tv_section_back_home" in main)
+        assertTrue("addView(search," in main && "addView(settingsArea," in main && "addView(clock," in main)
+    }
+
+    @Test
     fun allLibraryShelvesOpenTheirExistingPagedCategoriesWithMatchingIcons() {
         val categories = mapOf(
-            "video" to (MainDestination.Video() to R.drawable.ic_video),
-            "music" to (MainDestination.Audio(AudioDestination.Albums) to R.drawable.ic_album),
-            "artists" to (MainDestination.Audio(AudioDestination.Artists) to R.drawable.ic_artist_big),
-            "songs" to (MainDestination.Audio(AudioDestination.Tracks) to R.drawable.ic_song),
+            "video" to (MainDestination.Video() to R.drawable.ic_infuse_tile_movies),
+            "music" to (MainDestination.Audio(AudioDestination.Albums) to R.drawable.ic_infuse_tile_music),
+            "artists" to (MainDestination.Audio(AudioDestination.Artists) to R.drawable.ic_infuse_tile_music),
+            "songs" to (MainDestination.Audio(AudioDestination.Tracks) to R.drawable.ic_infuse_tile_music),
         )
         categories.forEach { (key, expected) ->
             assertNull(TvRoute.Home.homeLibraryCategory(key))
@@ -43,7 +54,7 @@ class TvMainNavigationTest {
     }
 
     @Test
-    fun libraryShortcutBackConsumesAnEntireKeyGestureAndReturnsToHome() {
+    fun libraryShortcutBackHandlesOnlyOneReleaseAndReturnsToHome() {
         var route = initialTvRoute(null, null)
         val shortcut = homeFavoriteTiles.single { it.section == TvSection.ALL_LIBRARY }
         assertFalse(route.showsHomeButton)
@@ -51,26 +62,27 @@ class TvMainNavigationTest {
         assertTrue(route.showsHomeButton)
         assertTrue(route.homeLibraryCategory("video") != null)
 
-        val key = LibraryBackKey()
-        assertTrue(key.down(route, repeatCount = 0))
-        assertTrue(key.down(route, repeatCount = 1))
-        assertTrue(key.up(route, cancelled = false) {
-            assertTrue(route.handleSectionBack(paneHandledBack = false, libraryCategory = null) { route = it })
-        })
+        val key = TvMainBackKey()
+        key.down(route, repeatCount = 0)
+        key.down(route, repeatCount = 1)
+        assertTrue(key.shouldHandleUp(route, cancelled = false))
+        assertTrue(route.handleSectionBack(paneHandledBack = false, libraryCategory = null) { route = it })
         assertEquals(TvRoute.Home, route)
         assertFalse(route.showsHomeButton)
         assertNull(route.homeLibraryCategory("video"))
-        assertFalse(key.up(route, cancelled = false) { error("A second release must not navigate") })
-        assertFalse(key.down(route, repeatCount = 0))
+        assertFalse(key.shouldHandleUp(route, cancelled = false))
+        key.down(route, repeatCount = 0)
+        key.cancel()
+        assertFalse(key.shouldHandleUp(route, cancelled = false))
     }
 
     @Test
     fun libraryBackHandlesCancellationAndDoesNotReplayAfterAnotherRouteOpens() {
-        val key = LibraryBackKey()
-        assertTrue(key.down(TvRoute.AllLibrary, repeatCount = 0))
-        assertTrue(key.up(TvRoute.AllLibrary, cancelled = true) { error("Cancelled Back must not navigate") })
-        assertTrue(key.down(TvRoute.AllLibrary, repeatCount = 0))
-        assertTrue(key.up(TvRoute.Home, cancelled = false) { error("Home is already showing") })
+        val key = TvMainBackKey()
+        key.down(TvRoute.AllLibrary, repeatCount = 0)
+        assertFalse(key.shouldHandleUp(TvRoute.AllLibrary, cancelled = true))
+        key.down(TvRoute.AllLibrary, repeatCount = 0)
+        assertFalse(key.shouldHandleUp(TvRoute.Home, cancelled = false))
     }
 
     @Test

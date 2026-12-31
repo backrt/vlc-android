@@ -1,8 +1,8 @@
 package org.videolan.television.ui.nativeview
 
-import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
-import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
+import org.videolan.vlc.gui.video.styleTvPlaybackTimeline
 import android.graphics.Bitmap
 import android.view.Gravity
 import android.view.View
@@ -20,21 +20,25 @@ import org.videolan.television.R
 import org.videolan.tools.Settings
 
 internal class AudioPlayerPage(private val activity: FragmentActivity) {
-    val host = FrameLayout(activity)
-    val content = CinemaToolPage(activity, "", clock = true)
+    val host = FrameLayout(activity).apply {
+        allowCinemaFocusOverflow()
+    }
+    // The activity installs the cover backdrop below this page.
+    val content = CinemaToolPage(activity, "", clock = true).apply { background = null }
     val queue = CinemaNativeRowsView(activity, infuse = true, grouped = true)
     val selection = CinemaVerticalSelection()
     private val cover = activity.mediaArtwork(R.drawable.ic_song_big).apply {
-        background = InfuseSurfaceDrawables(context).groupedPanel()
+        styleInfusePanel()
     }
     private val title = activity.cinemaText(size = 30f).apply { maxLines = 2; gravity = Gravity.CENTER }
     private val subtitle = activity.cinemaText(size = 16f, color = CinemaStyle.Muted).apply { maxLines = 1; gravity = Gravity.CENTER }
     private val format = activity.cinemaText(size = 14f, color = InfuseTokens.TEXT_SECONDARY).apply { maxLines = 1; gravity = Gravity.CENTER }
-    private val timeline = activity.cinemaSeekBar().apply {
+    private val timeline = SeekBar(activity).apply {
+        id = View.generateViewId()
+        useCinemaFocus()
+        styleTvPlaybackTimeline()
         max = 10_000
         contentDescription = activity.getString(R.string.tv_audio_seek)
-        styleInfuseControl(normalColor = 0, cornerDp = 12f, scale = 1f)
-        thumbTintList = InfuseSurfaceDrawables.controlText()
         setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (fromUser && duration > 0) {
@@ -68,18 +72,16 @@ internal class AudioPlayerPage(private val activity: FragmentActivity) {
     private val tools = listOf(speed, equalizer, sleep, bookmark, queueButton, more)
     private val queuePane = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
+        allowCinemaFocusOverflow()
         setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(6))
         addView(activity.cinemaText(activity.getString(R.string.tv_audio_queue), 20f),
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginStart = context.dp(6) })
         addView(FrameLayout(activity).apply {
+            allowCinemaFocusOverflow()
             addView(queue, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(empty, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
             addOnLayoutChangeListener { _, l, _, r, _, oldL, _, oldR, _ ->
-                if (r - l != oldR - oldL) {
-                    val width = (r - l - context.dp(8)).coerceAtLeast(1)
-                    queue.configure(1, width, 0, 0, context.dp(4), context.dp(8))
-                    queue.sizeCells(width, context.dp(58), focusableBounds = true)
-                }
+                if (r - l != oldR - oldL) queue.sizeAudioRows(r - l, heightDp = 58)
             }
         }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
     }
@@ -101,7 +103,6 @@ internal class AudioPlayerPage(private val activity: FragmentActivity) {
     init {
         content.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         host.addView(content, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        (tools + transport).forEach { it.styleInfuseControl() }
         for (control in tools) {
             content.addHeaderAction(control)
             control.mediaVerticalFocus(down = ::focusPlay)
@@ -112,10 +113,11 @@ internal class AudioPlayerPage(private val activity: FragmentActivity) {
         queue.onStart = ::focusPlay
         queue.fallback = queueButton::requestCinemaNativeFocus
         content.addView(LinearLayout(activity).apply {
-            clipChildren = false
+            allowCinemaFocusOverflow()
             addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
+                allowCinemaFocusOverflow()
                 addView(FrameLayout(activity).apply {
                     addView(cover, FrameLayout.LayoutParams(0, 0, Gravity.CENTER))
                     addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
@@ -128,16 +130,15 @@ internal class AudioPlayerPage(private val activity: FragmentActivity) {
                 addView(title, lineParams(8))
                 addView(subtitle, lineParams(4))
                 addView(format, lineParams(4))
-                addView(timeline, lineParams(8))
+                addView(timeline, LinearLayout.LayoutParams(MATCH_PARENT, activity.dp(36)))
                 addView(LinearLayout(activity).apply {
                     addView(elapsed, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                     addView(total, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-                }, lineParams(3))
-                addView(LinearLayout(activity).apply {
+                }, lineParams(0))
+                addView(activity.audioControlStrip().apply {
                     gravity = Gravity.CENTER
-                    clipChildren = false
-                    transport.forEach { addMediaControl(it, if (it === play) WRAP_CONTENT else activity.dp(44)) }
-                }, lineParams(8))
+                    transport.forEach { addMediaControl(it) }
+                }, LinearLayout.LayoutParams(MATCH_PARENT, activity.dp(60)))
             }, LinearLayout.LayoutParams(0, MATCH_PARENT, 5f))
             addView(queuePane, LinearLayout.LayoutParams(0, MATCH_PARENT, 4f).apply { marginStart = activity.dp(24) })
         }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))

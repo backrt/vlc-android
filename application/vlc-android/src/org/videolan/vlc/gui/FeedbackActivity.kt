@@ -48,13 +48,16 @@ import org.videolan.resources.CRASH_HAPPENED
 import org.videolan.resources.CRASH_ML_CTX
 import org.videolan.resources.CRASH_ML_MSG
 import org.videolan.resources.TV_PREFERENCE_ACTIVITY
+import org.videolan.resources.util.hasRemoteAccessWebApp
 import org.videolan.tools.Settings
 import org.videolan.tools.isVisible
 import org.videolan.tools.setGone
 import org.videolan.tools.setVisible
-import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.DebugLogService
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
+import org.videolan.vlc.gui.tv.glass.TvGlassLevel
+import org.videolan.vlc.gui.tv.glass.TvGlassTone
 import org.videolan.vlc.databinding.AboutFeedbackActivityBinding
 import org.videolan.vlc.gui.helpers.FeedbackUtil
 import org.videolan.vlc.gui.helpers.UiTools
@@ -170,7 +173,7 @@ class FeedbackActivity : BaseActivity(), DebugLogService.Client.Callback {
                 .forEach { it.applyTvModalBody() }
             listOf(binding.emailWarningExplanation, binding.logsWarning, binding.mlWarning).forEach {
                 it.applyTvModalBody()
-                it.setBackgroundResource(R.drawable.tv_glass_pill_destructive)
+                it.background = TvFrostedGlass.drawable(it.context, TvGlassLevel.BUTTON, 12f, TvGlassTone.DANGER)
             }
             binding.emailSupportSend.applyTvModalButton(TvModalAction.PRIMARY)
             binding.feedbackType.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_NONE
@@ -203,7 +206,12 @@ class FeedbackActivity : BaseActivity(), DebugLogService.Client.Callback {
             } else binding.feedbackTypeEntry.showDropDown()
         }
         binding.feedbackTypeEntry.setText(feedbackTypeEntries[0], false)
-        binding.emailWarningExplanation.text = getString(R.string.feedback_email_warning_explanation, getString(R.string.remote_access), getString(R.string.send_feedback))
+        if (hasRemoteAccessWebApp()) {
+            binding.emailWarningExplanation.text = getString(R.string.feedback_email_warning_explanation, getString(R.string.remote_access), getString(R.string.send_feedback))
+        } else {
+            binding.emailWarningExplanation.setText(R.string.feedback_email_warning)
+            binding.openSettings.setGone()
+        }
         binding.tryAnyway.setOnClickListener {
             binding.emailWarning.setGone()
             switchFormVisibility()
@@ -296,8 +304,9 @@ class FeedbackActivity : BaseActivity(), DebugLogService.Client.Callback {
         switchFormVisibility(true)
         if (!binding.emailWarning.isVisible()) {
             binding.emailWarning.setVisible()
-            binding.emailSupportCard.nextFocusDownId = R.id.open_settings
-            binding.emailSupportCard.nextFocusRightId = R.id.open_settings
+            val target = if (binding.openSettings.isVisible()) R.id.open_settings else R.id.try_anyway
+            binding.emailSupportCard.nextFocusDownId = target
+            binding.emailSupportCard.nextFocusRightId = target
         } else {
             binding.emailWarning.setGone()
             binding.emailSupportCard.nextFocusDownId = R.id.read_doc_card
@@ -319,7 +328,6 @@ class FeedbackActivity : BaseActivity(), DebugLogService.Client.Callback {
     private fun sendEmail(includeLogs: Boolean = false) {
         val feedbackTypePosition = feedbackTypeEntries.indexOf(binding.feedbackTypeEntry.text.toString())
         val isCrashFromML = !mlErrorContext.isNullOrEmpty() || !mlErrorMessage.isNullOrEmpty()
-        val mail = if (BuildConfig.BETA && feedbackTypePosition > 2) FeedbackUtil.SupportType.CRASH_REPORT_EMAIL else FeedbackUtil.SupportType.SUPPORT_EMAIL
         lifecycleScope.launch {
             val message = if (isCrashFromML)
                 buildString {
@@ -333,7 +341,6 @@ class FeedbackActivity : BaseActivity(), DebugLogService.Client.Callback {
             else binding.messageTextInputLayout.editText?.text.toString()
             if (!FeedbackUtil.sendEmail(
                 this@FeedbackActivity,
-                mail,
                 binding.showIncludes && binding.includeMedialibrary.isChecked,
                 message,
                 binding.subjectTextInputLayout.editText?.text.toString(),
@@ -361,17 +368,8 @@ class FeedbackActivity : BaseActivity(), DebugLogService.Client.Callback {
             1 -> binding.showIncludes = false
             else -> binding.showIncludes = true
         }
-        when (position) {
-            2, 3 -> {
-                binding.includeMedialibrary.isChecked = true
-                binding.includeLogs.isChecked = true
-            }
-
-            else -> {
-                binding.includeMedialibrary.isChecked = false
-                binding.includeLogs.isChecked = false
-            }
-        }
+        binding.includeMedialibrary.isChecked = false
+        binding.includeLogs.isChecked = false
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

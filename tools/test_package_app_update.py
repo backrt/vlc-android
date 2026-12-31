@@ -10,10 +10,16 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from package_app_update import (
-    MANIFEST_PATH, PREFIX, assemble, inspect, normalize_mirror_prefix, sdk_tools,
-    verified_signer_sha256, verify_stage, write_package,
-)
+if __package__:
+    from .package_app_update import (
+        MANIFEST_PATH, PREFIX, assemble, inspect, normalize_mirror_prefix, sdk_tools,
+        verified_signer_sha256, verify_stage, write_package,
+    )
+else:
+    from package_app_update import (
+        MANIFEST_PATH, PREFIX, assemble, inspect, normalize_mirror_prefix, sdk_tools,
+        verified_signer_sha256, verify_stage, write_package,
+    )
 
 
 class ApksignerOutputTest(unittest.TestCase):
@@ -98,10 +104,10 @@ class PackageAppUpdateTest(unittest.TestCase):
         cls.run_tool(keytool, "-genkeypair", "-storetype", "PKCS12", "-keystore", cls.keystore,
             "-storepass", "fixture-only", "-keypass", "fixture-only", "-alias", "fixture",
             "-keyalg", "RSA", "-keysize", "2048", "-dname", "CN=VLC TV Update Test", "-validity", "2")
-        cls.arm64 = cls.apk("arm64", "org.videolan.vlc", 10000806, ("arm64-v8a",))
-        cls.armv7 = cls.apk("armv7", "org.videolan.vlc", 10000805, ("armeabi-v7a",))
-        cls.universal = cls.apk("all", "org.videolan.vlc", 10000800, ("arm64-v8a", "armeabi-v7a"))
-        cls.debug = cls.apk("debug", "org.videolan.vlc.debug", 10000806, ("arm64-v8a",), True)
+        cls.arm64 = cls.apk("arm64", "org.videolan.vlc.community", 10000806, ("arm64-v8a",))
+        cls.armv7 = cls.apk("armv7", "org.videolan.vlc.community", 10000805, ("armeabi-v7a",))
+        cls.universal = cls.apk("all", "org.videolan.vlc.community", 10000800, ("arm64-v8a", "armeabi-v7a"))
+        cls.debug = cls.apk("debug", "org.videolan.vlc.community.debug", 10000806, ("arm64-v8a",), True)
         cls.signer = inspect(cls.arm64, cls.tools)["signingCertificateSha256"]
 
     @staticmethod
@@ -132,6 +138,7 @@ class PackageAppUpdateTest(unittest.TestCase):
         tag, manifest, assets = assemble({"arm64-v8a": self.arm64, "armeabi-v7a": self.armv7}, self.tools,
             notes="播放更新\n新增功能", signer=self.signer, minimum=10000800)
         self.assertEqual("vlc-tv-v3.80.0-Alpha-7-vc10000806", tag)
+        self.assertEqual("org.videolan.vlc.community", manifest["packageName"])
         self.assertNotIn("url", manifest)
         self.assertNotIn("mirrorPrefixes", manifest)
         self.assertEqual("3.80.0 Alpha 7", manifest["versionName"])
@@ -185,7 +192,7 @@ class PackageAppUpdateTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect(self.debug, self.tools)
         _, manifest, _ = assemble({"arm64-v8a": self.debug}, self.tools, debug=True)
-        self.assertEqual("org.videolan.vlc.debug", manifest["packageName"])
+        self.assertEqual("org.videolan.vlc.community.debug", manifest["packageName"])
         for variants in ({None: self.arm64}, {"armeabi-v7a": self.arm64}, {"x86": self.universal}):
             with self.assertRaises(ValueError):
                 assemble(variants, self.tools)

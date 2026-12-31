@@ -3,15 +3,20 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@color/tv_player_onyx"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="vertical"
-        android:paddingHorizontal="48dp"
+        android:paddingStart="48dp"
+        android:paddingEnd="48dp"
         android:paddingTop="48dp">
 
     <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:gravity="center_vertical"
-            android:paddingBottom="16dp">
+            android:padding="8dp">
 
         <ImageButton
                 android:id="@+id/tv_remote_access_back"
@@ -50,6 +55,9 @@
         <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:padding="8dp"
                 android:orientation="vertical">
 
             <LinearLayout
@@ -123,6 +131,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:focusable="false"
+                        android:clipToPadding="false"
+                        android:padding="8dp"
                         android:nestedScrollingEnabled="false" />
             </LinearLayout>
         </LinearLayout>

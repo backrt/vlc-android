@@ -18,6 +18,7 @@ import org.videolan.vlc.gui.TvModalDialog
 import org.videolan.vlc.gui.applyTvModalAction
 import org.videolan.vlc.gui.applyTvModalGroup
 import org.videolan.vlc.gui.applyTvModalRow
+import org.videolan.vlc.gui.insetTvModalScroll
 import org.videolan.vlc.gui.tvModalRowInk
 import org.videolan.vlc.gui.dialogs.CtxMenuItem
 import org.videolan.vlc.gui.view.TvEdgeDirection
@@ -49,7 +50,7 @@ internal object ItemOptions {
                 }
                 column.addCinemaOption(option)
                 if (item.id == ContextOption.CTX_DELETE) {
-                    option.setTextColor(tvModalRowInk(CinemaStyle.Danger))
+                    option.setTextColor(option.context.tvModalRowInk(CinemaStyle.Danger))
                     option.compoundDrawableTintList = option.textColors
                 }
             }
@@ -84,9 +85,7 @@ internal object CinemaOptionsDialog {
         }
         val scroll = ScrollView(context).apply {
             isFocusable = false
-            clipChildren = false
-            clipToPadding = false
-            setPaddingRelative(context.dp(10), context.dp(8), context.dp(10), context.dp(8))
+            insetTvModalScroll()
             addView(column)
         }
         root.addView(scroll, LinearLayout.LayoutParams(
@@ -137,7 +136,7 @@ internal fun Activity.cinemaOption(label: CharSequence, icon: Int = 0, danger: B
             val drawable = ContextCompat.getDrawable(this@cinemaOption, icon)?.mutate()
             drawable?.setBounds(0, 0, context.dp(22), context.dp(22))
             setCompoundDrawablesRelative(drawable, null, null, null)
-            compoundDrawableTintList = tvModalRowInk()
+            compoundDrawableTintList = context.tvModalRowInk()
             compoundDrawablePadding = context.dp(12)
         }
     }

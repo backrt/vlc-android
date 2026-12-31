@@ -31,9 +31,8 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import org.videolan.tools.KEY_SET_LOCALE
+import org.videolan.resources.AppContextProvider
 import org.videolan.tools.Settings
-import org.videolan.tools.getContextWithLocale
 import javax.inject.Qualifier
 import javax.inject.Singleton
 
@@ -53,11 +52,5 @@ object SettingsModule {
 
     @Provides
     @LocalizedContext
-    fun provideLocalizedContext(
-        @ApplicationContext context: Context,
-        settings: SharedPreferences
-    ): Context {
-        val locale = settings.getString(KEY_SET_LOCALE, "")
-        return context.getContextWithLocale(locale)
-    }
+    fun provideLocalizedContext(): Context = AppContextProvider.appContext
 }

@@ -2,10 +2,11 @@ package org.videolan.television.ui.nativeview
 
 import org.videolan.vlc.gui.TvModalAction
 import org.videolan.vlc.gui.applyTvModalAction
-import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
 import android.content.Context
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.text.format.DateUtils
+import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -26,14 +27,28 @@ internal fun Context.mediaCircleButton(icon: Int, label: Int, action: () -> Unit
 internal fun Context.mediaArtwork(fallback: Int) = ImageView(this).apply {
     scaleType = ImageView.ScaleType.CENTER_INSIDE
     setImageResource(fallback)
-    background = InfuseSurfaceDrawables(context).groupedPanel(14f)
+    styleInfusePanel(14f)
     clipToOutline = true
 }
 
-internal fun LinearLayout.addMediaControl(button: View, width: Int = LinearLayout.LayoutParams.WRAP_CONTENT) {
-    addView(button, LinearLayout.LayoutParams(width, context.dp(44)).apply {
+internal fun Context.audioControlStrip() = LinearLayout(this).apply {
+    gravity = Gravity.CENTER_VERTICAL
+    allowCinemaFocusOverflow(8)
+}
+
+internal fun LinearLayout.addMediaControl(button: View) {
+    val height = context.dp(44)
+    val width = if (button is ImageView) height else LinearLayout.LayoutParams.WRAP_CONTENT
+    addView(button, LinearLayout.LayoutParams(width, height).apply {
         if (childCount > 0) marginStart = context.dp(8)
     })
+}
+
+internal fun CinemaNativeRowsView.sizeAudioRows(viewportWidth: Int, heightDp: Int, gapDp: Int = 0, topDp: Int = 8) {
+    val inset = context.dp(12)
+    val width = (viewportWidth - 2 * inset).coerceAtLeast(1)
+    configure(1, width, 0, context.dp(gapDp), inset, context.dp(topDp))
+    sizeCells(width, context.dp(heightDp), focusableBounds = true)
 }
 
 internal fun View.mediaVerticalFocus(up: (() -> Boolean)? = null, down: (() -> Boolean)? = null) =

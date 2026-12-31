@@ -34,7 +34,7 @@ class InfuseCodecBadgeRow(context: Context) : LinearLayout(context) {
         }
         setPaddingRelative(horizontal, vertical, horizontal, vertical)
         setTypeface(typeface, Typeface.BOLD)
-        setTextColor(InfuseTokens.TEXT_PRIMARY)
+        setTextColor(context.tvPalette.primary)
         textSize = 11f
         includeFontPadding = false
         setSingleLine(true)

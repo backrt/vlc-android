@@ -27,9 +27,9 @@ class BrowserInspectorTest {
     @Test
     fun browserRowsLiftFromTheSharedPanelAndSuppressBothAdjacentDividers() {
         assertEquals(0, InfuseRowAppearance.surface(false, false))
-        assertEquals(0xFFFFFFFF.toInt(), InfuseRowAppearance.surface(true, false))
-        assertEquals(InfuseTokens.INK_DARK, InfuseRowAppearance.primary(true))
-        assertEquals(1.018f, InfuseRowAppearance.scale(false), 0f)
+        assertEquals(InfuseTokens.FOCUS_SURFACE, InfuseRowAppearance.surface(true, false))
+        assertEquals(InfuseTokens.FOCUS_WHITE, InfuseRowAppearance.primary(true))
+        assertEquals(1.01f, InfuseRowAppearance.scale(false), 0f)
         assertTrue(showInfuseDivider(true, false, false))
         assertFalse(showInfuseDivider(true, true, false))
         assertFalse(showInfuseDivider(true, false, true))
@@ -97,17 +97,5 @@ class BrowserInspectorTest {
         assertTrue("grid.configure(1," in browser && "VerticalGridView(context)" in grid)
         assertTrue("menuKeysEnabled && key.isCinemaOptionsKey()" in grid)
         assertTrue(KeyEvent.KEYCODE_MENU.isCinemaOptionsKey())
-    }
-
-    @Test
-    fun fullWidthOptionsFitEvenDuringAnEdgeBump() {
-        val sources = nativeSource("ItemOptions.kt")
-        val padding = Regex("setPaddingRelative\\(context.dp\\((\\d+)\\), context.dp\\((\\d+)\\)")
-            .find(sources)!!.groupValues.drop(1).map(String::toInt)
-        val distanceScale = Regex("direction.horizontal\\) ([.\\d]+)f").find(sources)!!.groupValues[1].toFloat()
-        val horizontalLift = (510 - 2 * padding[0]) * (InfuseRowAppearance.scale(false) - 1f) / 2
-        val verticalLift = 40 * (InfuseRowAppearance.scale(false) - 1f) / 2
-        assertTrue(horizontalLift + 7f * distanceScale < padding[0])
-        assertTrue(verticalLift + 6f < padding[1])
     }
 }

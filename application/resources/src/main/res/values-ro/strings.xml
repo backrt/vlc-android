@@ -1206,9 +1206,9 @@
         <item quantity="other">Aceste elemente se află deja în \"1%s\" de playlist.</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 dintre elementele selectate se află deja în  \" %s \" playlist. </item>
-        <item quantity="few">%d  dintre elementele selectate se află deja în \" %s \" playlist .</item>
-        <item quantity="other">%d  dintre elementele selectate se află deja în \" %s \" de playlist .</item>
+        <item quantity="one">%1$d dintre elementele selectate se află deja în  \" %2$s \" playlist. </item>
+        <item quantity="few">%1$d  dintre elementele selectate se află deja în \" %2$s \" playlist .</item>
+        <item quantity="other">%1$d  dintre elementele selectate se află deja în \" %2$s \" de playlist .</item>
     </plurals>
     <string name="official_website">Site-ul oficial</string>
     <string name="view_online">Vizualizare online</string>

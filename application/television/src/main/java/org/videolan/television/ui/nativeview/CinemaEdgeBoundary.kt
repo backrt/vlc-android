@@ -1,7 +1,6 @@
 package org.videolan.television.ui.nativeview
 
 import android.content.Context
-import android.graphics.drawable.StateListDrawable
 import android.os.Build
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -56,11 +55,9 @@ internal fun View?.focusCinemaItem(): CinemaFocusAttempt = when {
     else -> CinemaFocusAttempt.Unavailable
 }
 
-internal fun cinemaSwatchFocusBackground(context: Context, fill: Int, selected: Boolean) =
-    StateListDrawable().apply {
-        fun swatch(border: Int, width: Int) = CinemaStyle.solid(context, fill, 7f).apply { setStroke(width, border) }
-        addState(intArrayOf(android.R.attr.state_focused), swatch(CinemaStyle.Focus, context.dp(3).coerceAtLeast(1)))
-        addState(intArrayOf(), swatch(if (selected) CinemaStyle.Accent else CinemaStyle.Rim, 1))
+internal fun cinemaSwatchBackground(context: Context, fill: Int, selected: Boolean) =
+    CinemaStyle.solid(context, fill, 7f).apply {
+        setStroke(1, if (selected) CinemaStyle.Accent else CinemaStyle.Rim)
     }
 
 internal fun View.handleCinemaEdge(

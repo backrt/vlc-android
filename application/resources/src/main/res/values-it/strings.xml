@@ -1206,9 +1206,9 @@
         <item quantity="other">Questi elementi sono già nella scaletta \"%s\".</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">Uno degli elementi selezionati è già nella scaletta \"%s\".</item>
-        <item quantity="many">%d degli elementi selezionati sono già nella scaletta \"%s\".</item>
-        <item quantity="other">%d degli elementi selezionati sono già nella scaletta \"%s\".</item>
+        <item quantity="one">Uno degli elementi selezionati è già nella scaletta \"%2$s\".</item>
+        <item quantity="many">%1$d degli elementi selezionati sono già nella scaletta \"%2$s\".</item>
+        <item quantity="other">%1$d degli elementi selezionati sono già nella scaletta \"%2$s\".</item>
     </plurals>
     <string name="official_website">Sito web ufficiale</string>
     <string name="view_online">Visualizza in linea</string>

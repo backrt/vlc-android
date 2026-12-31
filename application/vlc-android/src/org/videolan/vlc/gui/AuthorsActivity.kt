@@ -37,7 +37,7 @@ class AuthorsActivity : BaseActivity() {
 
         binding = DataBindingUtil.setContentView(this, R.layout.about_authors_activity)
         if (Settings.showTvUi) {
-            binding.authorsList.background = null
+            binding.authorsList.applyTvDocumentList()
             setTvDocumentContent(R.string.authors, binding.coordinator.tvDocumentBody(binding.authorsList))
         } else {
             val toolbar = findViewById<MaterialToolbar>(R.id.main_toolbar)

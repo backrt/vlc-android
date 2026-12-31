@@ -1192,8 +1192,8 @@
         <item quantity="other">Diese Elemente befinden sich bereits in dieser \"%s\" - Wiedergabeliste.</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">Eines der ausgewählten Elemente befinden sich bereits in dieser \"%s\" - Wiedergabeliste.</item>
-        <item quantity="other">%d der ausgewählten Elemente befinden sich bereits in dieser \"%s\" - Wiedergabeliste.</item>
+        <item quantity="one">Eines der ausgewählten Elemente befinden sich bereits in dieser \"%2$s\" - Wiedergabeliste.</item>
+        <item quantity="other">%1$d der ausgewählten Elemente befinden sich bereits in dieser \"%2$s\" - Wiedergabeliste.</item>
     </plurals>
     <string name="official_website">Offizielle Webseite</string>
     <string name="view_online">Online ansehen</string>

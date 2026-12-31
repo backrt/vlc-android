@@ -39,11 +39,13 @@ import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.resources.AndroidDevices
 import org.videolan.tools.isStarted
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.VlcMigrationHelper
 import org.videolan.vlc.databinding.ContextItemBinding
 import org.videolan.vlc.databinding.ContextualSheetBinding
 import org.videolan.vlc.gui.applyTvModalListRow
 import org.videolan.vlc.gui.applyTvModalGroup
+import org.videolan.vlc.gui.insetTvModalScroll
 import org.videolan.vlc.gui.tvModalRowInk
 import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.util.ContextOption
@@ -157,10 +159,11 @@ class ContextSheet : VLCBottomSheetDialogFragment() {
         binding.ctxList.layoutManager = LinearLayoutManager(view.context)
         binding.ctxList.adapter = ContextAdapter()
         if (useTvModal) {
+            (binding.root as ViewGroup).insetTvModalScroll()
             binding.ctxCoverCard.radius = view.context.drawerPx(12).toFloat()
             binding.ctxCoverCard.cardElevation = 0f
             listOf(binding.ctxTitle, binding.ctxCoverTitle).forEach {
-                it.setTextColor(view.context.getColor(R.color.tv_player_text))
+                it.setTextColor(view.context.tvPalette.primary)
                 it.textSize = 23f
                 it.maxLines = 2
                 it.ellipsize = android.text.TextUtils.TruncateAt.END
@@ -217,11 +220,11 @@ class ContextSheet : VLCBottomSheetDialogFragment() {
                 val iconColor = if (danger) R.color.tv_player_danger else R.color.tv_player_text_muted
                 holder.binding.contextOptionTitle.apply {
                     isDuplicateParentStateEnabled = true
-                    setTextColor(tvModalRowInk(context.getColor(titleColor)))
+                    setTextColor(context.tvModalRowInk(context.getColor(titleColor)))
                 }
                 holder.binding.contextOptionIcon.apply {
                     isDuplicateParentStateEnabled = true
-                    imageTintList = tvModalRowInk(context.getColor(iconColor))
+                    imageTintList = context.tvModalRowInk(context.getColor(iconColor))
                 }
             }
         }

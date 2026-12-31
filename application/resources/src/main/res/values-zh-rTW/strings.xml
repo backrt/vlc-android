@@ -81,11 +81,17 @@
     <string name="invalid_settings_file">無效的設定檔</string>
     <string name="confirm_delete_message">此為永久且無法復原。</string>
     <string name="confirm_delete_album">刪除專輯「%1$s」？</string>
-    <string name="confirm_delete_several_media">刪除這 %1$d 個媒體嗎？</string>
+    <plurals name="confirm_delete_several_media">
+        <item quantity="other">要刪除選取的 %1$d 個媒體檔案嗎？</item>
+    </plurals>
     <string name="confirm_delete_folder">是否刪除資料夾「%1$s」和其全部內容？</string>
-    <string name="confirm_delete_folders">刪除這些 %1$s 資料夾和其所有內容？</string>
-    <string name="confirm_delete_files">刪除這些 %1$s 檔案？</string>
-    <string name="confirm_delete_folders_and_files">刪除這些 %1$s 資料夾和 %2$s 檔案？</string>
+    <plurals name="confirm_delete_folders">
+        <item quantity="other">要刪除選取的 %1$d 個資料夾及其所有內容嗎？</item>
+    </plurals>
+    <plurals name="confirm_delete_files">
+        <item quantity="other">要刪除選取的 %1$d 個檔案嗎？</item>
+    </plurals>
+    <string name="confirm_delete_folders_and_files">是否刪除這 %1$d 個資料夾和 %2$d 個檔案？</string>
     <string name="confirm_delete_playlist">是否刪除播放清單「%1$s」？</string>
     <string name="ringtone_set">「%1$s」已經設為鈴聲。</string>
     <string name="ringtone_error">設為鈴聲時發生錯誤。</string>
@@ -1179,7 +1185,7 @@
         <item quantity="other">這些項目已在「%s」播放清單中。</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="other">選定項目中的 %d 個已在「%s」播放清單中。</item>
+        <item quantity="other">選定項目中的 %1$d 個已在「%2$s」播放清單中。</item>
     </plurals>
     <string name="official_website">官方網站</string>
     <string name="view_online">線上檢視</string>
@@ -1219,8 +1225,12 @@
     <string name="widget_rewind_delay">向後快轉時間延遲</string>
     <string name="widget_show_configure">顯示設定圖示</string>
     <string name="widget_show_configure_summary">即便其沒有顯示，您也可以點擊右上角以開啟設定</string>
-    <string name="seek_backward_content_description">向後搜尋%s秒</string>
-    <string name="seek_forward_content_description">向前搜尋%s秒</string>
+    <plurals name="seek_backward_content_description">
+        <item quantity="other">倒帶 %1$d 秒</item>
+    </plurals>
+    <plurals name="seek_forward_content_description">
+        <item quantity="other">快轉 %1$d 秒</item>
+    </plurals>
     <string name="open_vlc">開啟 VLC 社區版</string>
     <string name="playing">正在播放</string>
     <string name="disable_track">停用軌道</string>
@@ -1279,8 +1289,12 @@
     <string name="downloaded">已下載</string>
     <string name="not_downloaded">未下載</string>
     <string name="downloading">正在下載</string>
-    <string name="talkback_action_rewind">倒帶%s秒</string>
-    <string name="talkback_action_forward">快轉%s秒</string>
+    <plurals name="talkback_action_rewind">
+        <item quantity="other">倒帶 %1$d 秒</item>
+    </plurals>
+    <plurals name="talkback_action_forward">
+        <item quantity="other">快轉 %1$d 秒</item>
+    </plurals>
     <string name="talkback_display_settings">顯示設定</string>
     <string name="talkback_already_played">已播放</string>
     <string name="show_only_favs">僅顯示最愛</string>

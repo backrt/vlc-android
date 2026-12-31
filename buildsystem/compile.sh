@@ -448,10 +448,10 @@ else
         ./gradlew ${gradle_prop} "bundle${BUILDTYPE}"
     fi
     if [ "$TEST" = 1 ]; then
-        ./gradlew ${gradle_prop} "application:vlc-android:install${BUILDTYPE}AndroidTest"
+        ./gradlew ${gradle_prop} "application:app:install${BUILDTYPE}AndroidTest"
 
         echo -e "\n===================================\nRun following for UI tests:"
-        echo "adb shell am instrument -w -m -e clearPackageData true   -e package org.videolan.vlc -e debug false org.videolan.vlc.debug.test/org.videolan.vlc.MultidexTestRunner 1> result_UI_test.txt"
+        echo "adb shell am instrument -w -m -e clearPackageData true   -e package org.videolan.vlc -e debug false org.videolan.vlc.community.debug.test/org.videolan.vlc.MultidexTestRunner 1> result_UI_test.txt"
     fi
 fi
 
@@ -469,8 +469,8 @@ if [ "$RUN" = 1 ]; then
     fi
     adb wait-for-device
     if [ "$RELEASE" = 1 ]; then
-        adb shell am start -n org.videolan.vlc/org.videolan.vlc.StartActivity $EXTRA
+        adb shell am start -n org.videolan.vlc.community/org.videolan.vlc.StartActivity $EXTRA
     else
-        adb shell am start -n org.videolan.vlc.debug/org.videolan.vlc.StartActivity $EXTRA
+        adb shell am start -n org.videolan.vlc.community.debug/org.videolan.vlc.StartActivity $EXTRA
     fi
 fi

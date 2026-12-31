@@ -1198,9 +1198,9 @@
         <item quantity="other">Estes elementos já se encontram na lista de reprodução \"%s\".</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 dos itens selecionados já se encontra na lista de reprodução \"%s\".</item>
-        <item quantity="many">%d dos itens selecionados já se encontram na lista de reprodução \"%s\".</item>
-        <item quantity="other">%d dos itens selecionados já se encontram na lista de reprodução \"%s\".</item>
+        <item quantity="one">%1$d dos itens selecionados já se encontra na lista de reprodução \"%2$s\".</item>
+        <item quantity="many">%1$d dos itens selecionados já se encontram na lista de reprodução \"%2$s\".</item>
+        <item quantity="other">%1$d dos itens selecionados já se encontram na lista de reprodução \"%2$s\".</item>
     </plurals>
     <string name="official_website">Site oficial</string>
     <string name="view_online">Ver na Internet</string>

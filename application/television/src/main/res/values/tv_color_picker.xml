@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_picker_background">Subtitle Background Color</string>
+    <string name="tv_picker_shadow">Subtitle Shadow Color</string>
+    <string name="tv_picker_outline">Subtitle Outline Color</string>
+    <string name="tv_picker_recommended">Recommended</string>
+    <string name="tv_picker_palette">Color Palette</string>
+    <string name="tv_picker_preview">Live Preview</string>
+    <string name="tv_picker_sample">The last ferry is leaving.\nWe can still make it.</string>
+    <string name="tv_picker_previous">Previous</string>
+    <string name="tv_picker_new">New</string>
+</resources>

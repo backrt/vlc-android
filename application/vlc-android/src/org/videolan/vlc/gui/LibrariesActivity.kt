@@ -46,7 +46,7 @@ class LibrariesActivity : BaseActivity() {
 
         binding = DataBindingUtil.setContentView(this, R.layout.license_activity)
         if (Settings.showTvUi) {
-            binding.licenses.background = null
+            binding.licenses.applyTvDocumentList()
             setTvDocumentContent(R.string.libraries, binding.coordinator.tvDocumentBody(binding.licenses))
         } else {
             val toolbar = findViewById<MaterialToolbar>(R.id.main_toolbar)

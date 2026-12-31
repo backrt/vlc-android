@@ -1,7 +1,9 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.view.InfuseListDecoration
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.content.Context
@@ -26,6 +28,7 @@ import org.videolan.vlc.gui.view.EmptyLoadingState
 import org.videolan.vlc.gui.view.TvEdgeBump
 import org.videolan.vlc.gui.view.TvEdgeDirection
 import org.videolan.vlc.gui.view.TvEdgeKeys
+import org.videolan.vlc.gui.view.clipTvScrollViewport
 import org.videolan.vlc.providers.BrowserProvider.FolderPreviewEntry
 import org.videolan.vlc.R as SharedR
 
@@ -50,8 +53,7 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
     private val crumbScroll = HorizontalScrollView(context).apply {
         isFocusable = false
         isHorizontalScrollBarEnabled = false
-        clipChildren = false
-        clipToPadding = false
+        clipTvScrollViewport()
         setPaddingRelative(context.dp(6), context.dp(8), context.dp(6), context.dp(8))
         addView(crumbs)
     }
@@ -70,7 +72,7 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
         maxLines = 3
     }
     private val spinner = ProgressBar(context).apply {
-        indeterminateTintList = ColorStateList.valueOf(CinemaStyle.Accent)
+        indeterminateTintList = ColorStateList.valueOf(context.tvPalette.ink(CinemaStyle.Accent))
     }
     private val parentButton = context.infuseButton(context.getString(R.string.tv_browser_parent_folder)) { onBack() }
     private val refresh = context.infuseButton(context.getString(SharedR.string.refresh)) {
@@ -78,16 +80,18 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
     }
     private val emptyActions = LinearLayout(context).apply {
         gravity = Gravity.CENTER
+        allowCinemaFocusOverflow(8)
         addView(parentButton)
         addView(refresh, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = context.dp(8) })
     }
     private val empty = LinearLayout(context).apply {
         orientation = VERTICAL
         gravity = Gravity.CENTER
-        background = InfuseSurfaceDrawables(context).groupedPanel()
+        allowCinemaFocusOverflow()
+        styleInfusePanel()
         addView(spinner, LayoutParams(context.dp(34), context.dp(34)))
         addView(status, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(12) })
-        addView(emptyActions, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(14) })
+        addView(emptyActions, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(6) })
     }
 
     private var selection = CinemaVerticalSelection()
@@ -98,22 +102,22 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
     private var lastToolbarFocus: View? = null
     private var enteringFolder = true
     private var state = EmptyLoadingState.LOADING
-    private val previewKeys = TvEdgeKeys()
+    private val navigationKeys = TvEdgeKeys()
     private var previewOrigin: View? = null
 
     init {
         orientation = VERTICAL
-        clipChildren = false
+        allowCinemaFocusOverflow()
         background = InfuseSurfaceDrawables(context).canvas()
         setPaddingRelative(context.dp(48), context.dp(28), context.dp(48), context.dp(24))
-        toolbar.clipChildren = false
-        crumbs.clipChildren = false
+        toolbar.allowCinemaFocusOverflow()
+        crumbs.allowCinemaFocusOverflow()
         toolbar.addView(back, LayoutParams(context.dp(42), context.dp(40)))
         toolbar.addView(crumbScroll, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(8) })
         toolbar.addView(count, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = context.dp(6) })
         val actions = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(3), context.dp(3), context.dp(3), context.dp(3))
+            allowCinemaFocusOverflow(8)
         }
         listOf(playAll, sort, favorite, display, audioPlayer).forEach { action ->
             actions.addView(action, LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(38)).apply { marginStart = context.dp(3) })
@@ -123,10 +127,10 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
         toolbar.addView(actions, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = context.dp(10) })
         toolbar.addView(TextClock(context).apply {
             textSize = 16f
-            setTextColor(CinemaStyle.Muted)
+            setTextColor(context.tvPalette.ink(CinemaStyle.Muted))
             isFocusable = false
         }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = context.dp(10) })
-        addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(52)))
+        addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(54)))
 
         val listPane = FrameLayout(context).apply { clipChildren = false; clipToPadding = false }
         listPane.addView(grid, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -149,7 +153,7 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
                 post(::tryInitialFocus)
             }
         }
-        grid.onTop = ::focusToolbar
+        grid.onTop = ::focusToolbarAction
         grid.onStart = ::focusToolbar
         grid.fallback = ::focusToolbar
         grid.onClick = { cell ->
@@ -285,11 +289,29 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
         return true
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean = previewKeys.intercept(event) { direction ->
+    // Pair key-down and key-up on the common parent, even when the down moves focus.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = navigationKeys.intercept(event) { direction ->
         when (direction) {
             TvEdgeDirection.Right -> enterPreview()
             TvEdgeDirection.Left -> leavePreview()
-            else -> false
+            TvEdgeDirection.Up, TvEdgeDirection.Down -> when {
+                inspector.hasFocus() -> {
+                    if (direction == TvEdgeDirection.Up) {
+                        inspector.smoothScrollTo(0, 0)
+                        focusToolbarAction()
+                    } else {
+                        inspector.pageDown()
+                        true
+                    }
+                }
+                toolbar.hasFocus() -> {
+                    if (direction == TvEdgeDirection.Up || !enterContent()) {
+                        toolbar.findFocus()?.let { TvEdgeBump.play(it, direction) }
+                    }
+                    true
+                }
+                else -> false
+            }
         }
     } || super.dispatchKeyEvent(event)
 
@@ -299,6 +321,7 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
     }
 
     override fun onDetachedFromWindow() {
+        navigationKeys.reset()
         previewOrigin = null
         grid.reset()
         super.onDetachedFromWindow()
@@ -323,26 +346,17 @@ internal class BrowserPaneView(context: Context, scope: CoroutineScope) : Linear
     private fun focusToolbar(): Boolean =
         lastToolbarFocus?.requestCinemaNativeFocus() == true || currentCrumb.requestCinemaNativeFocus() || back.requestCinemaNativeFocus()
 
+    private fun focusToolbarAction(): Boolean {
+        val moved = display.requestCinemaNativeFocus() || sort.requestCinemaNativeFocus() ||
+            playAll.requestCinemaNativeFocus() || back.requestCinemaNativeFocus()
+        if (moved) previewOrigin = null
+        return moved
+    }
+
     private fun toolbarButton(label: CharSequence, normalColor: Int = InfuseTokens.GHOST_SURFACE, action: () -> Unit = {}): TextView =
         context.cinemaButton(label, onClick = action).apply {
-            val keys = TvEdgeKeys()
             onFocusChangeListener = View.OnFocusChangeListener { _, focused -> if (focused) lastToolbarFocus = this }
             styleInfuseControl(normalColor)
-            setOnKeyListener { _, _, event ->
-                keys.intercept(event) { direction ->
-                    when (direction) {
-                        TvEdgeDirection.Down -> {
-                            if (!enterContent()) TvEdgeBump.play(this, direction)
-                            true
-                        }
-                        TvEdgeDirection.Up -> {
-                            TvEdgeBump.play(this, direction)
-                            true
-                        }
-                        else -> false
-                    }
-                }
-            }
         }
 
     private fun breadcrumbLabel(item: MediaLibraryItem?): String {

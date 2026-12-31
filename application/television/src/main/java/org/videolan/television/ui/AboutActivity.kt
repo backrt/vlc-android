@@ -1,6 +1,7 @@
 package org.videolan.television.ui
 
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import android.content.Intent
 import android.os.Bundle
@@ -76,7 +77,7 @@ class AboutActivity : TvAutoSizeActivity() {
 
     private fun brandCard() = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
-        background = InfuseSurfaceDrawables(context).groupedPanel()
+        styleInfusePanel()
         val inset = dp(18)
         setPaddingRelative(inset, inset, inset, inset)
         addView(ImageView(context).apply { setImageResource(R.drawable.cinevault_mark) }, LinearLayout.LayoutParams(dp(64), dp(64)))
@@ -119,8 +120,8 @@ class AboutActivity : TvAutoSizeActivity() {
         val document = ScrollView(dialog.context).apply {
             useCinemaFocus()
             val surfaces = InfuseSurfaceDrawables(context)
-            background = surfaces.groupedPanel(14f)
-            if (android.os.Build.VERSION.SDK_INT >= 23) foreground = surfaces.cardFocusOutline(14f, 1.75f)
+            styleInfusePanel(14f)
+            if (android.os.Build.VERSION.SDK_INT >= 23) foreground = surfaces.cardFocusOutline(14f)
             val inset = dp(12)
             setPaddingRelative(inset, inset, inset, inset)
             addView(context.cinemaText(body))

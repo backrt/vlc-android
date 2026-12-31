@@ -3,6 +3,7 @@ package org.videolan.television.ui.nativeview
 import java.text.NumberFormat
 import java.util.Locale
 import org.videolan.libvlc.interfaces.IMedia
+import org.videolan.resources.AppContextProvider
 import org.videolan.television.viewmodel.TrackData
 
 internal enum class MediaDetailAction { Play, Restart, Tracks, Favorite, More }
@@ -68,7 +69,7 @@ internal fun mediaDetailSpecs(
     width: Int = 0,
     height: Int = 0,
     subtitleLabel: String? = null,
-    locale: Locale = Locale.getDefault(),
+    locale: Locale = AppContextProvider.effectiveLocale,
 ): MediaDetailSpecs {
     val video = tracks.firstOrNull { it.type == IMedia.Track.Type.Video && it.width > 0 && it.height > 0 }
         ?: tracks.firstOrNull { it.type == IMedia.Track.Type.Video }

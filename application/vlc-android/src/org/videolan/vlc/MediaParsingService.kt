@@ -30,6 +30,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.content.res.Resources
 import android.net.Uri
 import android.os.Binder
 import android.os.Build
@@ -53,6 +54,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.channels.actor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -92,7 +94,6 @@ import org.videolan.tools.KEY_MEDIALIBRARY_AUTO_RESCAN
 import org.videolan.tools.KEY_MEDIALIBRARY_SCAN
 import org.videolan.tools.ML_SCAN_OFF
 import org.videolan.tools.Settings
-import org.videolan.tools.getContextWithLocale
 import org.videolan.tools.localBroadcastManager
 import org.videolan.tools.removeFileScheme
 import org.videolan.vlc.gui.FeedbackActivity
@@ -158,13 +159,10 @@ class MediaParsingService : LifecycleService(), DevicesDiscoveryCb {
         else -> null
     }
 
-    override fun attachBaseContext(newBase: Context?) {
-        super.attachBaseContext(newBase?.getContextWithLocale(AppContextProvider.locale))
-    }
+    // A running service survives language changes. Resolve even Context.getString() against current resources.
+    override fun getResources(): Resources = AppContextProvider.appResources
 
-    override fun getApplicationContext(): Context {
-        return super.getApplicationContext().getContextWithLocale(AppContextProvider.locale)
-    }
+    override fun getApplicationContext(): Context = AppContextProvider.appContext
 
     @TargetApi(Build.VERSION_CODES.O)
     @SuppressLint("WakelockTimeout")
@@ -194,16 +192,32 @@ class MediaParsingService : LifecycleService(), DevicesDiscoveryCb {
         })
         medialibrary.exceptionHandler = exceptionHandler
         setupScope()
+        lifecycleScope.launch {
+            AppContextProvider.localeVersions.drop(1).collect { notificationActor.trySend(RefreshLocale) }
+        }
     }
 
     @OptIn(ObsoleteCoroutinesApi::class)
     private fun setupScope() {
         actions = lifecycleScope.actor(context = Dispatchers.IO, capacity = Channel.UNLIMITED) { processAction() }
         notificationActor = lifecycleScope.actor(capacity = Channel.UNLIMITED) {
+            var visibleScan: Show? = null
             for (update in channel) when (update) {
-                is Show -> showNotification(update.done, update.scheduled)
+                is Show -> {
+                    visibleScan = update
+                    showNotification(update.done, update.scheduled)
+                }
+                RefreshLocale -> {
+                    // Replay only the last visible progress, respecting a queued Hide and paused scans.
+                    val scan = visibleScan
+                    if (scan != null) showNotification(scan.done, scan.scheduled)
+                    else if (AndroidUtil.isOOrLater && lastNotificationTime != -1L) forceForeground()
+                }
                 is Error -> discoveryError.value = DiscoveryError(update.entryPoint)
-                Hide -> hideNotification()
+                Hide -> {
+                    visibleScan = null
+                    hideNotification()
+                }
             }
         }
     }
@@ -248,7 +262,8 @@ class MediaParsingService : LifecycleService(), DevicesDiscoveryCb {
 
     @TargetApi(Build.VERSION_CODES.O)
     private fun forceForeground() {
-        val notification = NotificationHelper.createScanNotification(applicationContext, getString(R.string.loading_medialibrary), scanPaused, -1, -1)
+        val ctx = AppContextProvider.appContext
+        val notification = NotificationHelper.createScanNotification(ctx, ctx.getString(R.string.loading_medialibrary), scanPaused, -1, -1)
         try {
             startForegroundCompat(NotificationIds.MEDIA_PARSING, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } catch (e: Exception) {
@@ -417,15 +432,19 @@ class MediaParsingService : LifecycleService(), DevicesDiscoveryCb {
         lastNotificationTime = currentTime
         val parsing = (done.toFloat() / scheduled.toFloat() * 100F)
         val discovery = withContext(Dispatchers.Default) {
+            val ctx = AppContextProvider.appContext
             val progressText = when {
-                inDiscovery -> getString(R.string.ml_discovering) + " " + Uri.decode(currentDiscovery?.removeFileScheme())
-                parsing > 0 -> TextUtils.separatedString(getString(R.string.ml_parse_media) + " " + String.format("%.02f",parsing) + "%", "$done/$scheduled")
-                else -> getString(R.string.ml_parse_media)
+                inDiscovery -> ctx.getString(R.string.ml_discovering) + " " + Uri.decode(currentDiscovery?.removeFileScheme())
+                parsing > 0 -> TextUtils.separatedString(
+                    ctx.getString(R.string.ml_parse_media) + " " + String.format(AppContextProvider.effectiveLocale, "%.02f%%", parsing),
+                    "$done/$scheduled"
+                )
+                else -> ctx.getString(R.string.ml_parse_media)
             }
             if (!isActive) return@withContext ""
             if (lastNotificationTime != -1L) {
                 try {
-                    val notification = NotificationHelper.createScanNotification(applicationContext, progressText, scanPaused, scheduled, done)
+                    val notification = NotificationHelper.createScanNotification(ctx, progressText, scanPaused, scheduled, done)
                     try {
                         startForegroundCompat(NotificationIds.MEDIA_PARSING, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
                     } catch (e: Exception) {
@@ -618,4 +637,5 @@ private object ForceReload : MLAction()
 private sealed class Notification
 private class Show(val done:Int, val scheduled:Int) : Notification()
 private class Error(val entryPoint:String) : Notification()
+private object RefreshLocale : Notification()
 private object Hide : Notification()

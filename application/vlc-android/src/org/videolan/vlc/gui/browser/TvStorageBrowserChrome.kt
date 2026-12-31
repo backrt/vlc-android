@@ -1,5 +1,6 @@
 package org.videolan.vlc.gui.browser
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
 import org.videolan.vlc.gui.tv.infuse.InfuseRowAppearance
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
@@ -22,6 +23,7 @@ import androidx.fragment.app.FragmentManager
 import androidx.recyclerview.widget.RecyclerView
 import org.videolan.vlc.R
 import kotlin.math.roundToInt
+import org.videolan.vlc.gui.view.clipTvScrollViewport
 
 internal const val TvStorageSafeInset = 48
 
@@ -33,8 +35,11 @@ internal fun View.bindTvStorageRowSurface(title: TextView, subtitle: TextView) {
 }
 
 internal fun applyTvStorageRowColors(focused: Boolean, title: TextView, subtitle: TextView) {
-    title.setTextColor(InfuseRowAppearance.primary(focused))
-    subtitle.setTextColor(InfuseRowAppearance.secondary(focused))
+    val palette = title.context.tvPalette
+    title.setTextColor(InfuseSurfaceDrawables.controlText(title.context, InfuseRowAppearance.primary(focused)))
+    subtitle.setTextColor(InfuseSurfaceDrawables.controlText(
+        palette.ink(InfuseRowAppearance.secondary(focused)), palette.focusOuter, palette.disabledSecondary,
+    ))
 }
 
 internal fun View.animateTvStorageRow(onFocus: (Boolean) -> Unit) {
@@ -49,7 +54,7 @@ internal fun View.animateTvStorageRow(onFocus: (Boolean) -> Unit) {
 
 internal fun View.applyTvStorageChevron() {
     val chevron = context.getDrawable(R.drawable.ic_chevron_right)?.mutate() ?: return
-    chevron.setTintList(InfuseSurfaceDrawables.controlText(InfuseTokens.TEXT_SECONDARY, InfuseTokens.INK_DARK_SECONDARY))
+    chevron.setTintList(InfuseSurfaceDrawables.controlText(context, InfuseTokens.TEXT_SECONDARY))
     foreground = LayerDrawable(arrayOf(chevron)).apply {
         setLayerSize(0, context.storagePx(16), context.storagePx(16))
         setLayerGravity(0, Gravity.END or Gravity.CENTER_VERTICAL)
@@ -58,8 +63,10 @@ internal fun View.applyTvStorageChevron() {
 }
 
 internal fun RecyclerView.applyTvStorageList() {
-    clipToPadding = false
-    clipChildren = false
+    clipTvScrollViewport()
+    val horizontal = context.storagePx(12)
+    val vertical = context.storagePx(8)
+    setPadding(horizontal, vertical, horizontal, vertical)
     itemAnimator = null
 }
 
@@ -71,8 +78,14 @@ internal class TvStorageNavigation(
     private val showFolderSelectionHint: Boolean = true,
     onBack: () -> Unit,
 ) : LinearLayout(context) {
-    private val trail = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    private val trail = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        clipChildren = false
+        clipToPadding = false
+        setPadding(context.storagePx(10), context.storagePx(4), context.storagePx(10), context.storagePx(4))
+    }
     private val pathScroll = HorizontalScrollView(context).apply {
+        clipTvScrollViewport()
         isHorizontalScrollBarEnabled = false
         isFocusable = false
         addView(trail)
@@ -85,6 +98,8 @@ internal class TvStorageNavigation(
         setPadding(0, 0, 0, context.storagePx(12))
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
             addView(ImageButton(context).apply {
                 contentDescription = context.getString(androidx.appcompat.R.string.abc_action_bar_up_description)
                 setImageResource(R.drawable.ic_arrow_back)
@@ -99,7 +114,7 @@ internal class TvStorageNavigation(
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         if (showFolderSelectionHint) addView(TextView(context).apply {
             setText(R.string.tv_storage_browser_keys)
-            setTextColor(context.getColor(R.color.tv_player_text_muted))
+            setTextColor(context.tvPalette.ink(context.getColor(R.color.tv_player_text_muted)))
             textSize = 12f
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.storagePx(8) })
     }
@@ -117,7 +132,7 @@ internal class TvStorageNavigation(
                 LayoutParams(LayoutParams.WRAP_CONTENT, context.storagePx(36)))
             trail.addView(TextView(context).apply {
                 text = "›"
-                setTextColor(context.getColor(R.color.tv_player_text_weak))
+                setTextColor(context.tvPalette.ink(context.getColor(R.color.tv_player_text_weak)))
                 setPadding(context.storagePx(7), 0, context.storagePx(7), 0)
             })
         }

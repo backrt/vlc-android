@@ -1156,10 +1156,10 @@
         <item quantity="other">Ці елементи вже наявні у списку \"%s\".</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 з обраних елементів вже наявний у списку \"%s\".</item>
-        <item quantity="few">%d з обраних елементів вже наявні у списку \"%s\".</item>
-        <item quantity="many">%d з обраних елементів вже наявні у списку \"%s\".</item>
-        <item quantity="other">%d з обраних елементів вже наявні у списку \"%s\".</item>
+        <item quantity="one">%1$d з обраних елементів вже наявний у списку \"%2$s\".</item>
+        <item quantity="few">%1$d з обраних елементів вже наявні у списку \"%2$s\".</item>
+        <item quantity="many">%1$d з обраних елементів вже наявні у списку \"%2$s\".</item>
+        <item quantity="other">%1$d з обраних елементів вже наявні у списку \"%2$s\".</item>
     </plurals>
     <string name="official_website">Офіційна веб-сторінка</string>
     <string name="view_online">Переглянути онлайн</string>

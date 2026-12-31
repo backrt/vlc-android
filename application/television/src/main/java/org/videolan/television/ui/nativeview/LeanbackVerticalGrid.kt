@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.videolan.television.metadata.MediaArtwork
+import org.videolan.vlc.gui.view.clipTvScrollViewport
 
 internal fun VerticalGridView.configureCinemaVerticalAlignment() {
     windowAlignment = BaseGridView.WINDOW_ALIGN_BOTH_EDGE
@@ -32,8 +33,7 @@ internal fun VerticalGridView.configureCinemaVerticalAlignment() {
     setWindowAlignmentPreferKeyLineOverLowEdge(false)
     setWindowAlignmentPreferKeyLineOverHighEdge(false)
     focusScrollStrategy = BaseGridView.FOCUS_SCROLL_ALIGNED
-    clipToPadding = false
-    clipChildren = false
+    clipTvScrollViewport()
     setPaddingRelative(paddingStart, paddingTop, paddingEnd, context.dp(36))
 }
 

@@ -1211,10 +1211,10 @@
         <item quantity="other">הפריטים האלה כבר נמצאים ברשימת הנגינה „%s”.</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">אחד מהפריטים האלה כבר נמצא ברשימת הנגינה „%s”.</item>
-        <item quantity="two">%d מהפריטים האלה כבר נמצאים ברשימת הנגינה „%s”.</item>
-        <item quantity="many">%d מהפריטים האלה כבר נמצאים ברשימת הנגינה „%s”.</item>
-        <item quantity="other">%d מהפריטים האלה כבר נמצאים ברשימת הנגינה „%s”.</item>
+        <item quantity="one">אחד מהפריטים האלה כבר נמצא ברשימת הנגינה „%2$s”.</item>
+        <item quantity="two">%1$d מהפריטים האלה כבר נמצאים ברשימת הנגינה „%2$s”.</item>
+        <item quantity="many">%1$d מהפריטים האלה כבר נמצאים ברשימת הנגינה „%2$s”.</item>
+        <item quantity="other">%1$d מהפריטים האלה כבר נמצאים ברשימת הנגינה „%2$s”.</item>
     </plurals>
     <string name="official_website">האתר הרשמי</string>
     <string name="view_online">הצגה באופן מקוון</string>

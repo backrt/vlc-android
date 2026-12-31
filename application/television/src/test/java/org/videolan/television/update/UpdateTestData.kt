@@ -7,7 +7,7 @@ import java.io.InputStream
 import java.net.URI
 import java.security.MessageDigest
 
-internal val installed = InstalledApp("org.videolan.vlc", 100, "3.80.0 Alpha 6", 32,
+internal val installed = InstalledApp("org.videolan.vlc.community", 100, "3.80.0 Alpha 6", 32,
     listOf("arm64-v8a", "armeabi-v7a"), "a".repeat(64))
 internal val payload = ByteArray(100) { (it * 11).toByte() }
 

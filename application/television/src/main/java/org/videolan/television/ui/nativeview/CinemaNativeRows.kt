@@ -1,5 +1,6 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.view.InfuseListDecoration
 import android.view.KeyEvent
 import androidx.core.view.ViewCompat
@@ -8,15 +9,14 @@ import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
 import org.videolan.vlc.gui.tv.infuse.InfuseRowAppearance
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.TvFocusRingController
 import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.InsetDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import org.videolan.vlc.gui.view.TvEdgeDirection
@@ -55,19 +55,33 @@ internal data class CinemaNativeRow(
     val actions: List<CinemaRowAction> = emptyList(),
     val badges: List<Int> = emptyList(),
     val bands: List<Float> = emptyList(),
-    val focusStroke: Float = CinemaStyle.FocusStroke,
+    val emphasizeValue: Boolean = false,
 )
 
-internal class CinemaNativeRowView(context: Context, private val infuse: Boolean = false) : FrameLayout(context) {
+internal class CinemaNativeRowView(
+    context: Context, private val infuse: Boolean = false, private val grouped: Boolean = false,
+) : FrameLayout(context) {
     private data class Surface(
-        val swatch: Int?, val heading: Boolean, val centered: Boolean, val highlighted: Boolean, val stroke: Float, val category: Boolean,
+        val swatch: Int?, val heading: Boolean, val centered: Boolean, val highlighted: Boolean, val category: Boolean,
+        val enabled: Boolean,
     )
 
+    private val palette = context.tvPalette
     private var surface: Surface? = null
+    // Swatches have a separate RecyclerView type. The actual color occupies the inset area.
+    private val swatchView by lazy(LazyThreadSafetyMode.NONE) {
+        View(context).also { swatch ->
+            addView(swatch, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+                val gap = px(4f)
+                setMargins(gap, gap, gap, gap)
+            })
+            TvFocusRingController.target(this, swatch, 7f * resources.displayMetrics.density)
+        }
+    }
     private val check = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_INSIDE
         setImageResource(org.videolan.vlc.R.drawable.ic_check)
-        imageTintList = ColorStateList.valueOf(CinemaStyle.Accent)
+        imageTintList = ColorStateList.valueOf(palette.ink(CinemaStyle.Accent))
         setPadding(px(3f), px(3f), px(3f), px(3f))
         background = CinemaStyle.chip(context)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -100,6 +114,7 @@ internal class CinemaNativeRowView(context: Context, private val infuse: Boolean
     }
 
     init {
+        if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
         clipChildren = false
         clipToPadding = false
         descendantFocusability = FOCUS_BEFORE_DESCENDANTS
@@ -133,7 +148,7 @@ internal class CinemaNativeRowView(context: Context, private val infuse: Boolean
         boundKey = row.key
         checked = row.checked
         switch.visibility = if (row.checked != null) VISIBLE else GONE
-        switch.alpha = if (row.enabled) 1f else .85f
+        switch.isEnabled = row.enabled
         switch.bind(row.checked == true, animate = sameRow && row.checked != null)
         if (layoutParams.width != width || layoutParams.height != rowHeight) {
             layoutParams.width = width
@@ -151,19 +166,27 @@ internal class CinemaNativeRowView(context: Context, private val infuse: Boolean
         isEnabled = row.enabled
         setOnClickListener(if (onClick == null || !row.enabled || row.heading) null else OnClickListener { onClick() })
         isClickable = onClick != null && row.enabled && !row.heading
-        setOnLongClickListener(if (onOptions == null) null else OnLongClickListener { onOptions() })
-        isLongClickable = onOptions != null
+        setOnLongClickListener(if (onOptions == null || !row.enabled || row.heading) null else OnLongClickListener { onOptions() })
+        isLongClickable = onOptions != null && row.enabled && !row.heading
         isFocusable = row.enabled && !row.heading
 
-        val newSurface = Surface(swatch, row.heading, row.centered, row.highlighted, row.focusStroke, row.category)
+        val newSurface = Surface(swatch, row.heading, row.centered, row.highlighted, row.category, row.enabled)
         if (surface != newSurface) {
             background = when {
-                swatch != null -> InsetDrawable(cinemaSwatchFocusBackground(context, swatch, row.highlighted), px(4f))
+                swatch != null -> {
+                    swatchView.background = cinemaSwatchBackground(context, swatch, row.highlighted)
+                    null
+                }
                 row.heading -> null
+                !row.enabled -> InfuseSurfaceDrawables(context).disabledSurface(if (row.centered || row.category) 12f else 14f)
                 infuse && row.centered -> InfuseSurfaceDrawables(context).control(InfuseTokens.DEVICE_SURFACE, 12f)
-                infuse -> InfuseSurfaceDrawables(context).groupedRow(row.category)
+                infuse && grouped -> InfuseSurfaceDrawables(context).groupedRow(row.category)
+                infuse -> InfuseSurfaceDrawables(context).control(
+                    normalColor = if (row.category) InfuseTokens.GROUP_SURFACE else InfuseTokens.GHOST_SURFACE,
+                    cornerDp = InfuseRowAppearance.corner(row.category),
+                )
                 row.centered -> CinemaStyle.button(context, accent = row.highlighted, focusable = true)
-                else -> CinemaStyle.focusBackground(context, accent = row.highlighted, stroke = row.focusStroke)
+                else -> CinemaStyle.focusBackground(context, accent = row.highlighted)
             }
             surface = newSurface
         }
@@ -172,25 +195,25 @@ internal class CinemaNativeRowView(context: Context, private val infuse: Boolean
             scaleSwatch(isFocused)
             return
         }
-        onFocusChangeListener = when {
-            infuse -> OnFocusChangeListener { _, focused ->
-                applyInfuseRowFocus(row, focused)
-                (parent as? View)?.invalidate()
-            }
-            row.centered -> OnFocusChangeListener { _, focused -> updateTitleColor(row, focused) }
-            else -> null
+        onFocusChangeListener = OnFocusChangeListener { _, focused ->
+            applyRowFocus(row, focused)
+            if (infuse) (parent as? View)?.invalidate()
         }
         scaleSwatch(false)
         title.text = row.title
         title.maxLines = if (row.centered) Int.MAX_VALUE else 1
         title.ellipsize = if (row.centered) null else TextUtils.TruncateAt.END
         title.gravity = if (row.centered) Gravity.CENTER else Gravity.START
-        updateTitleColor(row, isFocused)
         subtitle.optional(row.subtitle)
-        subtitle.setTextColor(if (row.enabled) CinemaStyle.Muted else 0xFF919DB0.toInt())
         value.optional(row.value)
-        value.setTextColor(if (row.enabled) CinemaStyle.AccentLight else CinemaStyle.Muted)
+        val horizontal = if (row.emphasizeValue) px(12f) else 0
+        val vertical = if (row.emphasizeValue) px(5f) else 0
+        value.setPadding(horizontal, vertical, horizontal, vertical)
+        value.background = if (row.enabled && row.emphasizeValue) InfuseSurfaceDrawables(context).selectedSubtlePill(999f) else null
         progress.visibility = if (row.progress != null) VISIBLE else GONE
+        if (row.progress != null) progress.progressTintList = ColorStateList.valueOf(
+            if (row.enabled) palette.ink(CinemaStyle.Accent) else palette.disabledTrack
+        )
         progress.progress = row.progress ?: 0
         setArtwork(row.icon, null)
         bands.values = row.bands
@@ -198,7 +221,6 @@ internal class CinemaNativeRowView(context: Context, private val infuse: Boolean
         badges.removeAllViews()
         row.badges.forEach { iconId ->
             badges.addView(ImageView(context).apply {
-                imageTintList = ColorStateList.valueOf(CinemaStyle.AccentLight)
                 setImageResource(iconId)
             }, LinearLayout.LayoutParams(px(16f), px(16f)).apply { marginStart = px(6f) })
         }
@@ -206,32 +228,44 @@ internal class CinemaNativeRowView(context: Context, private val infuse: Boolean
         colorChip.background = row.colorChip?.let { color ->
             GradientDrawable().apply {
                 cornerRadius = px(10f).toFloat()
-                setColor(color)
+                setColor(if (row.enabled) color else palette.disabledTrack)
             }
         }
         ViewCompat.setStateDescription(this, row.value)
         bindActions(row.actions, onAction)
-        if (infuse) applyInfuseRowFocus(row, isFocused)
+        applyRowFocus(row, isFocused)
     }
 
-    private fun applyInfuseRowFocus(row: CinemaNativeRow, focused: Boolean) {
+    private fun applyRowFocus(row: CinemaNativeRow, focused: Boolean) {
         val lifted = focused && row.enabled && !row.heading
-        InfuseFocusAnimator.applyGroupedRowLift(this, lifted, row.category)
-        title.setTextColor(when {
-            row.heading -> InfuseTokens.TEXT_SECONDARY
-            !row.enabled -> InfuseTokens.TEXT_SECONDARY
-            else -> InfuseRowAppearance.primary(lifted)
-        })
-        val secondary = InfuseRowAppearance.secondary(lifted)
-        subtitle.setTextColor(secondary)
-        value.setTextColor(secondary)
-        icon.imageTintList = if (ambientArtwork == null) ColorStateList.valueOf(
-            if (lifted) InfuseTokens.INK_DARK else InfuseTokens.TEXT_SECONDARY,
-        ) else null
-        for (index in 0 until badges.childCount) {
-            (badges.getChildAt(index) as ImageView).imageTintList = ColorStateList.valueOf(secondary)
+        if (infuse) {
+            val scale = if (row.checked != null && !row.category) InfuseTokens.WIDE_ROW_SCALE else InfuseRowAppearance.scale(row.category)
+            InfuseFocusAnimator.applyGroupedRowLift(this, lifted, scale = scale)
         }
-        switch.setOnWhiteSurface(lifted)
+        title.setTextColor(palette.ink(when {
+            !row.enabled && !row.heading -> palette.disabledPrimary
+            lifted -> InfuseTokens.FOCUS_WHITE
+            infuse -> if (row.heading) InfuseTokens.TEXT_SECONDARY else InfuseTokens.TEXT_PRIMARY
+            row.highlighted || row.heading -> CinemaStyle.AccentLight
+            else -> CinemaStyle.Text
+        }))
+        val secondary = InfuseRowAppearance.secondary(lifted)
+        subtitle.setTextColor(palette.ink(when {
+            !row.enabled -> palette.disabledSecondary
+            infuse || lifted -> secondary
+            else -> CinemaStyle.Muted
+        }))
+        val detail = palette.ink(when {
+            !row.enabled -> palette.disabledSecondary
+            row.emphasizeValue -> CinemaStyle.AccentLight
+            infuse || lifted -> secondary
+            else -> CinemaStyle.AccentLight
+        })
+        value.setTextColor(detail)
+        updateIconTint(lifted)
+        for (index in 0 until badges.childCount) {
+            (badges.getChildAt(index) as ImageView).imageTintList = ColorStateList.valueOf(detail)
+        }
     }
 
     fun recycleSwitch() {
@@ -243,13 +277,14 @@ internal class CinemaNativeRowView(context: Context, private val infuse: Boolean
     var ambientArtwork: Bitmap? = null
         private set
 
-    private fun updateTitleColor(row: CinemaNativeRow, focused: Boolean) {
-        title.setTextColor(when {
-            !row.enabled && !row.heading -> 0xFFBCC5D1.toInt()
-            row.centered && focused -> TvFrostedGlass.INK
-            row.highlighted || row.heading -> CinemaStyle.AccentLight
-            else -> CinemaStyle.Text
-        })
+    private fun updateIconTint(focused: Boolean) {
+        icon.imageTintList = when {
+            ambientArtwork != null -> null
+            !isEnabled -> ColorStateList.valueOf(palette.disabledSecondary)
+            focused -> ColorStateList.valueOf(palette.focusOuter)
+            infuse || palette.isLight -> ColorStateList.valueOf(palette.secondary)
+            else -> null
+        }
     }
 
     fun setArtwork(@DrawableRes fallback: Int, artwork: Bitmap?) {
@@ -258,9 +293,7 @@ internal class CinemaNativeRowView(context: Context, private val infuse: Boolean
         if (changed && hasFocus()) cinemaAmbient()?.refresh()
         icon.visibility = if (fallback != 0 || artwork != null) VISIBLE else GONE
         icon.scaleType = if (artwork != null) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.CENTER_INSIDE
-        if (infuse) icon.imageTintList = if (artwork == null) ColorStateList.valueOf(
-            if (isFocused) InfuseTokens.INK_DARK else InfuseTokens.TEXT_SECONDARY,
-        ) else null
+        updateIconTint(isFocused)
         if (artwork != null) icon.setImageBitmap(artwork)
         else if (fallback != 0) icon.setImageResource(fallback)
         else icon.setImageDrawable(null)
@@ -306,18 +339,19 @@ internal class CinemaNativeRowView(context: Context, private val infuse: Boolean
                 if (infuse) styleInfuseControl(InfuseTokens.CANVAS, cornerDp = 9f)
                 else {
                     background = CinemaStyle.button(context, radius = 9f, focusable = true)
-                    imageTintList = TvFrostedGlass.buttonText()
+                    imageTintList = TvFrostedGlass.buttonText(context)
                 }
                 actionStrip.addView(this, LinearLayout.LayoutParams(px(36f), px(36f)).apply { marginStart = px(4f) })
             }
             val action = actions.getOrNull(index)
             if (action == null && button.hasFocus()) button.clearCinemaFocus()
             button.visibility = if (action == null) GONE else VISIBLE
+            button.isEnabled = isEnabled
             button.isFocusable = action != null && isEnabled
             if (action != null) {
                 button.contentDescription = action.label
                 button.setImageResource(action.icon)
-                button.setOnClickListener { onAction(action.key) }
+                button.setOnClickListener(if (isEnabled) OnClickListener { onAction(action.key) } else null)
             } else button.setOnClickListener(null)
         }
     }
@@ -344,7 +378,7 @@ internal class CinemaNativeRowView(context: Context, private val infuse: Boolean
 }
 
 internal class CinemaNativeRowsView(
-    context: Context, private val infuse: Boolean = false, grouped: Boolean = false,
+    context: Context, private val infuse: Boolean = false, private val grouped: Boolean = false,
 ) : CinemaVerticalView<CinemaNativeRow>(context, CinemaNativeRow::key, { old, new -> old == new }) {
     init {
         if (grouped) addItemDecoration(InfuseListDecoration { entries.getOrNull(it)?.heading == true })
@@ -396,7 +430,7 @@ internal class CinemaNativeRowsView(
     }
 
     override fun createHolder(parent: ViewGroup, type: Int): RecyclerView.ViewHolder =
-        NativeHolder(CinemaNativeRowView(parent.context, infuse).apply {
+        NativeHolder(CinemaNativeRowView(parent.context, infuse, grouped).apply {
             layoutParams = parent.cinemaChildParams(cellWidth, cellHeight)
         })
 
@@ -410,6 +444,7 @@ internal class CinemaNativeRowsView(
             onOptions?.let { { onOptions?.invoke(item.key) == true } },
         ) { onAction(item.key, it) }
         native.row.setOnKeyListener { _, code, event ->
+            if (!item.enabled || item.heading) return@setOnKeyListener false
             val released = event.action == KeyEvent.ACTION_UP && !event.isCanceled
             when {
                 onOptions != null && code.isCinemaOptionsKey() -> {
@@ -443,7 +478,7 @@ internal class CinemaNativeRowsView(
 }
 
 private class CinemaBandsView(context: Context) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CinemaStyle.AccentLight }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.tvPalette.ink(CinemaStyle.AccentLight) }
     var values: List<Float> = emptyList()
         set(value) {
             if (field != value) {

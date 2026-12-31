@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
 import org.videolan.tools.AppScope
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
 import org.videolan.vlc.gui.DialogActivity
 import org.videolan.vlc.gui.MainActivity
 import org.videolan.vlc.gui.TvModalAction
@@ -124,7 +125,7 @@ class NetworkServerDialog : VLCBottomSheetDialogFragment(), AdapterView.OnItemSe
             addView(editPort, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         url.applyTvModalBody()
-        url.background = context.getDrawable(R.drawable.tv_glass_card_normal)
+        url.background = TvFrostedGlass.drawable(context)
         val inset = context.drawerPx(12)
         url.setPadding(inset, inset, inset, inset)
         return context.tvModalColumn().apply {

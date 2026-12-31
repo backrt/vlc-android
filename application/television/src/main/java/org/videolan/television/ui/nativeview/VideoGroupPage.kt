@@ -33,7 +33,7 @@ import org.videolan.vlc.providers.medialibrary.MedialibraryProvider
 import org.videolan.vlc.util.MediaListEntry
 import org.videolan.vlc.viewmodels.PlaylistModel
 import org.videolan.vlc.viewmodels.mobile.VideosViewModel
-import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import kotlin.math.roundToInt
 
@@ -54,13 +54,13 @@ internal class VideoGroupPage(
     private var restoreGrid = saved?.getBoolean("group_focused") == true
     val view = CinemaToolPage(activity, activity.getString(
         if (parent is Folder) R.string.talkback_folder else R.string.talkback_video_group, parent.title,
-    ), clock = true)
+    ), clock = true).apply { background = null }
     private val play = activity.cinemaButton(activity.getString(R.string.play_all), accent = true) {
         items.values.firstOrNull()?.let { open(it, 0, true) }
     }
     private val settings = activity.cinemaButton(activity.getString(R.string.display_settings)) {}
     private val message = activity.cinemaText(size = 17f, color = CinemaStyle.Muted).apply {
-        background = InfuseSurfaceDrawables(context).groupedPanel(18f)
+        styleInfusePanel(18f)
         setPaddingRelative(context.dp(16), context.dp(10), context.dp(16), context.dp(10))
     }
     private val retry = activity.cinemaButton(activity.getString(R.string.retry)) { grid.retryPaging() }
@@ -94,10 +94,12 @@ internal class VideoGroupPage(
         play.routeToolDirections { it == org.videolan.vlc.gui.view.TvEdgeDirection.Down && enter() }
         settings.routeToolDirections { it == org.videolan.vlc.gui.view.TvEdgeDirection.Down && enter() }
         view.addView(FrameLayout(activity).apply {
+            allowCinemaFocusOverflow()
             addView(grid, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
+                allowCinemaFocusOverflow(8)
                 addView(message, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
                 addView(retry, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
@@ -225,7 +227,11 @@ internal class MediaPageDiff<T : MediaLibraryItem> : DiffUtil.ItemCallback<T>() 
 }
 
 internal fun CinemaCatalogGridView.sizeMediaPage(width: Int, cards: Boolean, wide: Boolean) {
-    val inset = context.dp(4)
+    val inset = context.dp(when {
+        !cards -> 18
+        wide -> 14
+        else -> 12
+    })
     val spacing = context.dp(12)
     val available = (width - inset * 2).coerceAtLeast(1)
     val columns = if (cards) (available / context.dp(if (wide) 180 else 132)).coerceAtLeast(1) else 1
@@ -236,6 +242,6 @@ internal fun CinemaCatalogGridView.sizeMediaPage(width: Int, cards: Boolean, wid
         else -> cell
     }
     val verticalGap = if (cards) context.dp(CinemaShelfContentGap) else context.dp(10)
-    configure(columns, cell, spacing, verticalGap, inset, context.dp(6))
+    configure(columns, cell, spacing, verticalGap, inset, context.dp(10))
     sizeCells(cell, art, art + context.dp(14), !cards, false)
 }

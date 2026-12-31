@@ -81,13 +81,13 @@ class SimpleAdapter(val handler: ClickHandler, private val tvModalRows: Boolean 
                 itemView.applyTvModalListRow()
                 binding.textView16.textSize = 18f
                 binding.textView16.isDuplicateParentStateEnabled = true
-                binding.textView16.setTextColor(tvModalRowInk())
+                binding.textView16.setTextColor(itemView.context.tvModalRowInk())
                 binding.subtitle.applyTvModalBody()
                 binding.subtitle.isDuplicateParentStateEnabled = true
-                binding.subtitle.setTextColor(tvModalRowInk(binding.subtitle.currentTextColor))
+                binding.subtitle.setTextColor(itemView.context.tvModalRowInk(binding.subtitle.currentTextColor))
                 binding.mlItemOverlay.setImageDrawable(null)
                 binding.selectedCheck.isDuplicateParentStateEnabled = true
-                binding.selectedCheck.imageTintList = tvModalRowInk(itemView.context.getColor(R.color.tv_player_copper))
+                binding.selectedCheck.imageTintList = itemView.context.tvModalRowInk(itemView.context.getColor(R.color.tv_player_copper))
             }
         }
 

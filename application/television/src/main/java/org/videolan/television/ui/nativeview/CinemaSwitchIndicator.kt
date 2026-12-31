@@ -1,7 +1,8 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
-import org.videolan.vlc.gui.tv.infuse.InfuseRowAppearance
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.animation.ValueAnimator
 import android.content.Context
@@ -39,15 +40,9 @@ internal class CinemaSwitchView(context: Context) : View(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    fun setOnWhiteSurface(onWhite: Boolean) {
-        if (painter.onWhite == onWhite) return
-        painter.onWhite = onWhite
-        invalidate()
-    }
-
     fun bind(checked: Boolean, animate: Boolean) {
         val next = if (checked) 1f else 0f
-        if (!animate || !isAttachedToWindow || !isShown) {
+        if (!isEnabled || !animate || !isAttachedToWindow || !isShown) {
             target = next
             snapToTarget()
             return
@@ -70,7 +65,7 @@ internal class CinemaSwitchView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: AndroidCanvas) {
-        painter.draw(canvas, fraction)
+        painter.draw(canvas, fraction, isEnabled)
     }
 
     override fun onDetachedFromWindow() {
@@ -91,10 +86,10 @@ internal class CinemaSwitchView(context: Context) : View(context) {
 }
 
 private class CinemaSwitchPainter(context: Context) {
+    private val palette = context.tvPalette
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val density = context.resources.displayMetrics.density
     private val bounds = android.graphics.RectF()
-    var onWhite = false
 
     fun layout(width: Int, height: Int) {
         val trackWidth = CinemaSwitchGeometry.TrackWidthDp * density
@@ -104,12 +99,13 @@ private class CinemaSwitchPainter(context: Context) {
         bounds.set(left, top, left + trackWidth, top + trackHeight)
     }
 
-    fun draw(canvas: AndroidCanvas, fraction: Float) {
-        val off = if (onWhite) InfuseTokens.SWITCH_OFF_FOCUSED else InfuseTokens.SWITCH_OFF
+    fun draw(canvas: AndroidCanvas, fraction: Float, enabled: Boolean) {
         val radius = bounds.height() / 2
-        paint.color = ColorUtils.blendARGB(off, InfuseTokens.ACCENT_BLUE, fraction)
+        paint.color = if (enabled) ColorUtils.blendARGB(
+            if (palette.isLight) 0x420F172A else InfuseTokens.SWITCH_OFF, palette.accent, fraction
+        ) else palette.disabledTrack
         canvas.drawRoundRect(bounds, radius, radius, paint)
-        paint.color = InfuseTokens.FOCUS_WHITE
+        paint.color = if (enabled) InfuseTokens.FOCUS_WHITE else palette.disabledThumb
         canvas.drawCircle(
             bounds.left + CinemaSwitchGeometry.thumbCenterXDp(fraction) * density,
             bounds.centerY(),
@@ -134,22 +130,26 @@ internal class CinemaToggleRow(
         useCinemaFocus()
         val caption = context.cinemaText(label).apply {
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            isDuplicateParentStateEnabled = true
+            setTextColor(InfuseSurfaceDrawables.controlText(context))
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         if (infuse) {
-            onFocusChangeListener = OnFocusChangeListener { _, focused ->
-                caption.setTextColor(InfuseRowAppearance.primary(focused))
-                toggle.setOnWhiteSurface(focused)
-            }
-            styleInfuseControl(InfuseTokens.GROUP_SURFACE, cornerDp = 14f, scale = 1.018f)
+            styleInfuseControl(InfuseTokens.GROUP_SURFACE, cornerDp = 14f, scale = InfuseTokens.WIDE_ROW_SCALE)
         }
         contentDescription = caption.text
-        addView(caption, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        addView(View(context), LayoutParams(0, 1, 1f))
+        addView(caption, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, 1f))
         addView(toggle, LayoutParams(context.dp(CinemaSwitchGeometry.TrackWidthDp), context.dp(CinemaSwitchGeometry.TrackHeightDp)).apply {
             marginStart = context.dp(CinemaSwitchGeometry.LabelGapDp)
         })
-        setOnClickListener { onClick() }
+        setOnClickListener { if (isEnabled) onClick() }
+    }
+
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        isFocusable = enabled
+        toggle.isEnabled = enabled
     }
 
     fun bind(value: Boolean) {

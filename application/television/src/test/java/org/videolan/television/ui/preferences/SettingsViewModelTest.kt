@@ -27,11 +27,16 @@ package org.videolan.television.ui.preferences
 import android.app.Application
 import android.content.Context
 import android.content.res.Resources
+import android.os.Bundle
+import androidx.lifecycle.viewModelScope
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.runCurrent
@@ -40,10 +45,23 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.videolan.resources.AppContextProvider
 import org.videolan.tools.LocaleUtils
+import org.videolan.tools.AUDIO_RESUME_PLAYBACK
+import org.videolan.tools.KEY_AUDIO_LAST_PLAYLIST
+import org.videolan.tools.KEY_INCLUDE_MISSING
+import org.videolan.tools.KEY_SET_LOCALE
+import org.videolan.tools.KEY_SUBTITLES_BACKGROUND
+import org.videolan.tools.KEY_SUBTITLES_BACKGROUND_COLOR
+import org.videolan.tools.KEY_SUBTITLES_BACKGROUND_COLOR_OPACITY
+import org.videolan.tools.PLAYBACK_HISTORY
+import org.videolan.tools.PREF_TV_UI
+import org.videolan.tools.VIDEO_RESUME_PLAYBACK
+import org.videolan.tools.Settings
 import org.videolan.television.R as TvR
 import org.videolan.television.metadata.PosterScraperPreferences
 import org.videolan.television.metadata.PosterScraperSettings
+import org.videolan.vlc.R
 import org.videolan.vlc.gui.preferences.PreferenceVisibilityManager
 import org.videolan.vlc.gui.preferences.search.PreferenceItem
 import org.videolan.vlc.gui.preferences.search.PreferenceParser
@@ -61,6 +79,8 @@ class SettingsViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private val application: Application = mockk(relaxed = true)
     private val localizedContext: Context = mockk(relaxed = true)
+    private var currentContext = localizedContext
+    private val localeVersions = MutableStateFlow(0L)
     private val settings = FakeSharedPreferences()
     private val resources: Resources = mockk(relaxed = true)
     private val actionHandler: SettingsActionHandler = mockk(relaxed = true)
@@ -81,6 +101,9 @@ class SettingsViewModelTest {
         mockkObject(PreferenceParser)
         mockkObject(LocaleUtils)
         mockkObject(PreferenceVisibilityManager)
+        mockkObject(AppContextProvider)
+        every { AppContextProvider.localeVersions } returns localeVersions
+        every { AppContextProvider.localeVersion } answers { localeVersions.value }
         
         every { application.resources } returns resources
         every { application.applicationContext } returns application
@@ -118,7 +141,7 @@ class SettingsViewModelTest {
         coEvery { posterPreferences.setTmdbCredentials(any(), any()) } answers {
             posterValues = posterValues.copy(hasTmdbCredentials = args.any { !it?.toString().isNullOrBlank() })
         }
-        viewModel = SettingsViewModel(application, localizedContext, settings, actionHandler, posterPreferences)
+        viewModel = SettingsViewModel(application, { currentContext }, settings, actionHandler, posterPreferences)
     }
 
     /**
@@ -126,7 +149,67 @@ class SettingsViewModelTest {
      */
     @After
     fun tearDown() {
+        viewModel.viewModelScope.cancel()
+        Dispatchers.resetMain()
         unmockkAll()
+    }
+
+    @Test
+    fun changingLocaleRefreshesRetainedOptionsAndSearchWhileKeepingNavigation() = runTest {
+        val chinese = mockk<Context>(relaxed = true)
+        every { chinese.getString(any()) } returns "中文"
+        every { chinese.getString(R.string.device_default) } returns "跟随系统"
+        every { localizedContext.getString(R.string.device_default) } returns "Device default"
+        fun category() = SettingCategory(R.string.interface_prefs_screen, listOf(
+            SettingItem.Options(KEY_SET_LOCALE, R.string.language, defaultValue = "")
+        ))
+        every { SettingsFactory.createSettings(any()) } answers { listOf(category()) }
+        fun parsed(title: String) = arrayListOf(
+            PreferenceItem(KEY_SET_LOCALE, 0, title, "", "VLC language", "", "UI", "UI", "")
+        )
+        every { PreferenceParser.parsePreferences(localizedContext) } returns parsed("VLC language")
+        every { PreferenceParser.parsePreferences(chinese) } returns parsed("VLC 语言")
+        every { AppContextProvider.setLocale("zh-CN") } answers {
+            assertEquals("zh-CN", settings.getString(KEY_SET_LOCALE, null))
+            currentContext = chinese
+            localeVersions.value++
+        }
+        viewModel.setCategories(listOf(category()))
+        viewModel.init(KEY_SET_LOCALE)
+        viewModel.setSearchQuery("VLC")
+        assertEquals("VLC language", viewModel.searchResults.first { it.isNotEmpty() }.single().title)
+
+        fun language() = viewModel.selectedCategory.value!!.items.single() as SettingItem.Options
+        viewModel.updateStringSetting(application, language(), "zh-CN")
+        runCurrent()
+        assertEquals("跟随系统", language().entries.first())
+        val zhLabel = language().entries[language().entryValues.indexOf("zh-CN")]
+        assertEquals(zhLabel, chinese.nativeSettingsRow(language(), viewModel).subtitle)
+        settings.edit().putString(KEY_SET_LOCALE, "zh_CN").apply()
+        assertEquals(zhLabel, viewModel.getSummary(language()))
+        assertEquals("VLC 语言", viewModel.searchResults.first { it.firstOrNull()?.title == "VLC 语言" }.single().title)
+        assertEquals(R.string.interface_prefs_screen, viewModel.selectedCategory.value?.title)
+        assertEquals(KEY_SET_LOCALE, viewModel.pendingFocusKey.value)
+        assertEquals("VLC", viewModel.searchQuery.value)
+        verify(exactly = 1) { PreferenceParser.parsePreferences(chinese) }
+
+        // An import can recreate PreferencesActivity before the version collector runs.
+        settings.edit().putString(KEY_SET_LOCALE, "").apply()
+        currentContext = localizedContext
+        localeVersions.value++
+        val savedState = mockk<Bundle>()
+        every { savedState.getInt("category") } returns R.string.interface_prefs_screen
+        every { savedState.getString("query") } returns "VLC"
+        every { savedState.getString("pendingFocus") } returns KEY_SET_LOCALE
+        viewModel.setSearchQuery("")
+        viewModel.consumeFocusKey()
+        viewModel.restoreNavigation(savedState)
+        assertEquals(KEY_SET_LOCALE, viewModel.pendingFocusKey.value)
+        assertEquals("VLC", viewModel.searchQuery.value)
+        assertTrue(viewModel.searchResults.value.isEmpty())
+        assertEquals("Device default", localizedContext.nativeSettingsRow(language(), viewModel).subtitle)
+        assertEquals("VLC language", viewModel.searchResults.first { it.isNotEmpty() }.single().title)
+        verify(exactly = 2) { PreferenceParser.parsePreferences(localizedContext) }
     }
 
     /**
@@ -192,6 +275,7 @@ class SettingsViewModelTest {
 
     @Test
     fun posterSettingsWriteThroughAndKeepWifiDependencyAndCredentialsMasked() = runTest {
+        viewModel.setCategories(listOf(SettingCategory(org.videolan.vlc.R.string.general, posterSettingsItems())))
         val items = posterSettingsItems().associateBy { it.key }
         val wifi = items.getValue(PosterSettingKey.WifiOnly) as SettingItem.Toggle
         val online = items.getValue(PosterSettingKey.Online) as SettingItem.Toggle
@@ -205,7 +289,8 @@ class SettingsViewModelTest {
         viewModel.updateBooleanSetting(localizedContext, online, false)
         runCurrent()
         assertEquals(false, viewModel.isEnabled(wifi))
-        assertEquals(false, posterValues.onlineAutomatic)
+        assertEquals(false, settings.getBoolean(online.key, true))
+        coVerify(exactly = 1) { actionHandler.onPosterPreferencesChanged() }
 
         assertEquals("未配置", viewModel.getSummary(credential))
         viewModel.updateStringSetting(localizedContext, credential, "test-private-key")
@@ -222,6 +307,110 @@ class SettingsViewModelTest {
         runCurrent()
         assertEquals(PosterScraperSettings.DEFAULT_TMDB_API, viewModel.getStringValue(mirror))
         assertEquals(TvR.string.tv_poster_https_required, validatePosterInput(mirror.key, "http://mirror.example"))
+    }
+
+    @Test
+    fun posterSwitchesPersistOnEveryClickWithoutOpeningAnEditorOrWaitingForArtwork() = runTest {
+        val items = posterSettingsItems()
+        viewModel.setCategories(listOf(SettingCategory(org.videolan.vlc.R.string.general, items)))
+        val switches = items.filterIsInstance<SettingItem.Toggle>()
+        assertEquals(3, switches.size)
+        var dialogs = 0
+        switches.forEach { item ->
+            for (expected in listOf(false, true)) {
+                viewModel.activateSetting(localizedContext, item) { dialogs++ }
+                assertEquals(expected, settings.getBoolean(item.key, !expected))
+                assertEquals(expected, localizedContext.nativeSettingsRow(item, viewModel).checked)
+            }
+        }
+        assertEquals(0, dialogs)
+        runCurrent()
+        coVerify(exactly = 6) { actionHandler.onPosterPreferencesChanged() }
+    }
+
+    @Test
+    fun historyLocksBothCheckedQueueRowsUntilTheParentIsReleased() {
+        val parent = SettingItem.Toggle(PLAYBACK_HISTORY, 0)
+        val children = listOf(VIDEO_RESUME_PLAYBACK, AUDIO_RESUME_PLAYBACK).map {
+            SettingItem.Toggle(it, 0, dependencyKey = parent.key, disableIfDependencyIsSet = true)
+        }
+        viewModel.setCategories(listOf(SettingCategory(0, children + parent)))
+        settings.edit().putBoolean(parent.key, false)
+            .putBoolean(VIDEO_RESUME_PLAYBACK, false).putBoolean(AUDIO_RESUME_PLAYBACK, false).apply()
+        val version = viewModel.preferenceChanges.value
+        settings.registerOnSharedPreferenceChangeListener { _, key ->
+            if (key == parent.key && viewModel.getBooleanValue(parent)) {
+                assertTrue(children.all { viewModel.getBooleanValue(it) && !viewModel.isEnabled(it) })
+            }
+        }
+        viewModel.activateSetting(localizedContext, parent) { error("Unexpected editor") }
+        assertTrue(viewModel.preferenceChanges.value > version)
+        children.forEach {
+            val row = localizedContext.nativeSettingsRow(it, viewModel)
+            assertEquals(true, row.checked)
+            assertEquals(false, row.enabled)
+            viewModel.activateSetting(localizedContext, it) { error("Disabled editor") }
+            assertTrue(viewModel.getBooleanValue(it))
+        }
+        settings.edit().putBoolean(parent.key, false).apply()
+        assertTrue(children.all { localizedContext.nativeSettingsRow(it, viewModel).enabled })
+    }
+
+    @Test
+    fun subtitleDependentsStayVisibleAndFollowTheirParentOnEveryPreferenceChange() {
+        val parent = SettingItem.Toggle(KEY_SUBTITLES_BACKGROUND, 0, defaultValue = false)
+        val color = SettingItem.Color(KEY_SUBTITLES_BACKGROUND_COLOR, 0, dependencyKey = parent.key)
+        val opacity = SettingItem.Slider(KEY_SUBTITLES_BACKGROUND_COLOR_OPACITY, 0, dependencyKey = parent.key)
+        val group = SettingCategory(0, listOf(parent, color, opacity))
+        every { PreferenceVisibilityManager.isPreferenceVisible(color.key, settings, true) } returns false
+        every { PreferenceVisibilityManager.isPreferenceVisible(opacity.key, settings, true) } returns false
+        viewModel.setCategories(listOf(group))
+        for (enabled in listOf(false, true, false)) {
+            val version = viewModel.preferenceChanges.value
+            settings.edit().putBoolean(parent.key, enabled).apply()
+            assertTrue(viewModel.preferenceChanges.value > version)
+            assertEquals(group.items, viewModel.selectedCategory.value?.items)
+            assertEquals(enabled, viewModel.isEnabled(color))
+            assertEquals(enabled, viewModel.isEnabled(opacity))
+        }
+    }
+
+    @Test
+    fun disabledSwitchDoesNothingAndAudioResumeStillCleansTheSavedQueueWithoutADialog() = runTest {
+        val disabled = SettingItem.Toggle("dependent", 0, dependencyKey = "disabled")
+        val audio = SettingItem.Toggle(AUDIO_RESUME_PLAYBACK, 0)
+        settings.edit().putString(KEY_AUDIO_LAST_PLAYLIST, "track").apply()
+        var dialogs = 0
+        viewModel.activateSetting(localizedContext, disabled) { dialogs++ }
+        assertEquals(false, settings.contains(disabled.key))
+        viewModel.activateSetting(localizedContext, audio) { dialogs++ }
+        assertEquals(false, settings.getBoolean(audio.key, true))
+        assertEquals(false, settings.contains(KEY_AUDIO_LAST_PLAYLIST))
+        assertEquals(0, dialogs)
+    }
+
+    @Test
+    fun interfaceAndMissingMediaFlagsMatchTheRowsImmediatelyAndAfterReverting() = runTest {
+        val originalTv = Settings.tvUI
+        val originalMissing = Settings.includeMissing
+        val tv = SettingItem.Toggle(PREF_TV_UI, 0, defaultValue = true)
+        val missing = SettingItem.Toggle(KEY_INCLUDE_MISSING, 0, defaultValue = true)
+        viewModel.setCategories(listOf(SettingCategory(org.videolan.vlc.R.string.general, listOf(tv, missing))))
+        try {
+            val initial = viewModel.getBooleanValue(PREF_TV_UI)
+            assertEquals(viewModel.getBooleanValue(tv), initial)
+            for (expected in listOf(!initial, initial)) {
+                viewModel.activateSetting(localizedContext, tv) { error("Unexpected TV mode dialog") }
+                viewModel.activateSetting(localizedContext, missing) { error("Unexpected missing-media dialog") }
+                assertEquals(expected, viewModel.getBooleanValue(PREF_TV_UI))
+                assertEquals(expected, Settings.tvUI)
+                assertEquals(expected, viewModel.getBooleanValue(missing))
+                assertEquals(expected, Settings.includeMissing)
+            }
+        } finally {
+            Settings.tvUI = originalTv
+            Settings.includeMissing = originalMissing
+        }
     }
 
     @Test

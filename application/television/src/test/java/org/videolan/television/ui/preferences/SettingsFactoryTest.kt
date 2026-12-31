@@ -28,6 +28,9 @@ import android.content.Context
 import android.content.res.Resources
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import java.io.FileNotFoundException
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -49,6 +52,7 @@ class SettingsFactoryTest {
     @Before
     fun setup() {
         every { context.resources } returns resources
+        every { context.assets.open("dist/index.html") } answers { "<html/>".byteInputStream() }
         // Mock string arrays used in factory
         every { resources.getStringArray(any()) } returns arrayOf("Entry 1", "Entry 2")
     }
@@ -75,6 +79,15 @@ class SettingsFactoryTest {
         assertTrue(titles.contains(R.string.advanced_prefs_category))
     }
 
+    @Test
+    fun missingRemoteAccessPageRemovesBothCategoryAndSearchableItems() {
+        every { context.assets.open("dist/index.html") } throws FileNotFoundException()
+        val categories = SettingsFactory.createSettings(context)
+        assertFalse(categories.any { it.title == R.string.remote_access })
+        assertFalse(categories.flatMap { it.items }.any { it.key == "enable_remote_access" })
+        verify(exactly = 0) { resources.getStringArray(R.array.remote_access_content_entries) }
+    }
+
     /**
      * Verifies that each category contains items (except Search which is specialized).
      */
@@ -87,5 +100,23 @@ class SettingsFactoryTest {
                 assertFalse("Category ${category.title} should not be empty", category.items.isEmpty())
             }
         }
+    }
+
+    @Test
+    fun everySettingsAndAudioControlSwitchFlipsOnceAndSkipsTheDialog() {
+        val categories = SettingsFactory.createSettings(context) + SettingsFactory.createAudioControlsCategory(context)
+        val toggles = categories.flatMap { it.items }.filterIsInstance<SettingItem.Toggle>()
+        assertTrue(toggles.isNotEmpty())
+        val provider = mockk<SettingsProvider>(relaxed = true)
+        every { provider.isEnabled(any()) } returns true
+        var dialogs = 0
+        toggles.forEach { item ->
+            every { provider.getBooleanValue(item) } returns item.defaultValue
+            provider.activateSetting(context, item) { dialogs++ }
+            verify(exactly = 1) { provider.updateBooleanSetting(context, item, !item.defaultValue) }
+        }
+        assertEquals(0, dialogs)
+        provider.activateSetting(context, SettingItem.Input("url", 0)) { dialogs++ }
+        assertEquals(1, dialogs)
     }
 }

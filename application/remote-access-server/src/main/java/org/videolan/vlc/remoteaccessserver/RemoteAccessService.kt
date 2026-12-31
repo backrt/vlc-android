@@ -26,6 +26,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.content.res.Resources
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
@@ -37,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.actor
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.videolan.libvlc.util.AndroidUtil
@@ -46,12 +48,12 @@ import org.videolan.resources.ACTION_START_SERVER
 import org.videolan.resources.ACTION_STOP_SERVER
 import org.videolan.resources.AppContextProvider
 import org.videolan.resources.NotificationIds
+import org.videolan.resources.util.hasRemoteAccessWebApp
 import org.videolan.resources.util.registerReceiverCompat
 import org.videolan.resources.util.startForegroundCompat
 import org.videolan.tools.KEY_ENABLE_REMOTE_ACCESS
 import org.videolan.tools.KEY_REMOTE_ACCESS_LAST_STATE_STOPPED
 import org.videolan.tools.Settings
-import org.videolan.tools.getContextWithLocale
 import org.videolan.tools.putSingle
 import org.videolan.vlc.gui.helpers.NotificationHelper
 
@@ -59,6 +61,7 @@ import org.videolan.vlc.gui.helpers.NotificationHelper
 class RemoteAccessService : LifecycleService(), CoroutineScope by MainScope() {
 
     private lateinit var server: RemoteAccessServer
+    private var receiverRegistered = false
     private val startServerActor = actor<String>(capacity = Channel.CONFLATED) {
         for (entry in channel) {
             when (entry) {
@@ -112,19 +115,26 @@ class RemoteAccessService : LifecycleService(), CoroutineScope by MainScope() {
         }
     }
 
-    override fun attachBaseContext(newBase: Context?) {
-        super.attachBaseContext(newBase?.getContextWithLocale(AppContextProvider.locale))
-    }
+    // A running service survives language changes. Resolve even Context.getString() against current resources.
+    override fun getResources(): Resources = AppContextProvider.appResources
 
-    override fun getApplicationContext(): Context {
-        return super.getApplicationContext().getContextWithLocale(AppContextProvider.locale)
-    }
+    override fun getApplicationContext(): Context = AppContextProvider.appContext
 
     @RequiresApi(Build.VERSION_CODES.O)
     override fun onCreate() {
         super.onCreate()
+        if (!hasRemoteAccessWebApp()) {
+            stopSelf()
+            return
+        }
         if (AndroidUtil.isOOrLater) forceForeground()
-           lifecycleScope.launch(Dispatchers.IO) {
+        lifecycleScope.launch {
+            AppContextProvider.localeVersions.drop(1).collect {
+                forceForeground()
+                withContext(Dispatchers.IO) { RemoteAccessOTP.refreshNotification() }
+            }
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
                if (!Settings.getInstance(this@RemoteAccessService)
                        .getBoolean(KEY_ENABLE_REMOTE_ACCESS, false)
                ) {
@@ -148,21 +158,23 @@ class RemoteAccessService : LifecycleService(), CoroutineScope by MainScope() {
         filter.addAction(ACTION_DISABLE_SERVER)
         filter.addAction(ACTION_RESTART_SERVER)
         registerReceiverCompat(receiver, filter, false, "$packageName.permission.REMOTE_ACCESS_CONTROL")
+        receiverRegistered = true
     }
 
     private fun forceForeground() {
-        val contentString = if (!::server.isInitialized) getString(R.string.remote_access_notification_not_init) else
+        val ctx = AppContextProvider.appContext
+        val contentString = if (!::server.isInitialized) ctx.getString(R.string.remote_access_notification_not_init) else
             when (server.serverStatus.value) {
-                ServerStatus.NOT_INIT -> getString(R.string.remote_access_notification_not_init)
-                ServerStatus.STARTED -> getString(R.string.remote_access_notification, server.getServerAddresses().joinToString("\n"))
-                ServerStatus.STOPPED -> getString(R.string.remote_access_notification_stopped)
-                ServerStatus.CONNECTING -> getString(R.string.remote_access_notification_connecting)
-                ServerStatus.ERROR -> getString(R.string.remote_access_notification_error)
-                ServerStatus.STOPPING -> getString(R.string.remote_access_notification_stopping)
+                ServerStatus.NOT_INIT -> ctx.getString(R.string.remote_access_notification_not_init)
+                ServerStatus.STARTED -> ctx.getString(R.string.remote_access_notification, server.getServerAddresses().joinToString("\n"))
+                ServerStatus.STOPPED -> ctx.getString(R.string.remote_access_notification_stopped)
+                ServerStatus.CONNECTING -> ctx.getString(R.string.remote_access_notification_connecting)
+                ServerStatus.ERROR -> ctx.getString(R.string.remote_access_notification_error)
+                ServerStatus.STOPPING -> ctx.getString(R.string.remote_access_notification_stopping)
                 else -> ""
             }
         val started = ::server.isInitialized && server.serverStatus.value == ServerStatus.STARTED
-        val notification = NotificationHelper.createRemoteAccessNotification(applicationContext, contentString, started)
+        val notification = NotificationHelper.createRemoteAccessNotification(ctx, contentString, started)
         try {
             startForegroundCompat(NotificationIds.REMOTE_ACCESS, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } catch (e: Exception) {
@@ -174,7 +186,8 @@ class RemoteAccessService : LifecycleService(), CoroutineScope by MainScope() {
 
     override fun onDestroy() {
         if (::server.isInitialized) lifecycleScope.launch { server.stop() }
-        unregisterReceiver(receiver)
+        if (receiverRegistered) unregisterReceiver(receiver)
+        startServerActor.close()
         super.onDestroy()
     }
 

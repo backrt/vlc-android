@@ -24,6 +24,7 @@
 
 package org.videolan.television.ui.preferences
 
+import android.app.Activity
 import android.content.Context
 import android.text.InputType
 import android.view.View
@@ -31,6 +32,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.widget.doAfterTextChanged
 import org.videolan.television.R as TvR
@@ -46,6 +48,7 @@ import org.videolan.television.ui.nativeview.dp
 import org.videolan.television.ui.nativeview.routeToolDirections
 import org.videolan.television.update.UpdateStatus
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.view.TvEdgeDirection
 
 internal class SettingsCategoryMemory {
@@ -74,26 +77,87 @@ internal class SettingsCategoryMemory {
     }
 }
 
+internal class SettingsLayout(activity: Activity) : FrameLayout(activity) {
+    private val page = CinemaToolPage(activity, activity.getText(TvR.string.preferences), clock = true)
+    val back get() = page.back
+    val sidebar = CinemaNativeRowsView(activity, infuse = true)
+    val detail = CinemaNativeRowsView(activity, infuse = true, grouped = false)
+    val results = CinemaNativeRowsView(activity, infuse = true, grouped = false)
+    val searchField = activity.cinemaEditText(infuse = true)
+    val empty = activity.cinemaText(activity.getText(R.string.no_result), color = CinemaStyle.Muted)
+    val searchPane = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        clipToPadding = false
+    }
+
+    // Adjacent viewports each contribute half of the 32dp gap between visible cards.
+    private val gutter = context.dp(16)
+    private val rowTop = context.dp(10)
+
+    init {
+        sizeRows(sidebar, 50)
+        sizeRows(detail, 68)
+        sizeRows(results, 58)
+
+        searchPane.addView(searchField, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            setMargins(gutter, rowTop, gutter, context.dp(6))
+        })
+        searchPane.addView(empty, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            setMargins(gutter, context.dp(12), gutter, 0)
+        })
+        searchPane.addView(results, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        val content = FrameLayout(activity).apply {
+            addView(detail)
+            addView(searchPane)
+        }
+        val body = LinearLayout(activity).apply {
+            addView(sidebar, LinearLayout.LayoutParams(context.dp(216) + 2 * gutter, MATCH_PARENT))
+            addView(content, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        }
+        // Let only the focus gutters extend past the header's edges.
+        page.addView(body, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply {
+            setMargins(-gutter, 0, -gutter, 0)
+        })
+        addView(page)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        val inset = ((width - context.dp(736)) / 2).coerceAtLeast(gutter)
+        page.setPaddingRelative(inset, page.paddingTop, inset, page.paddingBottom)
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    private fun sizeRows(grid: CinemaNativeRowsView, rowHeight: Int) {
+        // Leanback resolves a zero-width column from the padded viewport on the first measure.
+        grid.configure(1, 0, 0, context.dp(InfuseTokens.MENU_ROW_GAP_DP), gutter, rowTop)
+        grid.sizeCells(MATCH_PARENT, context.dp(rowHeight), focusableBounds = true)
+    }
+
+    fun release() {
+        sidebar.release()
+        detail.release()
+        results.release()
+    }
+}
+
 internal class NativeSettingsScreen(
     private val activity: PreferencesActivity,
     private val provider: SettingsProvider,
     val memory: SettingsCategoryMemory,
     restoreDetail: Boolean,
 ) {
-    private val title = activity.getText(TvR.string.preferences)
-    val view = CinemaToolPage(activity, title, clock = true)
-    private val sidebar = CinemaNativeRowsView(activity, infuse = true)
-    private val detail = CinemaNativeRowsView(activity, infuse = true, grouped = true)
-    private val results = CinemaNativeRowsView(activity, infuse = true, grouped = true)
-    private val searchField = activity.cinemaEditText(infuse = true).apply {
+    val view = SettingsLayout(activity)
+    private val sidebar = view.sidebar
+    private val detail = view.detail
+    private val results = view.results
+    private val searchField = view.searchField.apply {
         hint = activity.getText(R.string.search)
         inputType = InputType.TYPE_CLASS_TEXT
         imeOptions = EditorInfo.IME_ACTION_SEARCH
         setText(provider.searchQuery.value)
         doAfterTextChanged { provider.setSearchQuery(it.toString()) }
     }
-    private val empty = activity.cinemaText(activity.getText(R.string.no_result), color = CinemaStyle.Muted)
-    private val searchPane = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val categorySelection = CinemaVerticalSelection()
     private val searchSelection = memory.selection(R.string.search)
     private var category: SettingCategory? = null
@@ -139,14 +203,8 @@ internal class NativeSettingsScreen(
         }
         detail.onClick = click@{ key ->
             val item = category?.items?.firstOrNull { it.key == key } ?: return@click
-            if (!provider.isEnabled(item)) return@click
-            when (item) {
-                is SettingItem.Header -> Unit
-                is SettingItem.Action -> provider.executeAction(activity, item)
-                is SettingItem.Color -> provider.pickColor(activity, item)
-                is SettingItem.Toggle, is SettingItem.Options, is SettingItem.MultiOptions,
-                is SettingItem.Input, is SettingItem.Slider ->
-                    activity.editSettingsItem(item, provider) { restoreEditorFocus(item.key) }
+            provider.activateSetting(activity, item) {
+                activity.editSettingsItem(item, provider) { restoreEditorFocus(item.key) }
             }
         }
         results.onTop = searchField::requestFocus
@@ -179,39 +237,9 @@ internal class NativeSettingsScreen(
                 true
             }
         }
-
-        searchPane.addView(searchField, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-            setMargins(activity.dp(6), activity.dp(4), activity.dp(6), activity.dp(6))
-        })
-        searchPane.addView(empty, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = activity.dp(12) })
-        searchPane.addView(results, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-
-        val body = LinearLayout(activity).apply { clipChildren = false }
-        val content = android.widget.FrameLayout(activity).apply { clipChildren = false; clipToPadding = false }
-        content.addView(detail, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        content.addView(searchPane, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        body.addView(sidebar, LinearLayout.LayoutParams(activity.dp(248), MATCH_PARENT))
-        body.addView(content, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = activity.dp(48) })
-        view.addView(body, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-
-        sizeRows(sidebar, 50, 4)
-        sizeRows(detail, 68, 0)
-        sizeRows(results, 58, 0)
     }
 
-    private fun sizeRows(grid: CinemaNativeRowsView, rowHeight: Int, gap: Int) {
-        val inset = activity.dp(6)
-        grid.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
-            if (right - left != oldRight - oldLeft) {
-                val cell = (right - left - inset * 2).coerceAtLeast(1)
-                grid.configure(1, cell, 0, activity.dp(gap), inset, inset)
-                grid.sizeCells(cell, activity.dp(rowHeight), focusableBounds = true)
-            }
-        }
-        grid.sizeCells(MATCH_PARENT, activity.dp(rowHeight), focusableBounds = true)
-    }
-
-    fun setLibraryFolderCount(count: Int) {
+    fun setLibraryFolderCount(count: Int?) {
         if (libraryFolderCount == count) return
         libraryFolderCount = count
         render()
@@ -233,17 +261,21 @@ internal class NativeSettingsScreen(
         }, categorySelection)
         settingUpSidebar = false
 
-        searchPane.visibility = if (search) View.VISIBLE else View.GONE
+        view.searchPane.visibility = if (search) View.VISIBLE else View.GONE
         detail.visibility = if (next != null && !search) View.VISIBLE else View.GONE
         if (search) {
             detail.disarmFocus()
             val query = provider.searchQuery.value.trim()
             val matches = provider.searchResults.value.filter { it.matchesSettingsQuery(query) }
-            empty.visibility = if (query.length >= 2 && matches.isEmpty()) View.VISIBLE else View.GONE
-            val rows = if (query.length < 2) emptyList() else matches.map {
-                CinemaNativeRow(it.key, it.title, subtitle = it.summary.ifBlank { it.category })
+            view.empty.visibility = if (query.length >= 2 && matches.isEmpty()) View.VISIBLE else View.GONE
+            val rows = if (query.length < 2) emptyList() else matches.mapNotNull { result ->
+                val item = categories.firstNotNullOfOrNull { group ->
+                    group.items.firstOrNull { it.key == result.key }
+                } ?: return@mapNotNull null
+                CinemaNativeRow(result.key, result.title, subtitle = result.summary.ifBlank { result.category },
+                    enabled = provider.isEnabled(item))
             }
-            results.update(rows, searchSelection)
+            results.update(rows, searchSelection, enabled = rows.any { it.enabled })
         } else if (next != null) {
             results.disarmFocus()
             val rows = next.items.flatMap { item ->
@@ -293,7 +325,7 @@ internal class NativeSettingsScreen(
         render()
     }
 
-    fun isDetailFocused(): Boolean = detail.hasFocus() || searchPane.hasFocus()
+    fun isDetailFocused(): Boolean = detail.hasFocus() || view.searchPane.hasFocus()
 
     fun back(): Boolean {
         if (!isDetailFocused()) return false
@@ -310,11 +342,7 @@ internal class NativeSettingsScreen(
         dispatchPendingFocus()
     }
 
-    fun release() {
-        sidebar.release()
-        detail.release()
-        results.release()
-    }
+    fun release() = view.release()
 
     private fun focusSidebar() = categorySelection.enter()
     private fun enterDetail(): Boolean = when (category?.title) {

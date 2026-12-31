@@ -52,11 +52,13 @@ import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.TvModalAction
 import org.videolan.vlc.gui.addTvModalSection
+import org.videolan.vlc.gui.tvModalRowInk
 import org.videolan.vlc.gui.applyTvModalButton
 import org.videolan.vlc.gui.tvModalActions
 import org.videolan.vlc.gui.tvModalButton
 import org.videolan.vlc.gui.tvModalColumn
 import org.videolan.vlc.gui.tvUiContext
+import org.videolan.vlc.gui.tv.glass.TvDialogBlurHelper
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.gui.view.drawerText
@@ -181,7 +183,6 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
         }
         val done = context.tvModalButton(R.string.tv_delay_apply) {}.apply { id = R.id.close }
         val panel = context.tvModalColumn().apply {
-            id = R.id.delay_container
             background = InfuseSurfaceDrawables(context).playbackPanel()
             val pad = context.drawerPx(16)
             setPadding(pad, pad, pad, pad)
@@ -212,14 +213,19 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
         }
         val host = stub.parent as ViewGroup
         val index = host.indexOfChild(stub)
-        val params = (stub.layoutParams as ViewGroup.MarginLayoutParams).apply {
-            width = context.drawerPx(500)
-            marginEnd = context.drawerPx(48)
-            if (this is FrameLayout.LayoutParams) gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        val overlay = FrameLayout(context).apply {
+            id = R.id.delay_container
+            TvDialogBlurHelper.attach(player, this, video = true)
+            addView(panel, FrameLayout.LayoutParams(context.drawerPx(500), ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_VERTICAL or Gravity.END).apply { marginEnd = context.drawerPx(48) })
         }
         host.removeViewInLayout(stub)
-        host.addView(panel, index, params)
-        return panel
+        host.addView(overlay, index, stub.layoutParams.apply {
+            width = ViewGroup.LayoutParams.MATCH_PARENT
+            height = ViewGroup.LayoutParams.MATCH_PARENT
+            (this as? ViewGroup.MarginLayoutParams)?.marginEnd = 0
+        })
+        return overlay
     }
 
     /**
@@ -382,7 +388,7 @@ class VideoDelayDelegate(private val player: VideoPlayerActivity) : View.OnClick
             listOf(delayFirstButton to delayValues.start, delaySecondButton to delayValues.stop).forEach { (button, time) ->
                 button.isSelected = time != -1L
                 val color = if (button.isSelected) R.color.tv_player_copper else R.color.tv_player_text_muted
-                button.iconTint = ColorStateList.valueOf(ContextCompat.getColor(player, color))
+                button.iconTint = player.tvModalRowInk(ContextCompat.getColor(player, color))
             }
             return
         }

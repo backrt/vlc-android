@@ -64,18 +64,21 @@ class TvDialogThemeTest {
     }
 
     @Test
-    fun tvDialogThemeUsesTheBorderlessInfusePanel() {
+    fun tvDialogThemeUsesFrostedGlassAndOneDpHighlight() {
         val panel = parse(sharedRes.resolve("drawable/tv_infuse_modal_panel.xml"))
         assertEquals("20dp", elements(panel, "corners").single().getAttribute("android:radius"))
-        assertEquals("#E611151E", elements(panel, "solid").single().getAttribute("android:color"))
-        assertEquals(0, elements(panel, "stroke").size)
+        assertEquals("#141B29", elements(panel, "solid").single().getAttribute("android:color"))
+        val rim = elements(panel, "stroke").single()
+        assertEquals("1dp", rim.getAttribute("android:width"))
+        assertEquals("#2EFFFFFF", rim.getAttribute("android:color"))
         for ((theme, attribute) in listOf(
             "ThemeOverlay.CineVault.Tv.Alert" to "android:windowBackground",
             "Theme.CineVault.Tv.PlatformAlert" to "android:windowBackground",
             "CineVault.Tv.BottomSheet" to "android:background",
         )) {
             val surface = elements(checkNotNull(styles[theme]), "item").single { it.getAttribute("name") == attribute }
-            assertEquals("@drawable/tv_infuse_modal_panel", surface.textContent.trim())
+            assertEquals(if (attribute == "android:windowBackground") "@android:color/transparent"
+                else "@drawable/tv_infuse_modal_panel", surface.textContent.trim())
         }
     }
 
@@ -152,7 +155,7 @@ class TvDialogThemeTest {
         assertEquals("@android:color/white", ring.getAttribute("android:color"))
         assertEquals("@dimen/tv_player_control_focus_stroke", ring.getAttribute("android:width"))
         val dims = parse(sharedRes.resolve("values/tv_player_hud_styles.xml"))
-        assertEquals("2.5dp", elements(dims, "dimen").single {
+        assertEquals("4dp", elements(dims, "dimen").single {
             it.getAttribute("name") == "tv_player_control_focus_stroke"
         }.textContent.trim())
     }

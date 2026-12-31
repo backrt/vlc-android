@@ -46,13 +46,15 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
 import kotlinx.coroutines.launch
 import org.videolan.medialibrary.interfaces.Medialibrary
-import org.videolan.resources.AppContextProvider
 import org.videolan.resources.GROUP_VIDEOS_FOLDER
 import org.videolan.resources.GROUP_VIDEOS_NAME
 import org.videolan.resources.GROUP_VIDEOS_NONE
 import org.videolan.tools.setGone
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.applyTvModalRow
+import org.videolan.vlc.gui.tvModalRowInk
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.gui.showTvModalChoice
 import org.videolan.vlc.databinding.DialogDisplaySettingsBinding
 import org.videolan.vlc.databinding.SortDisplaySettingBinding
@@ -179,6 +181,18 @@ class DisplaySettingsDialog : VLCBottomSheetDialogFragment() {
         updateShowHiddenFiles()
         updateSorts()
         updateDefaultActions()
+        if (useTvModal) with(binding) {
+            val gap = root.context.drawerPx(InfuseTokens.MENU_ROW_GAP_DP)
+            listOf(displayModeGroup, showAllArtistGroup, showHiddenFilesGroup, showAllFilesGroup,
+                showTrackNumbersGroup, onlyFavsGroup, videoGroupsGroup, defaultActionsGroup).forEach { row ->
+                (row.layoutParams as ViewGroup.MarginLayoutParams).apply { topMargin = maxOf(topMargin, gap) }
+                row.isFocusable = true
+                row.applyTvModalRow()
+            }
+            // The full-width row already forwards taps and DPAD_CENTER to its check box.
+            listOf(showAllArtistCheckbox, showHiddenFilesCheckbox, showAllFilesCheckbox,
+                showTrackNumbersCheckbox, onlyFavsCheckbox).forEach { it.isFocusable = false }
+        }
 
         binding.displayModeGroup.setOnClickListener {
             displayInCards = !displayInCards!!
@@ -240,28 +254,28 @@ class DisplaySettingsDialog : VLCBottomSheetDialogFragment() {
             binding.videoGroupText.setGone()
             binding.videoGroupImage.setGone()
         }
-        val spinnerArrayAdapter = ArrayAdapter(requireActivity(), android.R.layout.simple_spinner_item, VideoGroup.entries.toTypedArray())
+        val groups = VideoGroup.entries
+        val groupLabels = groups.map { getString(it.title) }
+        val spinnerArrayAdapter = ArrayAdapter(requireActivity(), android.R.layout.simple_spinner_item, groupLabels)
 
         spinnerArrayAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         binding.videoGroupSpinner.adapter = spinnerArrayAdapter
         val videoGroups = binding.videoGroupsGroup
         val videoGroupSpinner = binding.videoGroupSpinner
         if (useTvModal) {
-            videoGroups.isFocusable = true
-            videoGroups.applyTvModalRow()
             videoGroupSpinner.isFocusable = false
             videoGroupSpinner.isClickable = false
         }
         videoGroups.setOnClickListener {
             if (useTvModal) requireActivity().showTvModalChoice(
-                binding.videoGroupText.text, VideoGroup.entries.map { it.toString() },
+                binding.videoGroupText.text, groupLabels,
                 videoGroupSpinner.selectedItemPosition, videoGroups, videoGroupSpinner::setSelection,
             ) else videoGroupSpinner.performClick()
         }
         binding.videoGroupSpinner.setSelection(VideoGroup.entries.indexOf(VideoGroup.findByValue(showVideoGroups)))
         binding.videoGroupSpinner.onItemSelectedListener = object : OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                val groupType = spinnerArrayAdapter.getItem(position) as VideoGroup
+                val groupType = groups[position]
                 if (groupType.value != showVideoGroups) {
                     lifecycleScope.launch { displaySettingsViewModel.send(VIDEO_GROUPING, groupType) }
                     //dismissing as changing grouping will also change the available sorts
@@ -274,21 +288,20 @@ class DisplaySettingsDialog : VLCBottomSheetDialogFragment() {
 
         //Default actions
         defaultPlaybackActions?.let { actions ->
-            val defaultActionsArrayAdapter = ArrayAdapter(requireActivity(), android.R.layout.simple_spinner_item, actions)
+            val labels = actions.map { it.label(requireContext()) }
+            val defaultActionsArrayAdapter = ArrayAdapter(requireActivity(), android.R.layout.simple_spinner_item, labels)
 
             defaultActionsArrayAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
             binding.defaultActionsSpinner.adapter = defaultActionsArrayAdapter
             val actionsGroup = binding.defaultActionsGroup
             val actionsSpinner = binding.defaultActionsSpinner
             if (useTvModal) {
-                actionsGroup.isFocusable = true
-                actionsGroup.applyTvModalRow()
                 actionsSpinner.isFocusable = false
                 actionsSpinner.isClickable = false
             }
             actionsGroup.setOnClickListener {
                 if (useTvModal) requireActivity().showTvModalChoice(
-                    defaultActionType.orEmpty(), actions.map { action -> action.toString() },
+                    defaultActionType.orEmpty(), labels,
                     actionsSpinner.selectedItemPosition, actionsGroup, actionsSpinner::setSelection,
                 ) else actionsSpinner.performClick()
             }
@@ -296,7 +309,7 @@ class DisplaySettingsDialog : VLCBottomSheetDialogFragment() {
             binding.defaultActionsSpinner.setSelection(actions.indexOf(currentDefaultAction))
             binding.defaultActionsSpinner.onItemSelectedListener = object : OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    val defaultPlaybackAction = defaultActionsArrayAdapter.getItem(position) as DefaultPlaybackAction
+                    val defaultPlaybackAction = actions[position]
                     if (defaultPlaybackAction != currentDefaultAction) {
                         lifecycleScope.launch { displaySettingsViewModel.send(DEFAULT_ACTIONS, defaultPlaybackAction) }
                         currentDefaultAction = defaultPlaybackAction
@@ -482,6 +495,14 @@ class DisplaySettingsDialog : VLCBottomSheetDialogFragment() {
      * @param iconDrawable the sort icon drawable
      */
     private fun setupSortViews(binding: SortDisplaySettingBinding, isCurrentSort: Boolean, @StringRes titleString: Int, @StringRes ascString: Int, @StringRes descString: Int, @DrawableRes iconDrawable: Int) {
+        if (useTvModal) {
+            // Sort controls are added after the initial traversal of the dialog content.
+            binding.sortAsc.applyTvModalRow()
+            binding.sortDesc.applyTvModalRow()
+            val ink = binding.root.context.tvModalRowInk()
+            binding.sortTitle.setTextColor(ink)
+            binding.sortIcon.imageTintList = ink
+        }
         binding.sortTitle.text = getString(titleString)
         binding.sortAsc.text = getString(ascString)
         binding.sortDesc.text = getString(descString)
@@ -509,10 +530,6 @@ class DisplaySettingsDialog : VLCBottomSheetDialogFragment() {
         GROUP_BY_NAME(GROUP_VIDEOS_NAME, R.string.video_min_group_length_name, VideoGroupingType.NAME),
         GROUP_BY_FOLDER(GROUP_VIDEOS_FOLDER, R.string.video_min_group_length_folder, VideoGroupingType.FOLDER),
         NO_GROUP(GROUP_VIDEOS_NONE, R.string.video_min_group_length_disable, VideoGroupingType.NONE);
-
-        override fun toString(): String {
-            return AppContextProvider.appContext.getString(title)
-        }
 
         companion object {
             /**

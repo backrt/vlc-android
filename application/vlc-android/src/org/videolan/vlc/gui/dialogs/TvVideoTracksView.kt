@@ -13,6 +13,7 @@ import org.videolan.vlc.gui.applyTvModalButton
 import org.videolan.vlc.gui.dialogs.VideoTracksDialog.TrackType
 import org.videolan.vlc.gui.dialogs.VideoTracksDialog.VideoTrackOption
 import org.videolan.vlc.gui.dialogs.adapters.VlcTrack
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.tvModalActions
 import org.videolan.vlc.gui.tvModalButton
 import org.videolan.vlc.gui.tvModalColumn
@@ -98,7 +99,7 @@ internal class TvVideoTracksView(
     private fun addOption(label: Int, option: VideoTrackOption) {
         val button = context.tvModalButton(label) { onOption(option) }
         button.applyTvModalButton()
-        tools.addTvModalSection(button, if (tools.childCount == 0) 0 else 6)
+        tools.addTvModalSection(button, if (tools.childCount == 0) 0 else InfuseTokens.MENU_ROW_GAP_DP)
     }
 
     private inner class TracksAdapter : RecyclerView.Adapter<TrackHolder>() {

@@ -1,5 +1,6 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.tv.infuse.InfuseRowAppearance
 import android.content.Context
 import android.content.res.ColorStateList
@@ -38,14 +39,14 @@ import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
 import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.TvFocusRingController
+import org.videolan.vlc.gui.view.TvEdgeBump
 import org.videolan.vlc.util.fileReplacementMarker
 import org.videolan.vlc.util.folderReplacementMarker
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 private val FocusCurve = PathInterpolator(0.2f, 0f, 0f, 1f)
-private val CopperGlow = CinemaStyle.Accent
-private val DeviceGreen = CinemaStyle.Online
+private val View.deviceGreen get() = context.tvPalette.ink(CinemaStyle.Online)
 
 internal fun MediaLibraryItem.shelfAudioDescription(context: Context, fallback: String? = description): String? =
     when (this) {
@@ -58,10 +59,10 @@ internal fun MediaLibraryItem.shelfAudioDescription(context: Context, fallback: 
         else -> fallback
     }
 
-internal abstract class CinemaShelfCardView(context: Context) : FrameLayout(context) {
+internal abstract class CinemaShelfCardView(context: Context) : FrameLayout(context), TvEdgeBump.ScaledItem {
     protected abstract val lift: View
     protected abstract val rim: CardFilm?
-    protected open val focusScale = 1.06f
+    override val focusScale = CinemaCoverFocusScale
     protected open val focusElevation = 8f
 
     init {
@@ -95,6 +96,7 @@ internal abstract class CinemaShelfCardView(context: Context) : FrameLayout(cont
         lift.animate().cancel()
         if (animate && (focusScale != 1f || focusElevation != 0f)) {
             lift.animate().scaleX(scale).scaleY(scale).translationZ(z)
+                .setUpdateListener(InfuseFocusAnimator.trackTransform)
                 .setDuration(150).setInterpolator(FocusCurve).start()
         } else {
             lift.scaleX = scale
@@ -112,11 +114,11 @@ internal class CinemaCoverView(
 ) : CinemaShelfCardView(context) {
     override val rim = if (infuse) null else CardFilm(context, 12f)
     private val artwork = FrameLayout(context).apply {
-        background = if (infuse) CinemaStyle.solid(context, 0xFF151B24.toInt(), 14f)
+        background = if (infuse) CinemaStyle.solid(context, if (context.tvPalette.isLight) context.tvPalette.surface else 0xFF151B24.toInt(), 14f)
             else if (coverBorder) null else rim
         if (infuse) clipToOutline = true else roundedClip(12f)
         if (infuse) {
-            if (Build.VERSION.SDK_INT >= 23) foreground = InfuseSurfaceDrawables(context).cardFocusOutline(14f, 1.75f)
+            if (Build.VERSION.SDK_INT >= 23) foreground = InfuseSurfaceDrawables(context).cardFocusOutline(14f)
             isDuplicateParentStateEnabled = true
         }
     }
@@ -135,7 +137,7 @@ internal class CinemaCoverView(
     private val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     private val placeholder = ImageView(context).apply {
         scaleType = ImageView.ScaleType.FIT_CENTER
-        imageTintList = ColorStateList.valueOf(CopperGlow)
+        imageTintList = ColorStateList.valueOf(context.tvPalette.ink(CinemaStyle.Accent))
     }
     private var folder: FolderArtwork? = null
     private val badge = capsule()
@@ -147,13 +149,13 @@ internal class CinemaCoverView(
     private val seen = ImageView(context).apply {
         icon(R.drawable.ic_check)
         imageTintList = ColorStateList.valueOf(Color.WHITE)
-        background = CinemaStyle.chip(context)
+        background = CinemaStyle.solid(context, 0xB30A0C10.toInt(), 10f)
         setPadding(context.px(3f), context.px(3f), context.px(3f), context.px(3f))
     }
     private var upNext = false
     private val favorite = ImageView(context).apply {
         icon(R.drawable.ic_favorite)
-        imageTintList = ColorStateList.valueOf(CopperGlow)
+        imageTintList = ColorStateList.valueOf(context.tvPalette.ink(CinemaStyle.Accent))
     }
     private val title = label(if (infuse) 15f else 14f, CinemaCoverTitleHeight, CinemaStyle.Text).apply {
         if (infuse) setTypeface(typeface, Typeface.BOLD)
@@ -177,6 +179,8 @@ internal class CinemaCoverView(
     private var round = false
 
     init {
+        // The title and subtitle are siblings of the independently animated cover.
+        TvFocusRingController.target(this, artwork, (if (infuse) 14f else 12f) * resources.displayMetrics.density)
         artwork.addView(image, full())
         artwork.addView(placeholder, at(32f, 32f, Gravity.CENTER))
         progressShade?.let { artwork.addView(it, at(LayoutParams.MATCH_PARENT.toFloat(), 42f, Gravity.BOTTOM)) }
@@ -231,7 +235,8 @@ internal class CinemaCoverView(
             badgeParams.gravity = badgeGravity
             badge.background = if (infuse) CinemaStyle.solid(context, 0x990A0C10.toInt(), 9f)
                 else CinemaStyle.chip(context, accent = card.badgeAtStart)
-            badge.setTextColor(if (card.badgeAtStart) CinemaStyle.AccentLight else CinemaStyle.Text)
+            badge.setTextColor(if (infuse) Color.WHITE else context.tvPalette.ink(
+                if (card.badgeAtStart) CinemaStyle.AccentLight else CinemaStyle.Text))
             badge.requestLayout()
         }
         time.optionalText(card.timestamp)
@@ -253,7 +258,7 @@ internal class CinemaCoverView(
             return
         }
         val labelOffset = if (focused) context.px(cinemaCoverLabelLift(upNext)).toFloat() else 0f
-        title.setTextColor(if (focused) InfuseTokens.FOCUS_WHITE else InfuseTokens.TEXT_PRIMARY)
+        title.setTextColor(if (focused) context.tvPalette.focusOuter else context.tvPalette.primary)
         if (animate && Build.VERSION.SDK_INT >= 23) {
             InfuseFocusAnimator.applyCardLift(artwork, focused, scale = CinemaCoverFocusScale)
             labels.animate().translationY(labelOffset).setDuration(180L).setInterpolator(FocusCurve).start()
@@ -279,7 +284,7 @@ internal class CinemaCoverView(
         super.clearArtwork()
     }
 
-    private fun capsule() = label(11f, 15f, Color.WHITE).apply {
+    private fun capsule() = label(11f, 15f, if (infuse) Color.WHITE else context.tvPalette.focusOuter).apply {
         background = if (infuse) CinemaStyle.solid(context, 0x990A0C10.toInt(), 9f) else CinemaStyle.chip(context)
         setPadding(context.px(7f), context.px(3f), context.px(7f), context.px(3f))
     }
@@ -292,14 +297,14 @@ internal class InfuseFavoriteTileView(context: Context) : CinemaShelfCardView(co
     private var preset: InfuseTokens.TilePreset? = null
     private val icon = ImageView(context).apply {
         scaleType = ImageView.ScaleType.FIT_CENTER
-        imageTintList = ColorStateList.valueOf(0xEBFFFFFF.toInt())
     }
     private val title = label(16f, 22f, Color.WHITE).apply { setTypeface(typeface, Typeface.BOLD) }
-    private val subtitle = label(12f, 17f, 0xBDFFFFFF.toInt())
+    private val subtitle = label(12f, 17f, if (context.tvPalette.isLight) Color.WHITE else 0xBDFFFFFF.toInt())
 
     init {
-        if (Build.VERSION.SDK_INT >= 23) foreground = surfaces.cardFocusOutline(16f, 1.75f)
-        addView(icon, at(20f, 20f, Gravity.TOP or Gravity.START, 20f))
+        TvFocusRingController.radius(this, 16f * resources.displayMetrics.density)
+        if (Build.VERSION.SDK_INT >= 23) foreground = surfaces.cardFocusOutline(16f)
+        addView(icon, at(34f, 34f, Gravity.TOP or Gravity.START, 16f))
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(title, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, context.dp(22)))
@@ -322,7 +327,7 @@ internal class InfuseFavoriteTileView(context: Context) : CinemaShelfCardView(co
     }
 
     override fun applyFocus(focused: Boolean, animate: Boolean) {
-        if (animate && Build.VERSION.SDK_INT >= 23) InfuseFocusAnimator.applyCardLift(this, focused, scale = 1.06f)
+        if (animate && Build.VERSION.SDK_INT >= 23) InfuseFocusAnimator.applyCardLift(this, focused)
         else super.applyFocus(focused, animate)
     }
 }
@@ -336,10 +341,10 @@ internal class CinemaDeviceView(
     private val icon = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
     private val title = label(16f, 20f, CinemaStyle.Text)
     private val subtitle = label(12f, 16f, CinemaStyle.Muted)
-    private val status = label(11f, 14f, DeviceGreen)
+    private val status = label(11f, 14f, deviceGreen)
     private val statusRow = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
-        val dot = View(context).apply { background = CinemaStyle.solid(context, DeviceGreen, 4f) }
+        val dot = View(context).apply { background = CinemaStyle.solid(context, deviceGreen, 4f) }
         addView(dot, LinearLayout.LayoutParams(context.px(5f), context.px(5f)).apply { marginEnd = context.px(5f) })
         addView(status)
     }
@@ -347,6 +352,7 @@ internal class CinemaDeviceView(
     private val usageLabel = label(11f, 14f, CinemaStyle.Muted)
 
     init {
+        TvFocusRingController.radius(this, 16f * resources.displayMetrics.density)
         background = surfaces.control(InfuseTokens.DEVICE_SURFACE, 16f)
         val bezel = FrameLayout(context).apply { addView(icon, at(28f, 28f, Gravity.CENTER)) }
         val labels = LinearLayout(context).apply {
@@ -388,11 +394,11 @@ internal class CinemaDeviceView(
     }
 
     private fun applyDeviceColors(focused: Boolean) {
-        val ink = InfuseRowAppearance.primary(focused)
-        val secondary = InfuseRowAppearance.secondary(focused)
+        val ink = context.tvPalette.ink(InfuseRowAppearance.primary(focused))
+        val secondary = context.tvPalette.ink(InfuseRowAppearance.secondary(focused))
         title.setTextColor(ink)
         subtitle.setTextColor(secondary)
-        status.setTextColor(if (focused) ink else DeviceGreen)
+        status.setTextColor(if (focused) ink else deviceGreen)
         usageLabel.setTextColor(secondary)
         icon.imageTintList = ColorStateList.valueOf(ink)
     }
@@ -401,17 +407,20 @@ internal class CinemaDeviceView(
 internal class CinemaCatalogRowView(context: Context, private val browserStyle: Boolean = false) : CinemaShelfCardView(context) {
     override val rim = null
     override val lift = FrameLayout(context)
+    override val focusScale = InfuseTokens.ROW_SCALE
     private val section = label(15f, 23f, CinemaStyle.Text)
     private val cover = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     private val art = FrameLayout(context).apply {
         roundedClip(if (browserStyle) 10f else 14f)
     }
-    private val icon = ImageView(context).apply { imageTintList = ColorStateList.valueOf(CopperGlow) }
+    private val icon = ImageView(context).apply { imageTintList = ColorStateList.valueOf(context.tvPalette.ink(CinemaStyle.Accent)) }
     private val title = label(15f, 21f, CinemaStyle.Text)
     private val subtitle = label(12f, 17f, CinemaStyle.Muted)
     private val metadata = label(12f, 17f, CinemaStyle.Muted)
     private val progress = CardProgress(context, muted = false)
     init {
+        // Section headings do not participate in the row lift.
+        TvFocusRingController.target(this, lift, InfuseRowAppearance.corner(false) * resources.displayMetrics.density)
         art.addView(cover, full())
         art.addView(icon, at(21f, 21f, Gravity.CENTER))
         val copy = LinearLayout(context).apply {
@@ -481,27 +490,22 @@ internal class CinemaCatalogRowView(context: Context, private val browserStyle: 
     }
 }
 
-internal class CardFilm(
-    context: Context, radius: Float, focusWidth: Float = CinemaStyle.FocusStroke,
-    private val showMarker: Boolean = false,
-    private val isRtl: () -> Boolean = { false },
-) : Drawable() {
+internal class CardFilm(context: Context, radius: Float) : Drawable() {
     private val density = context.resources.displayMetrics.density
-    private val focusStroke = focusWidth * density
-    private val markerWidth = 2f * density
-    private val markerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CopperGlow }
-    private val glass = TvFrostedGlass.drawable(context, radiusDp = radius, focusable = true, focusStrokeDp = focusWidth)
+    private val glass = TvFrostedGlass.drawable(context, radiusDp = radius)
+    private val palette = context.tvPalette
     private val artworkRadius = radius * density
     private val outlineArea = RectF()
     private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     val outlineOnly = object : Drawable() {
-        // The poster can cover the baked rim. Draw its outline over the artwork.
+        // The poster can cover the background rim. Draw its outline over the artwork.
         override fun draw(canvas: Canvas) {
-            val stroke = if (focused) focusStroke else .5f * density
+            if (focused && (callback as? View)?.let(TvFocusRingController::isInstalled) == true) return
+            val stroke = (if (focused) 4f else 1f) * density
             outlineArea.set(bounds)
             outlineArea.inset(stroke / 2, stroke / 2)
-            outlinePaint.color = if (focused) Color.WHITE else CinemaStyle.Rim
+            outlinePaint.color = if (focused) palette.focusOuter else palette.border
             outlinePaint.strokeWidth = stroke
             val corner = (artworkRadius - stroke / 2).coerceAtLeast(0f)
             canvas.drawRoundRect(outlineArea, corner, corner, outlinePaint)
@@ -516,37 +520,19 @@ internal class CardFilm(
         set(value) {
             if (field == value) return
             field = value
-            val newState = if (value) Focused else Idle
-            glass.state = newState
             outlineOnly.invalidateSelf()
-            invalidateSelf()
         }
-
-    init { glass.state = Idle }
 
     override fun onBoundsChange(bounds: Rect) {
         glass.bounds = bounds
     }
 
-    override fun draw(canvas: Canvas) {
-        glass.draw(canvas)
-        if (focused && showMarker) {
-            val left = if (isRtl()) bounds.right - focusStroke - 2 * markerWidth
-                else bounds.left + focusStroke + markerWidth
-            canvas.drawRoundRect(left, bounds.top + 3 * markerWidth, left + markerWidth,
-                bounds.bottom - 3 * markerWidth, markerWidth, markerWidth, markerPaint)
-        }
-    }
+    override fun draw(canvas: Canvas) = glass.draw(canvas)
 
     override fun setAlpha(alpha: Int) { glass.alpha = alpha }
     override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { glass.colorFilter = colorFilter }
     @Deprecated("Translucent card")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
-
-    private companion object {
-        val Focused = intArrayOf(android.R.attr.state_enabled, android.R.attr.state_focused)
-        val Idle = intArrayOf(android.R.attr.state_enabled)
-    }
 }
 
 private class CardProgress(
@@ -569,8 +555,8 @@ private class CardProgress(
         val radius = height / 2f
         paint.color = when {
             infuse -> Color.WHITE
-            muted -> DeviceGreen
-            else -> CinemaStyle.Accent
+            muted -> deviceGreen
+            else -> context.tvPalette.ink(CinemaStyle.Accent)
         }
         canvas.drawRoundRect(0f, 0f, width * fraction, height.toFloat(), radius, radius, paint)
     }
@@ -641,7 +627,7 @@ private fun FrameLayout.at(width: Float, height: Float, gravity: Int, margin: Fl
         setMargins(edge, edge, edge, edge)
     }
 
-private fun View.roundedClip(radius: Float, circle: Boolean = false) {
+internal fun View.roundedClip(radius: Float, circle: Boolean = false) {
     clipToOutline = radius > 0f || circle
     outlineProvider = object : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: Outline) {
@@ -660,7 +646,7 @@ private fun FrameLayout.label(size: Float, lineHeight: Float, color: Int) = Text
     maxLines = 1
     ellipsize = TextUtils.TruncateAt.END
     typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-    setTextColor(color)
+    setTextColor(if (color == Color.WHITE) color else context.tvPalette.ink(color))
 }
 
 private fun TextView.optionalText(text: CharSequence?) {

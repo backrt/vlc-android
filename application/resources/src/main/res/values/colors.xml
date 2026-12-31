@@ -117,6 +117,7 @@
     <color name="orange_500_transparent_20">#33FF8800</color>
 
     <color name="tv_bg">#34434e</color>
+    <color name="tv_focus_surface">#CC354052</color>
     <color name="tv_card_content">#34434e</color>
     <color name="tv_card_content_dark">#1a2c38</color>
     <color name="tv_card_content_darker">#011422</color>

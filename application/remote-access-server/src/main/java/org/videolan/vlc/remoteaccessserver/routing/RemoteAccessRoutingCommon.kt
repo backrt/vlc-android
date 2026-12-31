@@ -45,7 +45,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.videolan.resources.AppContextProvider
 import org.videolan.tools.Settings
-import org.videolan.tools.getContextWithLocale
 import org.videolan.tools.resIdByName
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.helpers.BitmapUtil
@@ -81,7 +80,7 @@ fun Route.publicCommonRouting(appContext: Context) {
     }
     // Get the translation string list
     get("/translation") {
-        call.respondJson(convertToJson(TranslationMapping.generateTranslations(appContext.getContextWithLocale(AppContextProvider.locale))))
+        call.respondJson(convertToJson(TranslationMapping.generateTranslations(AppContextProvider.appContext)))
     }
     get("/secure-url") {
         call.respondText(RemoteAccessServer.getInstance(appContext).getSecureUrl(call))

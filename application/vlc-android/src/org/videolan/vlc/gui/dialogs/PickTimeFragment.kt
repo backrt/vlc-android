@@ -36,6 +36,9 @@ import org.videolan.vlc.gui.helpers.TalkbackUtil
 import org.videolan.vlc.gui.TvModalAction
 import org.videolan.vlc.gui.applyTvModalAction
 import org.videolan.vlc.gui.applyTvModalCheckBox
+import org.videolan.vlc.gui.insetTvModalScroll
+import org.videolan.vlc.gui.view.drawerPx
+import org.videolan.vlc.gui.view.insetTvDrawerRows
 
 abstract class PickTimeFragment : PlaybackBottomSheetDialogFragment(), View.OnClickListener, View.OnFocusChangeListener {
 
@@ -80,6 +83,13 @@ abstract class PickTimeFragment : PlaybackBottomSheetDialogFragment(), View.OnCl
         binding.timPicDeleteCurrent.setOnClickListener(this)
         binding.timPicDeleteCurrent.visibility = if (showDeleteCurrent()) View.VISIBLE else View.GONE
         if (useCinemaTvDialog) {
+            (binding.root as ViewGroup).insetTvModalScroll()
+            with(binding) {
+                listOf(linearLayout2, linearLayout3, linearLayout4, linearLayout5).forEach { row ->
+                    row.layoutParams.height = row.context.drawerPx(60)
+                    row.insetTvDrawerRows(horizontalDp = 8)
+                }
+            }
             binding.timPicDeleteCurrent.applyTvModalAction(TvModalAction.DANGER)
             binding.timPicWaitCheckbox.applyTvModalCheckBox()
             binding.timPicResetCheckbox.applyTvModalCheckBox()

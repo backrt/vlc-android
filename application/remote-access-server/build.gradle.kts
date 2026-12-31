@@ -2,8 +2,6 @@ plugins {
     id("vlc.android.library")
 }
 
-val remoteAccessDebugProp = providers.gradleProperty("vlc_remote_access_debug").orNull ?: "false"
-
 android {
     namespace = "org.videolan.vlc.remoteaccessserver"
 
@@ -15,10 +13,15 @@ android {
         multiDexEnabled = true
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
-        buildConfigField("Boolean", "VLC_REMOTE_ACCESS_DEBUG", remoteAccessDebugProp)
+        // signedRelease falls back to release. Only debug variants may opt in.
+        buildConfigField("boolean", "VLC_REMOTE_ACCESS_DEBUG", "false")
     }
 
     buildTypes {
+        getByName("debug") {
+            val bypass = providers.gradleProperty("vlc_remote_access_debug").orNull.toBoolean()
+            buildConfigField("boolean", "VLC_REMOTE_ACCESS_DEBUG", bypass.toString())
+        }
         getByName("release") {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

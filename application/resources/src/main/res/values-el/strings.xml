@@ -1184,8 +1184,8 @@
         <item quantity="other">Αυτά τα στοιχεία βρίσκονται ήδη στη λίστα αναπαραγωγής «%s».</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 από τα επιλεγμένα στοιχεία βρίσκεται ήδη στη λίστα αναπαραγωγής «%s».</item>
-        <item quantity="other">%d από τα επιλεγμένα στοιχεία βρίσκονται ήδη στη λίστα αναπαραγωγής «%s».</item>
+        <item quantity="one">%1$d από τα επιλεγμένα στοιχεία βρίσκεται ήδη στη λίστα αναπαραγωγής «%2$s».</item>
+        <item quantity="other">%1$d από τα επιλεγμένα στοιχεία βρίσκονται ήδη στη λίστα αναπαραγωγής «%2$s».</item>
     </plurals>
     <string name="official_website">Επίσημη ιστοσελίδα</string>
     <string name="view_online">Προβολή διαδικτυακά</string>

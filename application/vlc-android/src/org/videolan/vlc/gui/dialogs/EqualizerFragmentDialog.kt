@@ -26,7 +26,8 @@ package org.videolan.vlc.gui.dialogs
 import org.videolan.vlc.gui.applyTvActionChrome
 import org.videolan.vlc.gui.applyTvModalAction
 import org.videolan.vlc.gui.TvModalAction
-import org.videolan.vlc.gui.applyTvFocusRing
+import org.videolan.vlc.gui.applyTvModalInput
+import org.videolan.vlc.gui.applyTvModalRow
 import org.videolan.vlc.gui.applyTvFocusableChrome
 import org.videolan.vlc.gui.applyTvSliderChrome
 import android.animation.LayoutTransition
@@ -76,6 +77,7 @@ import org.videolan.vlc.gui.helpers.UiTools
 import org.videolan.vlc.gui.video.VideoPlayerActivity
 import org.videolan.vlc.gui.view.EqualizerBar
 import org.videolan.vlc.gui.view.drawerPx
+import org.videolan.vlc.gui.view.insetTvDrawerRows
 import org.videolan.vlc.interfaces.OnEqualizerBarChangeListener
 import org.videolan.vlc.mediadb.models.EqualizerBand
 import org.videolan.vlc.mediadb.models.EqualizerWithBands
@@ -140,12 +142,16 @@ class EqualizerFragmentDialog : VLCBottomSheetDialogFragment(), Slider.OnChangeL
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         if (useCinemaTvDialog) with(binding) {
+            equalizerPresets.insetTvDrawerRows(horizontalDp = 16)
             listOf(equalizerSettings, equalizerAdd, edit, undo).forEach { it.applyTvModalAction() }
             delete.applyTvModalAction(TvModalAction.DANGER)
-            equalizerButton.applyTvFocusRing()
+            equalizerButton.applyTvModalRow()
             val switchInset = equalizerButton.context.drawerPx(16)
             equalizerButton.updatePaddingRelative(start = switchInset, end = switchInset)
-            snapBands.applyTvFocusRing()
+            snapBands.applyTvModalRow()
+            snapBands.isChecked = viewModel.tvSnapBands
+            snapBands.setOnCheckedChangeListener { _, checked -> viewModel.tvSnapBands = checked }
+            presetTitleEdit.applyTvModalInput()
             equalizerPreamp.applyTvSliderChrome()
         }
         (dialog as? ComponentDialog)?.onBackPressedDispatcher?.addCallback(viewLifecycleOwner, backPressedCallback)
@@ -169,7 +175,7 @@ class EqualizerFragmentDialog : VLCBottomSheetDialogFragment(), Slider.OnChangeL
                 binding.name = viewModel.getCurrentEqualizer().equalizerEntry.name
                 updateEnabledState()
             }
-            binding.undo.isEnabled = viewModel.history.isNotEmpty()
+            binding.undo.isEnabled = viewModel.history.isNotEmpty() && (!useCinemaTvDialog || canEditBands)
             oldEqualiserSets = newEqualizerSets
             oldCurrentEqualizer = viewModel.getCurrentEqualizer()
             updateEqualizer(true)
@@ -185,6 +191,7 @@ class EqualizerFragmentDialog : VLCBottomSheetDialogFragment(), Slider.OnChangeL
         Intent(requireActivity(), EqualizerSettingsActivity::class.java)
 
     override fun onResume() {
+        if (useCinemaTvDialog) binding.snapBands.isChecked = viewModel.tvSnapBands
         lifecycleScope.launch {
             if (viewModel.bandCount == -1) viewModel.bandCount = withContext(Dispatchers.IO) {
                 VLCInstance.getInstance(requireContext())
@@ -374,13 +381,15 @@ class EqualizerFragmentDialog : VLCBottomSheetDialogFragment(), Slider.OnChangeL
         }
     }
 
+    private val canEditBands get() = binding.equalizerButton.isChecked && getEqualizerType() == TYPE_CUSTOM
+
     fun updateEnabledState() {
         val isChecked = binding.equalizerButton.isChecked
         Settings.getInstance(requireActivity()).edit { putBoolean(KEY_EQUALIZER_ENABLED, isChecked) }
         binding.equalizerPresets.children.forEach {
             it.isEnabled = isChecked
         }
-        val eqCardEnabled = isChecked && getEqualizerType() == TYPE_CUSTOM
+        val eqCardEnabled = canEditBands
         binding.equalizerPreamp.isEnabled = eqCardEnabled
         binding.equalizerBands.children.forEach {
             it.isEnabled = eqCardEnabled

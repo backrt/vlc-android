@@ -26,6 +26,7 @@ package org.videolan.vlc.remoteaccessserver
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.media.AudioManager
 import android.net.Uri
@@ -105,6 +106,7 @@ import org.videolan.libvlc.util.MediaBrowser
 import org.videolan.medialibrary.MLServiceLocator
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
 import org.videolan.medialibrary.media.MediaLibraryItem
+import org.videolan.resources.util.hasRemoteAccessWebApp
 import org.videolan.resources.AppContextProvider
 import org.videolan.resources.VLCInstance
 import org.videolan.tools.AppScope
@@ -174,7 +176,10 @@ class RemoteAccessServer(private val context: Context) : PlaybackService.Callbac
     val serverConnections: LiveData<List<RemoteAccessConnection>>
         get() = _serverConnections
 
-    private val otgDevice = context.getString(org.videolan.vlc.R.string.otg_device_title)
+    // Ktor handlers outlive language changes. Keep the application as the base and resolve resources on demand.
+    private val routeContext = object : ContextWrapper(context) {
+        override fun getResources() = AppContextProvider.appResources
+    }
 
     var client: DebugLogService.Client? = null
 
@@ -220,15 +225,17 @@ class RemoteAccessServer(private val context: Context) : PlaybackService.Callbac
     val downloadFolder by lazy { "${context.getExternalFilesDir(null)!!.absolutePath}/downloads" }
 
     init {
-        Security.removeProvider("BC")
-        Security.addProvider(BouncyCastleProvider())
-        copyWebServer()
-        PlaybackService.serviceFlow.onEach { onServiceChanged(it) }
+        if (context.hasRemoteAccessWebApp()) {
+            Security.removeProvider("BC")
+            Security.addProvider(BouncyCastleProvider())
+            copyWebServer()
+            PlaybackService.serviceFlow.onEach { onServiceChanged(it) }
                 .onCompletion {
                     service?.removeCallback(this@RemoteAccessServer)
                     releaseCallbacks()
                 }
                 .launchIn(AppScope)
+        }
         Log.i(TAG, "Server stopped")
         _serverStatus.postValue(ServerStatus.STOPPED)
         settings = Settings.getInstance(context)
@@ -240,7 +247,11 @@ class RemoteAccessServer(private val context: Context) : PlaybackService.Callbac
      * Also start monitoring the network shares for the web browser
      */
     fun start() {
-        Settings.getInstance(context).putSingle(
+        if (!context.hasRemoteAccessWebApp()) {
+            _serverStatus.postValue(ServerStatus.STOPPED)
+            return
+        }
+        settings.putSingle(
             KEY_REMOTE_ACCESS_LAST_STATE_STOPPED, false)
         clearFileDownloads()
         Log.i(TAG, "Server connecting")
@@ -632,7 +643,7 @@ class RemoteAccessServer(private val context: Context) : PlaybackService.Callbac
                     allowMethod(HttpMethod.Get)
                     allowHeader(HttpHeaders.AccessControlAllowOrigin)
                     allowHeader(HttpHeaders.ContentType)
-                    if (BuildConfig.VLC_REMOTE_ACCESS_DEBUG)
+                    if (byPassAuth)
                         anyHost()
                 }
                 install(PartialContent)
@@ -649,8 +660,8 @@ class RemoteAccessServer(private val context: Context) : PlaybackService.Callbac
                     }
                 }
                 routing {
-                    setupRouting(context, scope)
-                    setupWebSockets(context, settings)
+                    setupRouting(routeContext, scope)
+                    setupWebSockets(routeContext, settings)
                 }
             }
         }
@@ -746,7 +757,7 @@ class RemoteAccessServer(private val context: Context) : PlaybackService.Callbac
             }
         }
         if (event.type == MediaPlayer.Event.EncounteredError) {
-            AppScope.launch {  RemoteAccessWebSockets.sendToAll(GenericError(context.getString(R.string.invalid_location, lastPlayedLocation))) }
+            AppScope.launch {  RemoteAccessWebSockets.sendToAll(GenericError(routeContext.getString(R.string.invalid_location, lastPlayedLocation))) }
         }
         if (event.type != MediaPlayer.Event.TimeChanged) return
         if (System.currentTimeMillis() - lastNowPlayingSendTime < NOW_PLAYING_TIMEOUT) return
@@ -914,7 +925,7 @@ class RemoteAccessServer(private val context: Context) : PlaybackService.Callbac
             else -> replaceStoragePath(path)
         }
         val list: MutableList<Pair<String, String>> = mutableListOf()
-        if (isOtg) list.add(Pair(otgDevice, "root"))
+        if (isOtg) list.add(Pair(routeContext.getString(org.videolan.vlc.R.string.otg_device_title), "root"))
         if (uri.scheme.isSchemeSMB()) {
             networkSharesResult.forEach {
                 (it as? MediaWrapper)?.let { share ->
@@ -1065,7 +1076,7 @@ class RemoteAccessServer(private val context: Context) : PlaybackService.Callbac
 
 
     companion object : SingletonHolder<RemoteAccessServer, Context>({ RemoteAccessServer(it.applicationContext) }) {
-        val byPassAuth: Boolean = BuildConfig.VLC_REMOTE_ACCESS_DEBUG
+        val byPassAuth: Boolean = BuildConfig.DEBUG && BuildConfig.VLC_REMOTE_ACCESS_DEBUG
 
         /**
          * Get the server files path

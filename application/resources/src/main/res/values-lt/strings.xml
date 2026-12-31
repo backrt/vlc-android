@@ -1127,10 +1127,10 @@
         <item quantity="other">Šie elementai jau yra grojaraštyje: „%s“.</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 iš pasirinktų elementų jau yra grojaraštyje: „%s“.</item>
-        <item quantity="few">%d iš pasirinktų elementų jau yra grojaraštyje: „%s“.</item>
-        <item quantity="many">%d iš pasirinktų elementų jau yra grojaraštyje: „%s“.</item>
-        <item quantity="other">%d iš pasirinktų elementų jau yra grojaraštyje: „%s“.</item>
+        <item quantity="one">%1$d iš pasirinktų elementų jau yra grojaraštyje: „%2$s“.</item>
+        <item quantity="few">%1$d iš pasirinktų elementų jau yra grojaraštyje: „%2$s“.</item>
+        <item quantity="many">%1$d iš pasirinktų elementų jau yra grojaraštyje: „%2$s“.</item>
+        <item quantity="other">%1$d iš pasirinktų elementų jau yra grojaraštyje: „%2$s“.</item>
     </plurals>
     <string name="official_website">Oficiali svetainė</string>
     <string name="view_online">Žiūrėti internete</string>

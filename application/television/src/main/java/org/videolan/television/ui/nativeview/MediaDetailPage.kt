@@ -1,5 +1,6 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
@@ -25,6 +26,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import org.videolan.libvlc.interfaces.IMedia
@@ -38,6 +40,7 @@ import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.view.TvEdgeDirection
 import org.videolan.vlc.gui.view.TvEdgeKeys
+import org.videolan.vlc.gui.view.clipTvScrollViewport
 import org.videolan.vlc.util.LocaleUtil
 
 internal data class MediaDetailContent(
@@ -61,19 +64,18 @@ internal data class MediaDetailContent(
 internal class MediaDetailPage(private val activity: Activity) {
     private val inset = activity.dp(56)
     private val surfaces = InfuseSurfaceDrawables(activity)
-    private val tint = ColorStateList(
-        arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
-        intArrayOf(InfuseTokens.INK_DARK, InfuseTokens.FOCUS_WHITE),
-    )
+    private val palette = activity.tvPalette
+    private val tint = ColorStateList.valueOf(palette.focusOuter)
     val view = FrameLayout(activity).apply {
         clipChildren = false
         clipToPadding = false
-        setBackgroundColor(InfuseTokens.CANVAS)
+        background = surfaces.canvas()
     }
     private val backdrop = ImageView(activity).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
+    private val scrims = DetailScrims(activity).apply { isVisible = false }
     private var displayedArtwork: Bitmap? = null
     private val back = pill().apply {
         setText(R.string.tv_detail_back)
@@ -85,12 +87,11 @@ internal class MediaDetailPage(private val activity: Activity) {
     }
     private val title = activity.cinemaText(size = 52f, color = Color.WHITE).apply {
         setTypeface(typeface, Typeface.BOLD)
-        setShadowLayer(activity.dp(12).toFloat(), 0f, activity.dp(2).toFloat(), 0xB3000000.toInt())
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
         if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
     }
-    private val facts = activity.cinemaText(size = 15f, color = 0xD9FFFFFF.toInt()).apply {
+    private val facts = activity.cinemaText(size = 15f, color = if (palette.isLight) palette.secondary else 0xD9FFFFFF.toInt()).apply {
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
     }
@@ -100,7 +101,7 @@ internal class MediaDetailPage(private val activity: Activity) {
         addView(facts, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         addView(badges, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
     }
-    private val synopsis = activity.cinemaText(size = 16f, color = 0xD1FFFFFF.toInt()).apply {
+    private val synopsis = activity.cinemaText(size = 16f, color = if (palette.isLight) palette.secondary else 0xD1FFFFFF.toInt()).apply {
         maxWidth = activity.dp(680)
         maxLines = 3
         ellipsize = TextUtils.TruncateAt.END
@@ -131,7 +132,7 @@ internal class MediaDetailPage(private val activity: Activity) {
         addView(audioSummary, LinearLayout.LayoutParams(0, WRAP_CONTENT, .8f).apply { marginEnd = activity.dp(18) })
         addView(sourceSummary, LinearLayout.LayoutParams(0, WRAP_CONTENT, 2.6f))
     }
-    private val divider = View(activity).apply { setBackgroundColor(0x1AFFFFFF) }
+    private val divider = View(activity).apply { setBackgroundColor(palette.border) }
     private val firstScreen = FrameLayout(activity).apply {
         clipChildren = false
         clipToPadding = false
@@ -175,8 +176,7 @@ internal class MediaDetailPage(private val activity: Activity) {
     }.apply {
         isFocusable = false
         descendantFocusability = ScrollView.FOCUS_AFTER_DESCENDANTS
-        clipChildren = false
-        clipToPadding = false
+        clipTvScrollViewport()
         isVerticalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
         addView(section, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -188,11 +188,13 @@ internal class MediaDetailPage(private val activity: Activity) {
     private var moreAction: (View) -> Unit = {}
 
     init {
+        // Start scrolling below the fixed back button and clock, keeping the original first-screen inset.
+        val headerInset = activity.dp(72)
         val details = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPaddingRelative(inset, activity.dp(84), inset, activity.dp(48))
+            setPaddingRelative(inset, activity.dp(84) - headerInset, inset, activity.dp(48))
             addView(title, lineParams(0))
             addView(metadata, lineParams(18))
             addView(synopsis, lineParams(16, WRAP_CONTENT))
@@ -211,8 +213,8 @@ internal class MediaDetailPage(private val activity: Activity) {
         section.addView(related, lineParams(16))
         section.addView(chapters, lineParams(16))
         view.addView(backdrop, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        view.addView(DetailScrims(activity), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        view.addView(scroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        view.addView(scrims, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        view.addView(scroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply { topMargin = headerInset })
         view.addView(loadingView, FrameLayout.LayoutParams(activity.dp(32), activity.dp(32), Gravity.CENTER))
         view.addView(unavailable, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
         view.addView(back, FrameLayout.LayoutParams(WRAP_CONTENT, activity.dp(36), Gravity.TOP or Gravity.START).apply {
@@ -220,7 +222,7 @@ internal class MediaDetailPage(private val activity: Activity) {
             marginStart = inset
         })
         view.addView(TextClock(activity).apply {
-            setTextColor(InfuseTokens.TEXT_SECONDARY)
+            setTextColor(palette.secondary)
             textSize = 14f
             gravity = Gravity.CENTER_VERTICAL
             isFocusable = false
@@ -270,6 +272,7 @@ internal class MediaDetailPage(private val activity: Activity) {
             val firstArtwork = displayedArtwork == null
             displayedArtwork = content.backdrop
             backdrop.setImageBitmap(content.backdrop)
+            scrims.isVisible = content.backdrop != null
             // Keep the same image while metadata and playback state are refreshed.
             if (firstArtwork) {
                 backdrop.animate().cancel()
@@ -339,7 +342,7 @@ internal class MediaDetailPage(private val activity: Activity) {
 
     private fun pill(icon: Int = 0, circle: Boolean = false) = TextView(activity).apply {
         background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), if (circle) surfaces.whiteCircle() else surfaces.whiteFocusBar(999f))
+            addState(intArrayOf(android.R.attr.state_focused), if (circle) surfaces.focusCircle() else surfaces.focusBar(999f))
             addState(intArrayOf(), if (circle) surfaces.ghostCircle() else surfaces.ghostPill())
         }
         setTextColor(tint)
@@ -372,7 +375,7 @@ internal class MediaDetailPage(private val activity: Activity) {
     }
 
     private inner class SpecColumn(label: Int) : LinearLayout(activity) {
-        val value = activity.cinemaText(size = 14f, color = 0xE6FFFFFF.toInt()).apply {
+        val value = activity.cinemaText(size = 14f, color = if (palette.isLight) palette.primary else 0xE6FFFFFF.toInt()).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.MIDDLE
         }
@@ -418,13 +421,15 @@ private class DetailScrims(context: Context) : View(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         if (w == 0 || h == 0) return
-        val ink = InfuseTokens.CANVAS and 0xFFFFFF
-        left.shader = LinearGradient(0f, 0f, w.toFloat(), 0f,
-            intArrayOf(ink or 0xBD000000.toInt(), ink or 0x47000000, ink),
-            floatArrayOf(0f, .42f, .86f), Shader.TileMode.CLAMP)
+        val palette = context.tvPalette
+        val start = if (layoutDirection == LAYOUT_DIRECTION_RTL) w.toFloat() else 0f
+        fun top(alpha: Int) = ColorUtils.setAlphaComponent(palette.canvasTop, alpha)
+        fun base(alpha: Int) = ColorUtils.setAlphaComponent(palette.canvas, alpha)
+        left.shader = LinearGradient(start, 0f, w - start, 0f,
+            intArrayOf(top(245), top(210), top(28)),
+            floatArrayOf(0f, .52f, 1f), Shader.TileMode.CLAMP)
         bottom.shader = LinearGradient(0f, 0f, 0f, h.toFloat(),
-            intArrayOf(ink or 0x38000000, ink or 0x14000000, ink or 0xAD000000.toInt(),
-                ink or 0xF5000000.toInt(), InfuseTokens.CANVAS),
+            intArrayOf(base(56), base(32), base(190), base(245), palette.canvas),
             floatArrayOf(0f, .30f, .66f, .86f, 1f), Shader.TileMode.CLAMP)
     }
 

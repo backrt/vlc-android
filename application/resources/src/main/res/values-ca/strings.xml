@@ -1191,8 +1191,8 @@
         <item quantity="other">Aquests elements ja estan a la llista de reproducció \"%s\".</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 dels elements seleccionats ja està a la llista de reproducció \"%s\".</item>
-        <item quantity="other">%d dels elements seleccionats ja estan a la llista de reproducció \"%s\".</item>
+        <item quantity="one">%1$d dels elements seleccionats ja està a la llista de reproducció \"%2$s\".</item>
+        <item quantity="other">%1$d dels elements seleccionats ja estan a la llista de reproducció \"%2$s\".</item>
     </plurals>
     <string name="official_website">Lloc web oficial</string>
     <string name="view_online">Veure en línia</string>

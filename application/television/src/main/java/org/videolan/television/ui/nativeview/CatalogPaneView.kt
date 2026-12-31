@@ -1,6 +1,6 @@
 package org.videolan.television.ui.nativeview
 
-import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.Manifest
 import android.content.Intent
@@ -149,17 +149,19 @@ internal class CatalogPaneView(
     private val empty = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
+        allowCinemaFocusOverflow()
         setPadding(context.dp(20), context.dp(14), context.dp(20), context.dp(16))
-        background = InfuseSurfaceDrawables(context).groupedPanel(18f)
+        styleInfusePanel(18f)
         addView(stateTitle)
         addView(stateHint, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = context.dp(6) })
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER
+            allowCinemaFocusOverflow(8)
             for (button in listOf(browse, directories, permission, retry)) {
                 button.styleInfuseControl()
                 addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, context.dp(38)).apply { marginStart = context.dp(6) })
             }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(12) })
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(4) })
     }
 
     private val posterProjection = Mutex()

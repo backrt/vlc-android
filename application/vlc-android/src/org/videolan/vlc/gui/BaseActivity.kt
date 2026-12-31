@@ -18,7 +18,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.app.BaseContextWrappingDelegate
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -32,9 +31,10 @@ import androidx.window.layout.WindowLayoutInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.videolan.resources.AppContextProvider
+import org.videolan.resources.observeAppLocale
 import org.videolan.tools.KeyHelper
 import org.videolan.tools.Settings
-import org.videolan.tools.getContextWithLocale
+import org.videolan.tools.applyLocale
 import org.videolan.tools.setGone
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.helpers.UiTools
@@ -66,7 +66,7 @@ abstract class BaseActivity : AppCompatActivity() {
      */
     open var isEdgeToEdge = true
     abstract fun getSnackAnchorView(overAudioPlayer:Boolean = false): View?
-    private var baseContextWrappingDelegate: AppCompatDelegate? = null
+    private var baseContextWrappingDelegate: BaseContextWrappingDelegate? = null
     private var resultLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) {
             FileUtils.getUri(result.data?.data)?.let { MediaUtils.openMediaNoUi(this, it) }
@@ -102,6 +102,7 @@ abstract class BaseActivity : AppCompatActivity() {
         /* Theme must be applied before super.onCreate */
         applyTheme()
         super.onCreate(savedInstanceState)
+        observeAppLocale(getDelegate().localeVersion, ::onAppLocaleChanged)
         if (UiTools.currentNightMode != resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) {
             UiTools.invalidateBitmaps()
             UiTools.currentNightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
@@ -142,6 +143,8 @@ abstract class BaseActivity : AppCompatActivity() {
                 }
         }
     }
+
+    protected open fun onAppLocaleChanged() = recreate()
 
     override fun onResume() {
         super.onResume()
@@ -204,10 +207,13 @@ abstract class BaseActivity : AppCompatActivity() {
     override fun getDelegate() = baseContextWrappingDelegate
             ?: BaseContextWrappingDelegate(super.getDelegate()).apply { baseContextWrappingDelegate = this }
 
-    override fun createConfigurationContext(overrideConfiguration: Configuration) = super.createConfigurationContext(overrideConfiguration).getContextWithLocale(AppContextProvider.locale)
+    override fun createConfigurationContext(overrideConfiguration: Configuration): Context =
+        super.createConfigurationContext(Configuration(overrideConfiguration).apply {
+            applyLocale(AppContextProvider.effectiveLocale)
+        })
 
     override fun getApplicationContext(): Context {
-        return super.getApplicationContext().getContextWithLocale(AppContextProvider.locale)
+        return AppContextProvider.appContext
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {

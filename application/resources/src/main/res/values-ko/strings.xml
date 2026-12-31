@@ -1176,7 +1176,7 @@
         <item quantity="other">이미 \"%s\" 재생 목록에 있는 항목입니다.</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="other">선택한 항목 중 %d개가 이미 \"%s\" 재생 목록에 있습니다.</item>
+        <item quantity="other">선택한 항목 중 %1$d개가 이미 \"%2$s\" 재생 목록에 있습니다.</item>
     </plurals>
     <string name="official_website">공식 웹사이트</string>
     <string name="view_online">온라인 보기</string>

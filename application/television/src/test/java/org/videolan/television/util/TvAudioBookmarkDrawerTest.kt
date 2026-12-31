@@ -28,9 +28,10 @@ class TvAudioBookmarkDrawerTest {
     fun bookmarkRowsUseNativeActionsWithCancelFocusedForDeletion() {
         val drawer = mediaPageSource("nativeview/TvAudioBookmarkDrawer.kt")
         for (action in listOf("bookmarks.addBookmark", "service.setTime(bookmark.time)", "RenameDialog.newInstance",
-            "ConfirmDeleteDialog.newInstance", "bookmarks::delete", "focusStroke = 3f")) {
+            "ConfirmDeleteDialog.newInstance", "bookmarks::delete", "icon = R.drawable.ic_bookmark")) {
             assertTrue(action, drawer.contains(action))
         }
+        assertFalse("focusStroke" in drawer)
         val shared = generateSequence(File(".").canonicalFile) { it.parentFile }
             .map { it.resolve("application/vlc-android/src/org/videolan/vlc/gui/dialogs/ConfirmDeleteDialog.kt") }
             .first(File::isFile).readText()

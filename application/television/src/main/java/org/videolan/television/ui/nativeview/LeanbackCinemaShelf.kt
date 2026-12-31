@@ -2,6 +2,7 @@ package org.videolan.television.ui.nativeview
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.SystemClock
 import android.util.LruCache
 import android.view.Gravity
@@ -70,6 +71,9 @@ internal open class CinemaShelfSelection(var key: String = "", var position: Int
     open var lastHorizontalActivity = 0L
     protected open var grid: CinemaGridView? = null
 
+    fun columnIn(cards: List<CinemaShelfCard>): Int =
+        cards.indexOfFirst { it.key == key }.takeIf { it >= 0 } ?: position.coerceIn(cards.indices)
+
     val isReady: Boolean get() = grid != null
     val hasFocus: Boolean get() = grid?.hasFocus() == true
 
@@ -113,6 +117,7 @@ internal class CinemaGridView(
     private var rowHeight = ViewGroup.LayoutParams.WRAP_CONTENT
     private val edgeKeys = TvEdgeKeys()
 
+    var entryColumn: (() -> Int?)? = null
     var onFocusLayoutChanged: (() -> Unit)? = null
     var moveUp: (() -> Boolean)? = null
     var moveDown: (() -> Boolean)? = null
@@ -205,8 +210,7 @@ internal class CinemaGridView(
             if (submitted !== cards || selection !== state) return@submitList
             awaitingCards = false
             if (cards.isEmpty()) return@submitList
-            val saved = cards.indexOfFirst { it.key == state.key }
-            val index = if (saved >= 0) saved else state.position.coerceIn(cards.indices)
+            val index = entryColumn?.invoke()?.coerceIn(cards.indices) ?: state.columnIn(cards)
             if (selectedPosition != index) selectedPosition = index
             if (!hasPendingAdapterUpdates()) publishFocusTarget()
             onFocusLayoutChanged?.invoke()
@@ -241,18 +245,26 @@ internal class CinemaGridView(
     fun restoreSelectedCardFocus(firstCard: Boolean = false): Boolean =
         focusCard(firstCard) == CinemaFocusAttempt.Focused
 
-    fun focusCard(firstCard: Boolean): CinemaFocusAttempt {
+    // A parent smooth scroller can request focus as soon as this shelf attaches.
+    // Never let Leanback focus a stale saved column before the requested card.
+    override fun onRequestFocusInDescendants(direction: Int, previouslyFocusedRect: Rect?): Boolean {
+        val column = entryColumn?.invoke() ?: return super.onRequestFocusInDescendants(direction, previouslyFocusedRect)
+        return attachedCard(column)?.requestFocus(direction, previouslyFocusedRect) == true
+    }
+
+    fun focusCard(firstCard: Boolean, column: Int? = null, smooth: Boolean = false): CinemaFocusAttempt {
         val state = selection ?: return CinemaFocusAttempt.WaitingForLayout
         if (!focusAllowed) return CinemaFocusAttempt.Unavailable
         if (!isAttachedToWindow || awaitingCards || hasPendingAdapterUpdates()) return CinemaFocusAttempt.WaitingForLayout
         if (!hasWindowFocus() || !isShown) return CinemaFocusAttempt.Unavailable
         val cards = cardsAdapter.currentList
         if (cards.isEmpty()) return CinemaFocusAttempt.Unavailable
-        val saved = cards.indexOfFirst { it.key == state.key }
-        val index = if (firstCard) 0 else if (saved >= 0) saved else state.position.coerceIn(cards.indices)
+        val index = column?.coerceIn(cards.indices) ?: if (firstCard) 0 else state.columnIn(cards)
         val item = attachedCard(index)
         if (item == null) {
-            if (selectedPosition != index) selectedPosition = index
+            if (selectedPosition != index) {
+                if (smooth) setSelectedPositionSmooth(index) else selectedPosition = index
+            }
             return CinemaFocusAttempt.WaitingForLayout
         }
         descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -336,6 +348,7 @@ internal class CinemaGridView(
     fun reset() {
         disarmFocus()
         submitted = null
+        entryColumn = null
         selection = null
         awaitingCards = false
         edgeKeys.reset()

@@ -1213,8 +1213,8 @@ Kieltäminen ei estä VLC Community:tä toimimasta, mutta ilmoitukset piilotetaa
         <item quantity="other">Nämä ovat jo soittolistassa \"%s\".</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one"> valituista kohteista on jo soittolistalla \"%s\".</item>
-        <item quantity="other">%d valituista kohteista on jo soittolistalla \"%s\".</item>
+        <item quantity="one">%1$d valituista kohteista on jo soittolistalla \"%2$s\".</item>
+        <item quantity="other">%1$d valituista kohteista on jo soittolistalla \"%2$s\".</item>
     </plurals>
     <string name="official_website">Virallinen verkkosivu</string>
     <string name="view_online">Katso verkossa</string>

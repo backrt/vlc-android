@@ -1221,10 +1221,10 @@
         <item quantity="other">Tyto položky již jsou v seznamu skladeb \"%s\".</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 z vybraných položek je již v seznamu skladeb \"%s\".</item>
-        <item quantity="few">%d z vybraných položek je již v seznamu skladeb \"%s\".</item>
-        <item quantity="many">%d z vybraných položek je již v seznamu skladeb \"%s\".</item>
-        <item quantity="other">%d z vybraných položek je již v seznamu skladeb \"%s\".</item>
+        <item quantity="one">%1$d z vybraných položek je již v seznamu skladeb \"%2$s\".</item>
+        <item quantity="few">%1$d z vybraných položek je již v seznamu skladeb \"%2$s\".</item>
+        <item quantity="many">%1$d z vybraných položek je již v seznamu skladeb \"%2$s\".</item>
+        <item quantity="other">%1$d z vybraných položek je již v seznamu skladeb \"%2$s\".</item>
     </plurals>
     <string name="official_website">Oficiální webové stránky</string>
     <string name="view_online">Zobrazit online</string>

@@ -24,6 +24,7 @@
 
 package org.videolan.vlc.gui.helpers
 
+import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.StringRes
 import org.videolan.resources.AppContextProvider
@@ -41,9 +42,9 @@ import org.videolan.vlc.gui.helpers.DefaultPlaybackAction.entries
 enum class DefaultPlaybackAction(@StringRes val title: Int, var selected: Boolean = false) {
     PLAY(R.string.play), PLAY_ALL(R.string.play_all), ADD_TO_QUEUE(R.string.append), INSERT_NEXT(R.string.insert_next);
 
-    override fun toString(): String {
-        return AppContextProvider.appContext.getString(title)
-    }
+    fun label(context: Context): String = context.getString(title)
+
+    override fun toString(): String = label(AppContextProvider.appContext)
 
     companion object {
         /**

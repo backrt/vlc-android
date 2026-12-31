@@ -26,6 +26,7 @@ import org.videolan.vlc.R
 import org.videolan.vlc.gui.TvModalDialog
 import org.videolan.vlc.gui.applyTvDialogChrome
 import org.videolan.vlc.gui.styleTvModalControls
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.tvUiConfiguration
 import org.videolan.vlc.gui.video.VideoPlayerActivity.Companion.videoRemoteFlow
 import org.videolan.vlc.util.isTalkbackIsEnabled
@@ -76,6 +77,7 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
             }
         }
         super.onStart()
+        if (useCinemaTvDialog && !useTvModal) dialog?.applyTvDialogChrome(requireActivity(), floatingTvPanel)
     }
 
     override fun onStop() {
@@ -99,8 +101,7 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
             return
         }
         lifecycleScope.launchWhenStarted {
-            if (useCinemaTvDialog) dialog?.applyTvDialogChrome(requireActivity(), floatingTvPanel)
-            else dialog?.window?.setLayout(resources.getDimensionPixelSize(R.dimen.default_context_width), ViewGroup.LayoutParams.MATCH_PARENT)
+            if (!useCinemaTvDialog) dialog?.window?.setLayout(resources.getDimensionPixelSize(R.dimen.default_context_width), ViewGroup.LayoutParams.MATCH_PARENT)
             dialog?.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let {
                 val bsb = BottomSheetBehavior.from(it)
                 if (bsb.state == BottomSheetBehavior.STATE_COLLAPSED) bsb.state = getDefaultState()
@@ -135,6 +136,7 @@ abstract class VLCBottomSheetDialogFragment : BottomSheetDialogFragment() {
         // The dialog window needs the host Activity's WindowManager. Scale only its content.
         val contentContext = ContextThemeWrapper(inflater.context, R.style.Theme_CineVault_Tv_BottomSheet)
         contentContext.applyOverrideConfiguration(requireActivity().tvUiConfiguration())
+        if (contentContext.tvPalette.isLight) contentContext.theme.applyStyle(R.style.ThemeOverlay_CineVault_Tv_LightDialog, true)
         return inflater.cloneInContext(contentContext)
     }
 

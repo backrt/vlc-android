@@ -1,5 +1,6 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -43,7 +44,7 @@ internal class TvAudioBookmarkDrawer(
     private val empty = activity.cinemaText(activity.getString(R.string.no_bookmark), 16f, CinemaStyle.Muted)
     private val rows = CinemaNativeRowsView(activity)
     private val markers = BookmarkMarkersView(activity)
-    private val navigation = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
+    private val navigation = activity.audioControlStrip()
     private val previous = activity.infuseButton(activity.getString(R.string.previous_bookmark)) {
         bookmarks.findPrevious()?.let { bookmarks.service?.setTime(it.time) }
     }
@@ -56,14 +57,11 @@ internal class TvAudioBookmarkDrawer(
         rows.applyTvModalGroup()
         drawer.body.addView(add, LinearLayout.LayoutParams(MATCH_PARENT, activity.dp(44)))
         drawer.body.addView(FrameLayout(activity).apply {
+            allowCinemaFocusOverflow()
             addView(rows, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(empty, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
             addOnLayoutChangeListener { _, l, _, r, _, oldL, _, oldR, _ ->
-                if (r - l != oldR - oldL) {
-                    val width = (r - l - activity.dp(8)).coerceAtLeast(1)
-                    rows.configure(1, width, 0, activity.dp(6), activity.dp(4), activity.dp(8))
-                    rows.sizeCells(width, activity.dp(52), focusableBounds = true)
-                }
+                if (r - l != oldR - oldL) rows.sizeAudioRows(r - l, heightDp = 52, gapDp = 6)
             }
         }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         drawer.body.addView(navigation, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -71,10 +69,10 @@ internal class TvAudioBookmarkDrawer(
         navigation.addView(previous, LinearLayout.LayoutParams(0, activity.dp(42), 1f))
         navigation.addMediaControl(activity.mediaCircleButton(R.drawable.ic_previous, R.string.previous) {
             playlist.jump(false, false, activity)
-        }, activity.dp(40))
+        })
         navigation.addMediaControl(activity.mediaCircleButton(R.drawable.ic_next, R.string.next) {
             playlist.jump(true, false, activity)
-        }, activity.dp(40))
+        })
         navigation.addView(activity.infuseButton(activity.getString(R.string.next_bookmark)) {
             bookmarks.findNext()?.let { bookmarks.service?.setTime(it.time) }
         }, LinearLayout.LayoutParams(0, activity.dp(42), 1f).apply { marginStart = activity.dp(8) })
@@ -119,7 +117,7 @@ internal class TvAudioBookmarkDrawer(
             .associateBy { "${it.id}:${it.time}" }
         rows.update(data.map { (key, bookmark) ->
             CinemaNativeRow(key, bookmark.title.orEmpty(), value = audioTime(bookmark.time),
-                icon = R.drawable.ic_bookmark, focusStroke = 3f)
+                icon = R.drawable.ic_bookmark)
         }, selection)
         empty.isVisible = data.isEmpty()
         renderMarkers()
@@ -184,10 +182,10 @@ private class BookmarkMarkersView(context: Context) : View(context) {
         super.onDraw(canvas)
         val radius = context.dp(3).toFloat()
         val middle = height / 2f
-        paint.color = CinemaStyle.Weak
+        paint.color = context.tvPalette.ink(CinemaStyle.Weak)
         paint.strokeWidth = context.dp(2).toFloat()
         canvas.drawLine(radius, middle, width - radius, middle, paint)
-        paint.color = CinemaStyle.Accent
+        paint.color = context.tvPalette.ink(CinemaStyle.Accent)
         fractions.forEach { canvas.drawCircle(radius + (width - 2 * radius) * it, middle, radius, paint) }
     }
 }

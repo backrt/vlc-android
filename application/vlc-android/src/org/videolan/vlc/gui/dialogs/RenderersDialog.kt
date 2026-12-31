@@ -122,8 +122,8 @@ class RenderersDialog : DialogFragment() {
             holder.binding.rendererIcon.setImageDrawable(ContextCompat.getDrawable(holder.binding.rendererIcon.context, if (renderers[position].type == "chromecast")  R.drawable.ic_dialog_renderer else R.drawable.ic_dialog_unknown))
             if (Settings.showTvUi) {
                 holder.itemView.isSelected = renderers[position] == PlaybackService.renderer.value
-                holder.binding.rendererName.setTextColor(tvModalRowInk())
-                holder.binding.rendererIcon.imageTintList = tvModalRowInk()
+                holder.binding.rendererName.setTextColor(holder.itemView.context.tvModalRowInk())
+                holder.binding.rendererIcon.imageTintList = holder.itemView.context.tvModalRowInk()
             } else if (renderers[position] == PlaybackService.renderer.value) {
                 holder.binding.rendererName.setTextColor(orangeColor)
                 ImageViewCompat.setImageTintList(holder.binding.rendererIcon, ColorStateList.valueOf(orangeColor))

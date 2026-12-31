@@ -1191,8 +1191,8 @@
         <item quantity="other">Custos elementos sunt giai in s\'iscalita \"%s\".</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 de sos elementos seletzionados est giai in s\'iscalita \"%s\".</item>
-        <item quantity="other">%d de sos elementos seletzionados sunt giai in s\'iscalita \"%s\".</item>
+        <item quantity="one">%1$d de sos elementos seletzionados est giai in s\'iscalita \"%2$s\".</item>
+        <item quantity="other">%1$d de sos elementos seletzionados sunt giai in s\'iscalita \"%2$s\".</item>
     </plurals>
     <string name="official_website">Situ web ufitziale</string>
     <string name="view_online">Pòmpia in lìnia</string>

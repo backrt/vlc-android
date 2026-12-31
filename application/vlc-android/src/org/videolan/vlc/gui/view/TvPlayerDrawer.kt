@@ -16,6 +16,9 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.applyTvModalRow
+import org.videolan.vlc.gui.tv.glass.TvDialogBlurHelper
+import org.videolan.vlc.gui.video.VideoPlayerActivity
+import org.videolan.vlc.gui.tv.infuse.TvThemeManager
 import org.videolan.vlc.gui.tvModalPanel
 import org.videolan.vlc.gui.tvModalRowInk
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
@@ -39,7 +42,6 @@ class TvPlayerDrawer(
         setOnClickListener { onDismiss() }
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        setBackgroundResource(R.color.tv_player_top_middle)
         panel.addView(body, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply {
             topMargin = context.drawerPx(12)
         })
@@ -48,11 +50,19 @@ class TvPlayerDrawer(
 
     fun applyTvModalPanel(usesWindowBackdrop: Boolean = false) {
         panel.background = context.tvModalPanel()
-        if (usesWindowBackdrop) background = null
+        panel.elevation = context.drawerPx(16).toFloat()
+        background = null
+        if (!usesWindowBackdrop && childCount == 1) {
+            TvThemeManager.activity(context)?.let { activity ->
+                TvDialogBlurHelper.attach(activity, this, activity is VideoPlayerActivity)
+            }
+        }
     }
 
     fun mount(host: FrameLayout) {
         if (parent != null) return
+        // A drawer hosted by a BottomSheet never goes through mount().
+        TvThemeManager.activity(context)?.let { TvDialogBlurHelper.attach(it, this, it is VideoPlayerActivity) }
         elevation = context.drawerPx(24).toFloat()
         host.addView(this, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
@@ -107,7 +117,7 @@ internal class TvPlayerDrawerRow(context: Context, infuse: Boolean = false) : Li
 
     init {
         layoutParams = RecyclerView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            if (!infuse) bottomMargin = context.drawerPx(6)
+            if (!infuse) bottomMargin = context.drawerPx(InfuseTokens.MENU_ROW_GAP_DP)
         }
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = context.drawerPx(46)
@@ -118,15 +128,15 @@ internal class TvPlayerDrawerRow(context: Context, infuse: Boolean = false) : Li
         if (infuse) {
             id = View.generateViewId()
             isFocusable = true
-            titleView.setTextColor(tvModalRowInk())
-            detailView.setTextColor(tvModalRowInk(detailView.currentTextColor))
-            current.imageTintList = tvModalRowInk()
+            titleView.setTextColor(context.tvModalRowInk())
+            detailView.setTextColor(context.tvModalRowInk(detailView.currentTextColor))
+            current.imageTintList = context.tvModalRowInk()
             applyTvModalRow()
         } else {
             drawerRowChrome()
-            titleView.setTextColor(InfuseSurfaceDrawables.controlText())
-            detailView.setTextColor(InfuseSurfaceDrawables.controlText(InfuseTokens.TEXT_SECONDARY, InfuseTokens.INK_DARK_SECONDARY))
-            current.imageTintList = InfuseSurfaceDrawables.controlText()
+            titleView.setTextColor(InfuseSurfaceDrawables.controlText(context))
+            detailView.setTextColor(InfuseSurfaceDrawables.controlText(context, InfuseTokens.TEXT_SECONDARY))
+            current.imageTintList = InfuseSurfaceDrawables.controlText(context)
         }
         addView(LinearLayout(context).apply {
             isDuplicateParentStateEnabled = true

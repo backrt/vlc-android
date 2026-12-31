@@ -46,6 +46,7 @@ import androidx.preference.CheckBoxPreference
 import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.Preference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,8 +83,10 @@ import org.videolan.tools.POPUP_FORCE_LEGACY
 import org.videolan.tools.RESULT_RESTART
 import org.videolan.tools.Settings
 import org.videolan.tools.putSingle
+import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.DebugLogActivity
+import org.videolan.vlc.gui.applyTvAlertFocus
 import org.videolan.vlc.gui.browser.EXTRA_MRL
 import org.videolan.vlc.gui.browser.FilePickerActivity
 import org.videolan.vlc.gui.browser.KEY_PICKER_TYPE
@@ -233,6 +236,7 @@ class PreferencesAdvanced : BasePreferenceFragment(), SharedPreferences.OnShared
                 return true
             }
             "nightly_install" -> {
+                if (!BuildConfig.DEBUG) return true
 
                 android.app.AlertDialog.Builder(requireActivity())
                         .setTitle(resources.getString(R.string.install_nightly))
@@ -248,7 +252,7 @@ class PreferencesAdvanced : BasePreferenceFragment(), SharedPreferences.OnShared
                             }
                         }
                         .setNegativeButton(R.string.cancel, null)
-                        .show()
+                        .show().applyTvAlertFocus()
                 return true
             }
             "clear_history" -> {
@@ -381,6 +385,8 @@ class PreferencesAdvanced : BasePreferenceFragment(), SharedPreferences.OnShared
         return super.onPreferenceTreeClick(preference)
     }
 
+    private var restoringSettings = false
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (data == null) return
@@ -388,10 +394,15 @@ class PreferencesAdvanced : BasePreferenceFragment(), SharedPreferences.OnShared
             if (data.hasExtra(EXTRA_MRL)) {
                 lifecycleScope.launch {
                     try {
-                        PreferenceParser.restoreSettings(
-                            requireActivity(),
-                                data.getStringExtra(EXTRA_MRL)!!.toUri()
-                        )
+                        // Validate the imported values, but consider restarting only once the
+                        // whole backup (including its language) has been applied.
+                        restoringSettings = true
+                        val localeChanged = try {
+                            PreferenceParser.restoreSettings(requireActivity(), data.getStringExtra(EXTRA_MRL)!!.toUri())
+                        } finally {
+                            restoringSettings = false
+                        }
+                        if (localeChanged) return@launch
                         var continueRestart = true
                         if (Settings.getInstance(requireActivity()).getBoolean(POPUP_FORCE_LEGACY, false) && !Permissions.canDrawOverlays(requireActivity()))
                             continueRestart = !Permissions.checkDrawOverlaysPermission(requireActivity())
@@ -399,6 +410,8 @@ class PreferencesAdvanced : BasePreferenceFragment(), SharedPreferences.OnShared
                             VLCInstance.restart()
                             UiTools.restartDialog(requireActivity())
                         } else needToRestartOnResume = true
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (e: Exception) {
                         Log.e("EqualizerSettings", "onActivityResult: ${e.message}", e)
                         UiTools.snacker(requireActivity(), getString(R.string.invalid_settings_file))
@@ -412,7 +425,7 @@ class PreferencesAdvanced : BasePreferenceFragment(), SharedPreferences.OnShared
         if (sharedPreferences == null || key == null) return
         when (key) {
             KEY_AOUT -> {
-                lifecycleScope.launch { restartLibVLC() }
+                if (!restoringSettings) lifecycleScope.launch { restartLibVLC() }
                 Settings.getInstance(requireActivity()).let {
                     if (it.getString(KEY_AOUT, "0") == "2") it.putSingle(KEY_AUDIO_DIGITAL_OUTPUT, false)
                 }
@@ -431,10 +444,11 @@ class PreferencesAdvanced : BasePreferenceFragment(), SharedPreferences.OnShared
                         UiTools.snacker(requireActivity(), R.string.network_caching_popup)
                     }
                 }
-                lifecycleScope.launch { restartLibVLC() }
+                if (!restoringSettings) lifecycleScope.launch { restartLibVLC() }
             }
             // No break because need VLCInstance.restart();
             KEY_CUSTOM_LIBVLC_OPTIONS -> {
+                if (restoringSettings) return
                 lifecycleScope.launch {
                     try {
                         VLCInstance.restart()
@@ -464,9 +478,10 @@ class PreferencesAdvanced : BasePreferenceFragment(), SharedPreferences.OnShared
                 }
             }
             KEY_OPENGL, KEY_DEBLOCKING, KEY_ENABLE_FRAME_SKIP, KEY_ENABLE_TIME_STRETCHING_AUDIO, KEY_ENABLE_VERBOSE_MODE -> {
-                lifecycleScope.launch { restartLibVLC() }
+                if (!restoringSettings) lifecycleScope.launch { restartLibVLC() }
             }
             KEY_PREFER_SMBV1 -> {
+                if (restoringSettings) return
                 lifecycleScope.launch { VLCInstance.restart() }
                 UiTools.restartDialog(requireActivity())
             }

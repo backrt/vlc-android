@@ -6,7 +6,8 @@
     <color name="tv_player_glass_panel">#F2141821</color>
     <color name="tv_player_glass_depth">#DE0D1017</color>
     <color name="tv_player_glass_normal">#CC141821</color>
-    <color name="tv_player_glass_disabled">#66141821</color>
+    <color name="tv_player_glass_disabled">#0B1018</color>
+    <color name="tv_player_text_disabled">#5E6B80</color>
     <color name="tv_player_glass_selected">@color/tv_player_glass_activated</color>
     <color name="tv_player_glass_focus">#1F2636</color>
     <color name="tv_player_glass_activated">#267EB6FF</color>
@@ -33,7 +34,7 @@
     <color name="tv_player_shadow">#CC080A0F</color>
     <color name="tv_player_control_idle">@color/tv_player_glass_normal</color>
     <color name="tv_player_control_rim">@color/tv_player_rim</color>
-    <color name="tv_player_control_focus">@color/tv_player_glass_focus</color>
+    <color name="tv_player_control_focus">@color/tv_focus_surface</color>
     <color name="tv_player_control_ink">@color/tv_player_text</color>
     <color name="tv_player_copper_ink">#080A0F</color>
     <color name="tv_player_ivory_pressed">#DCE5F2</color>

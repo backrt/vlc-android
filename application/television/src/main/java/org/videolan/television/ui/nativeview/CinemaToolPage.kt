@@ -1,16 +1,19 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
+import org.videolan.vlc.gui.applyTvModalInput
+import org.videolan.vlc.gui.applyTvSliderChrome
+import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
-import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.app.Activity
 import android.content.Context
-import android.content.res.ColorStateList
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextClock
@@ -33,18 +36,18 @@ internal class CinemaToolPage(activity: Activity, title: CharSequence, clock: Bo
         clipToPadding = false
         background = InfuseSurfaceDrawables(context).canvas()
         val inset = context.dp(64)
-        setPaddingRelative(inset, context.dp(36), inset, context.dp(24))
+        setPaddingRelative(inset, context.dp(28), inset, context.dp(24))
         header.addView(back, LayoutParams(context.dp(42), context.dp(42)))
         header.addView(breadcrumb, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             marginStart = context.dp(14)
         })
         header.addView(section, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(14) })
         if (clock) addHeaderAction(TextClock(context).apply {
-            setTextColor(InfuseTokens.TEXT_SECONDARY)
+            setTextColor(context.tvPalette.secondary)
             textSize = 16f
             isFocusable = false
         })
-        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(42)).apply { bottomMargin = context.dp(28) })
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(58)).apply { bottomMargin = context.dp(20) })
     }
 
     fun setSection(parent: CharSequence, current: CharSequence?) {
@@ -55,11 +58,13 @@ internal class CinemaToolPage(activity: Activity, title: CharSequence, clock: Bo
 
     fun setHeaderContent(view: View) {
         header.removeView(section)
-        header.addView(view, 2, LayoutParams(0, context.dp(42), 1f).apply { marginStart = context.dp(14) })
+        header.addView(view, 2, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(14) })
     }
 
     fun addHeaderAction(view: View) {
-        header.addView(view, LayoutParams(LayoutParams.WRAP_CONTENT, context.dp(42)).apply { marginStart = context.dp(8) })
+        val height = context.dp(42)
+        val width = if (view is ImageButton) height else LayoutParams.WRAP_CONTENT
+        header.addView(view, LayoutParams(width, height).apply { marginStart = context.dp(8) })
     }
 }
 
@@ -79,27 +84,15 @@ internal fun Context.cinemaEditText(infuse: Boolean = false): EditText = object 
 }.apply {
     id = View.generateViewId()
     setSingleLine(true)
-    setTextColor(CinemaStyle.Text)
-    setHintTextColor(CinemaStyle.Muted)
-    highlightColor = CinemaStyle.AccentSurface
     textSize = 16f
-    minimumHeight = context.dp(46)
-    setPaddingRelative(context.dp(14), 0, context.dp(14), 0)
-    background = CinemaStyle.trough(context, 12f, focusable = true)
+    minimumHeight = context.dp(50)
     useCinemaFocus()
-    if (infuse) {
-        styleInfuseControl(InfuseTokens.INPUT_SURFACE, 12f, scale = 1f)
-        setHintTextColor(InfuseSurfaceDrawables.controlText(InfuseTokens.TEXT_SECONDARY, InfuseTokens.INK_DARK_SECONDARY))
-        highlightColor = CinemaStyle.alpha(InfuseTokens.ACCENT_BLUE, .32f)
-    }
+    applyTvModalInput()
+    if (infuse) InfuseFocusAnimator.bindControlLift(this, scale = 1f)
 }
 
 internal fun Context.cinemaSeekBar(): SeekBar = SeekBar(this).apply {
     id = View.generateViewId()
     useCinemaFocus()
-    background = CinemaStyle.focusBackground(context)
-    minimumHeight = context.dp(44)
-    setPaddingRelative(context.dp(16), 0, context.dp(16), 0)
-    progressDrawable = CinemaStyle.progress(context, 3f)
-    thumbTintList = ColorStateList.valueOf(CinemaStyle.Text)
+    applyTvSliderChrome()
 }

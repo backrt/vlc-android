@@ -59,6 +59,26 @@ class TvDialogBlurOwnershipTest {
         assertEquals(listOf("first", "stale", "second"), recycled)
     }
 
+    @Test
+    fun inPlaceBlurTransfersOrReleasesExactlyOnceIncludingCancellation() = runBlocking {
+        val worker = QueuedWorker()
+        val recycled = mutableListOf<String>()
+        val stale = launchDialogBlur("stale", worker, recycled::add, { "stale" }) { false }
+        worker.runNext()
+        stale.join()
+        lateinit var cancelled: Job
+        cancelled = launchDialogBlur("cancelled", worker, recycled::add, {
+            cancelled.cancel()
+            "cancelled"
+        }) { error("Detached before delivery") }
+        worker.runNext()
+        cancelled.join()
+        val delivered = launchDialogBlur("visible", worker, recycled::add, { "visible" }) { true }
+        worker.runNext()
+        delivered.join()
+        assertEquals(listOf("stale", "cancelled"), recycled)
+    }
+
     private class QueuedWorker : CoroutineDispatcher() {
         private val queue = ArrayDeque<Runnable>()
         override fun dispatch(context: CoroutineContext, block: Runnable) { queue.add(block) }

@@ -21,6 +21,9 @@
 package org.videolan.vlc.gui.video
 
 import org.videolan.vlc.gui.tvUiInflater
+import org.videolan.vlc.gui.tv.glass.TvDialogBlurHelper
+import org.videolan.vlc.gui.tv.infuse.TvThemeHost
+import org.videolan.vlc.gui.tv.infuse.TvThemePalette
 import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.app.Activity
@@ -36,6 +39,7 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.net.Uri
@@ -45,7 +49,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.os.Message
-import android.os.Parcelable
+import android.os.BadParcelableException
 import android.os.PowerManager
 import android.text.Editable
 import android.text.TextWatcher
@@ -77,7 +81,6 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.app.AppCompatDialog
 import androidx.appcompat.app.BaseContextWrappingDelegate
 import androidx.constraintlayout.widget.ConstraintLayout
@@ -126,6 +129,7 @@ import org.videolan.medialibrary.interfaces.media.MediaWrapper
 import org.videolan.medialibrary.media.MediaLibraryItem
 import org.videolan.resources.AndroidDevices
 import org.videolan.resources.AppContextProvider
+import org.videolan.resources.observeAppLocale
 import org.videolan.resources.EXIT_PLAYER
 import org.videolan.resources.MOBILE_MAIN_ACTIVITY
 import org.videolan.resources.PLAYLIST_TYPE_ALL
@@ -139,7 +143,6 @@ import org.videolan.resources.PLAY_EXTRA_SUBTITLES_LOCATION
 import org.videolan.resources.PLAY_FROM_SERVICE
 import org.videolan.resources.PLAY_FROM_VIDEOGRID
 import org.videolan.resources.TV_AUDIOPLAYER_ACTIVITY
-import org.videolan.resources.buildPkgString
 import org.videolan.resources.util.parcelable
 import org.videolan.resources.util.parcelableList
 import org.videolan.tools.BRIGHTNESS_VALUE
@@ -173,7 +176,7 @@ import org.videolan.tools.VIDEO_RESUME_TIME
 import org.videolan.tools.VIDEO_RESUME_URI
 import org.videolan.tools.VIDEO_TRANSITION_SHOW
 import org.videolan.tools.dp
-import org.videolan.tools.getContextWithLocale
+import org.videolan.tools.applyLocale
 import org.videolan.tools.isStarted
 import org.videolan.tools.isVisible
 import org.videolan.tools.putSingle
@@ -195,6 +198,7 @@ import org.videolan.vlc.gui.TvModalDialog
 import org.videolan.vlc.gui.addTvModalSection
 import org.videolan.vlc.gui.applyTvModalBody
 import org.videolan.vlc.gui.applyTvModalButton
+import org.videolan.vlc.gui.applyTvModalInput
 import org.videolan.vlc.gui.tvModalActions
 import org.videolan.vlc.gui.tvModalButton
 import org.videolan.vlc.gui.tvModalCheckBox
@@ -225,6 +229,7 @@ import org.videolan.vlc.gui.helpers.UiTools
 import org.videolan.vlc.gui.helpers.UiTools.addToPlaylist
 import org.videolan.vlc.gui.helpers.UiTools.showPinIfNeeded
 import org.videolan.vlc.gui.helpers.hf.StoragePermissionsDelegate
+import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.interfaces.IPlaybackSettingsController
 import org.videolan.vlc.media.NO_LENGTH_PROGRESS_MAX
 import org.videolan.vlc.media.PlaylistManager
@@ -262,7 +267,10 @@ import java.util.Date
 import kotlin.math.roundToInt
 
 
-open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, PlaylistAdapter.IPlayer, OnClickListener, OnLongClickListener, StoragePermissionsDelegate.CustomActionController, TextWatcher, IDialogManager, KeycodeListener {
+open class VideoPlayerActivity : AppCompatActivity(), TvThemeHost, TvDialogBlurHelper.VideoHost, PlaybackService.Callback, PlaylistAdapter.IPlayer, OnClickListener, OnLongClickListener, StoragePermissionsDelegate.CustomActionController, TextWatcher, IDialogManager, KeycodeListener {
+    final override val tvPalette get() = TvThemePalette.DARK
+    final override val dialogVideoSurface: SurfaceView?
+        get() = videoLayout?.findViewById(R.id.surface_video)
 
     var hasPhysicalNotch: Boolean = false
     private var subtitlesExtraPath: String? = null
@@ -350,6 +358,10 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
             !isInPictureInPictureMode && !isBenchmark && !isNavMenu && menuIdx < 0 && fov == 0f &&
             service?.let { !it.hasRenderer() && !it.isPlayingPopup } == true
 
+    internal val canRevealPausedTvHud: Boolean
+        get() = !isFinishing && !isDestroyed && !switchingView && !isShowingDialog &&
+            currentConfirmationDialog == null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+
     internal val isLegacyPlayerControlOpen: Boolean
         get() = isOptionsListShowing || isPlaylistVisible || resizeDelegate.isShowing() ||
             orientationDelegate.isShowing() || isPlaybackSettingActive
@@ -358,7 +370,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     private var lastTvRemoteSeek = 0L
 
     private val dialogsDelegate = DialogDelegate()
-    private var baseContextWrappingDelegate: AppCompatDelegate? = null
+    private var baseContextWrappingDelegate: BaseContextWrappingDelegate? = null
     var waitingForPin = false
 
     /**
@@ -551,19 +563,47 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         }
     }
 
+    // Keep the rendering surface and the service binding alive. Never mutate shared Resources.
+    private var localizedContext: Context? = null
+    private var playerTheme = R.style.Theme_VLC_Player
+
+    override fun setTheme(resId: Int) {
+        super.setTheme(resId)
+        playerTheme = resId
+        localizedContext?.setTheme(resId)
+    }
+
+    override fun getResources(): Resources = localizedContext?.resources ?: super.getResources()
+    override fun getTheme(): Resources.Theme = localizedContext?.theme ?: super.getTheme()
+
+    private fun onAppLocaleChanged() {
+        // Resolve the original style against the new resources, including XML text attributes.
+        val next = createConfigurationContext(Configuration().apply { fontScale = 0f })
+        next.setTheme(playerTheme)
+        localizedContext = next
+        window.decorView.layoutDirection = resources.configuration.layoutDirection
+        rootView?.contentDescription = getText(R.string.talkback_video_player)
+        overlayDelegate.onAppLocaleChanged()
+        invalidateOptionsMenu()
+    }
+
     override fun getApplicationContext(): Context {
-        return super.getApplicationContext().getContextWithLocale(AppContextProvider.locale)
+        return AppContextProvider.appContext
     }
 
     override fun getDelegate() = baseContextWrappingDelegate
             ?: BaseContextWrappingDelegate(super.getDelegate()).apply { baseContextWrappingDelegate = this }
 
-    override fun createConfigurationContext(overrideConfiguration: Configuration) = super.createConfigurationContext(overrideConfiguration).getContextWithLocale(AppContextProvider.locale)
+    override fun createConfigurationContext(overrideConfiguration: Configuration): Context =
+        super.createConfigurationContext(Configuration(overrideConfiguration).apply {
+            applyLocale(AppContextProvider.effectiveLocale)
+        })
 
     @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     override fun onCreate(savedInstanceState: Bundle?) {
         if (Settings.showTvUi) setTheme(R.style.Theme_VLC_Player_Tv)
         super.onCreate(savedInstanceState)
+        observeAppLocale(getDelegate().localeVersion, ::onAppLocaleChanged)
 
         dialogsDelegate.observeDialogs(this, this)
         Util.checkCpuCompatibility(this)
@@ -586,6 +626,13 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         overlayDelegate.playlist = findViewById(R.id.video_playlist)
         overlayDelegate.playlistSearchText = findViewById(R.id.playlist_search_text)
         overlayDelegate.playlistContainer = findViewById(R.id.video_playlist_container)
+        if (Settings.showTvUi) {
+            overlayDelegate.playlistSearchText.applyTvModalInput()
+            // The primary display uses a fixed header, the remote layout already wraps its field.
+            overlayDelegate.playlistContainer.findViewById<View>(R.id.view)?.let { header ->
+                header.layoutParams.height = header.context.drawerPx(72)
+            }
+        }
         overlayDelegate.closeButton = findViewById(R.id.close_button)
         overlayDelegate.hingeArrowRight = findViewById(R.id.hinge_go_right)
         overlayDelegate.hingeArrowLeft = findViewById(R.id.hinge_go_left)
@@ -669,7 +716,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
             if (list) {
                 intent.removeExtra(PLAY_EXTRA_ITEM_LOCATION)
             } else {
-                videoUri = savedInstanceState.parcelable<Parcelable>(KEY_URI) as Uri?
+                videoUri = savedInstanceState.parcelable<Uri>(KEY_URI)
             }
         }
 
@@ -702,11 +749,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                     optionsDelegate?.dismiss()
                     return
                 }
-                if (isTv && overlayDelegate.closeTvInfusePanel()) return
-                if (overlayDelegate.isTvHudVisible) {
-                    overlayDelegate.hideOverlay(true)
-                    return
-                }
+                if (overlayDelegate.handleTvHudBack()) return
                 if (optionsDelegate?.isShowing() == true) {
                     optionsDelegate?.hide()
                     if (overlayDelegate.canUseTvHud()) overlayDelegate.showOverlay()
@@ -798,7 +841,15 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         }
     }
 
+    private var showingPlayerSettings = false
+
+    internal fun openPlayerSettings(intent: Intent) {
+        startActivity(intent)
+        showingPlayerSettings = true
+    }
+
     override fun onResume() {
+        showingPlayerSettings = false
         overridePendingTransition(0, 0)
         super.onResume()
         isShowingDialog = false
@@ -813,22 +864,22 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         overlayDelegate.updateOrientationIcon()
         arrayOf(FADE_OUT_VOLUME_INFO, FADE_OUT_BRIGHTNESS_INFO, FADE_OUT, FADE_OUT_INFO, FADE_OUT_SCREENSHOT).forEach {
             handler.removeMessages(it)
-            handler.sendEmptyMessage(it)
+            if (it == FADE_OUT && overlayDelegate.isTvHudVisible) overlayDelegate.scheduleTvHudTimeout()
+            else handler.sendEmptyMessage(it)
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val location = intent.playerLocation() ?: return
         setIntent(intent)
         if (playbackStarted) service?.run {
             if (overlayDelegate.isHudRightBindingInitialized()) {
                 overlayDelegate.setTitle(currentMediaWrapper?.title)
                         ?: return@run
             }
-            var uri: Uri? = if (intent.hasExtra(PLAY_EXTRA_ITEM_LOCATION)) {
-                intent.extras?.parcelable<Parcelable>(PLAY_EXTRA_ITEM_LOCATION) as Uri?
-            } else intent.data
-            if (uri == null || uri == videoUri) return
+            var uri = location
+            if (uri == videoUri) return
             if ("file" == uri.scheme && uri.path?.startsWith("/sdcard") == true) {
                 val convertedUri = FileUtils.convertLocalUri(uri)
                 if (convertedUri == videoUri) return
@@ -861,7 +912,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         /* Stop the earliest possible to avoid vout error */
 
         if (!isInPictureInPictureMode
-                && (finishing || (AndroidUtil.isNougatOrLater && !AndroidUtil.isOOrLater //Video on background on Nougat Android TVs
+                && (finishing || (!showingPlayerSettings && AndroidUtil.isNougatOrLater && !AndroidUtil.isOOrLater //Video on background on Nougat Android TVs
                         && AndroidDevices.isAndroidTv && !requestVisibleBehind(true))))
             stopPlayback()
     }
@@ -962,6 +1013,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         if (hasFocus)
             WindowCompat.getInsetsController(window, window.decorView).systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && isTv && isShowing) overlayDelegate.ensureTvHudFocus()
     }
 
     private fun simulateKeyPress(context: Context, key: Int) {
@@ -1312,9 +1364,16 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
         val wasHandled = code in handledTvKeyDowns
         val visible = overlayDelegate.isTvHudVisible
+        val confirm = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+        // Consume the whole gesture, including repeats and the up delivered after focus moves.
+        if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+            (confirm && !isShowing && (!isLoading || overlayDelegate.isTvPlaybackPaused))) {
+            handledTvKeyDowns.add(code)
+            if (!wasHandled && event.repeatCount == 0) doPlayPause()
+            return true
+        }
         val isNavigation = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT ||
-            code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
-            code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+            code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
         val shortcut = tvInfuseRemoteShortcut(code)
         if (!wasHandled && ((isLoading && !visible) || (shortcut == null && (!isNavigation || isShowing)))) {
             if (visible) {
@@ -1342,9 +1401,6 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
             }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                 if (event.repeatCount == 0) overlayDelegate.showOverlay()
-            }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                if (event.repeatCount == 0) doPlayPause()
             }
         }
         return true
@@ -1730,7 +1786,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
             when (event.type) {
                 MediaPlayer.Event.Playing -> onPlaying()
                 MediaPlayer.Event.Paused -> {
-                    if (isTv) overlayDelegate.onTvPlaybackReady()
+                    if (isTv) overlayDelegate.onTvPlaybackReady(paused = true)
                     overlayDelegate.updateOverlayPausePlay()
                 }
                 MediaPlayer.Event.MediaChanged -> if (isTv) overlayDelegate.onTvPlaybackOpening()
@@ -1893,16 +1949,16 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
             service?.currentVideoTrack?.let {
                 fov = if (it.getProjection() == IMedia.VideoTrack.Projection.Rectangular) 0f else DEFAULT_FOV
             }
-            overlayDelegate.onTvPlaybackReady()
+            overlayDelegate.onTvPlaybackReady(paused = false)
         }
         overlayDelegate.updateOverlayPausePlay()
         updateNavStatus()
-        if (!mw.hasFlag(MediaWrapper.MEDIA_PAUSED) && Settings.videoHudDelay != -1) {
-            if (overlayDelegate.isTvHudVisible) overlayDelegate.scheduleTvHudTimeout()
-            else handler.sendEmptyMessageDelayed(FADE_OUT, Settings.videoHudDelay.toLong() * 1000)
-        } else {
+        if (overlayDelegate.isTvHudVisible) overlayDelegate.scheduleTvHudTimeout()
+        if (mw.hasFlag(MediaWrapper.MEDIA_PAUSED) || Settings.videoHudDelay == -1) {
             mw.removeFlags(MediaWrapper.MEDIA_PAUSED)
             wasPaused = false
+        } else if (!overlayDelegate.canUseTvHud()) {
+            handler.sendEmptyMessageDelayed(FADE_OUT, Settings.videoHudDelay.toLong() * 1000)
         }
         setESTracks()
         if (overlayDelegate.isHudRightBindingInitialized() && (overlayDelegate.hudRightBinding.playerOverlayTitle.length() == 0 || PlaybackService.hasRenderer()))
@@ -2270,9 +2326,10 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     fun doPlayPause() {
         if (service?.isPausable != true) return
         if (overlayDelegate.canUseTvHud()) {
-            if (service?.isPlaying == true) pause() else play()
-            overlayDelegate.refreshTvHud()
-            overlayDelegate.scheduleTvHudTimeout()
+            if (!overlayDelegate.isTvPlaybackPaused && service?.isPlaying == true) {
+                overlayDelegate.onTvPause()
+                pause()
+            } else play()
             return
         }
         if (service?.isPlaying == true) {
@@ -2376,6 +2433,13 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
             var positionInPlaylist = -1
             val intent = intent
             val extras = intent.extras
+            val hasLocation = try {
+                extras?.containsKey(PLAY_EXTRA_ITEM_LOCATION) == true
+            } catch (_: BadParcelableException) {
+                return exitOK()
+            } catch (_: ClassCastException) {
+                return exitOK()
+            }
             var startTime = 0L
             val currentMedia = service.currentMediaWrapper
             val hasMedia = currentMedia != null
@@ -2401,8 +2465,8 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                 videoUri = if (translatedPath.isNotEmpty()) translatedPath.toUri() else it
             }
             if (extras != null) {
-                if (intent.hasExtra(PLAY_EXTRA_ITEM_LOCATION)) {
-                    videoUri = extras.parcelable(PLAY_EXTRA_ITEM_LOCATION)
+                if (hasLocation) {
+                    videoUri = intent.playerLocation() ?: return exitOK()
                     intent.removeExtra(PLAY_EXTRA_ITEM_LOCATION)
                 }
                 fromStart = fromStart or extras.getBoolean(PLAY_EXTRA_FROM_START, false)
@@ -2770,6 +2834,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     }
 
     open fun onServiceChanged(service: PlaybackService?) {
+        if (isTv && this.service !== service) overlayDelegate.resetTvPause()
         if (service != null) {
             if (this.service !== service && overlayDelegate.isTvHudVisible) overlayDelegate.hideOverlay(true)
             if (isTv && this.service !== service)
@@ -2825,7 +2890,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
         private const val TAG = "VLC/VideoPlayerActivity"
 
-        private val ACTION_RESULT = "player.result".buildPkgString()
+        private const val ACTION_RESULT = "org.videolan.vlc.player.result"
         private const val EXTRA_POSITION = "extra_position"
         private const val EXTRA_DURATION = "extra_duration"
         private const val EXTRA_URI = "extra_uri"
@@ -2936,4 +3001,12 @@ fun setConstraintPercent(view: Guideline, percent: Float) {
 @BindingAdapter("mediamax")
 fun setProgressMax(view: SeekBar, length: Long) {
     view.max =  if (length == 0L) NO_LENGTH_PROGRESS_MAX else length.toInt()
+}
+
+internal fun Intent.playerLocation(): Uri? = try {
+    if (hasExtra(PLAY_EXTRA_ITEM_LOCATION)) parcelable<Uri>(PLAY_EXTRA_ITEM_LOCATION) else data
+} catch (_: BadParcelableException) {
+    null
+} catch (_: ClassCastException) {
+    null
 }

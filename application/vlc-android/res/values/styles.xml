@@ -533,6 +533,8 @@
 
     <style name="KeyboardButton">
         <item name="android:background">@drawable/keyboard_button_background</item>
+        <item name="android:textColor">@android:color/white</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
         <item name="android:focusable">true</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:gravity">center</item>

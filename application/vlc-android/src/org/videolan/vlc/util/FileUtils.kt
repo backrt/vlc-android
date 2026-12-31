@@ -403,9 +403,8 @@ object FileUtils {
                 } else if (data.authority == "media") {
                     uri = MediaUtils.getContentMediaUri(data)
                 } else if (data.authority == ctx.getString(R.string.tv_provider_authority)) {
-                    val medialibrary = Medialibrary.getInstance()
-                    val media = medialibrary.getMedia(data.lastPathSegment!!.toLong())
-                    uri = media.uri
+                    val id = data.lastPathSegment?.toLongOrNull()?.takeIf { it > 0 } ?: return null
+                    uri = Medialibrary.getInstance().getMedia(id)?.uri
                 } else {
                     uri = MediaUtils.getContentMediaUri(data)
                     if (uri != null && uri != data)

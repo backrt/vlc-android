@@ -29,7 +29,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
-import androidx.activity.OnBackPressedCallback
+import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.Lifecycle
@@ -65,6 +65,7 @@ import org.videolan.tools.putSingle
 import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.MediaParsingService
 import org.videolan.vlc.enableStorageMonitoring
+import org.videolan.vlc.gentv.OPEN_SHORTCUT
 import org.videolan.vlc.reloadLibrary
 import org.videolan.vlc.util.FileUtils
 import org.videolan.vlc.util.Util
@@ -107,16 +108,9 @@ class MainActivity : DefaultTvActivity() {
             intentRoute = intent.sectionRoute(),
             openPreferences = ::openPreferences,
         )
+        if (savedInstanceState == null && intent.action == OPEN_SHORTCUT) mainView.selectShortcutTab()
         setContentView(mainView)
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (!mainView.handleBack()) {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                    isEnabled = true
-                }
-            }
-        })
+        onBackPressedDispatcher.addCallback(this) { mainView.back.handleBack() }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 updater.status.collect { mainView.updateAvailable(it.offer != null) }
@@ -139,10 +133,11 @@ class MainActivity : DefaultTvActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         mainView.navigate(intent.sectionRoute() ?: TvRoute.Home)
+        if (intent.action == OPEN_SHORTCUT) mainView.selectShortcutTab()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        (::mainView.isInitialized && mainView.dispatchLibraryBackKey(event)) || super.dispatchKeyEvent(event)
+        (::mainView.isInitialized && mainView.back.dispatchKeyEvent(event)) || super.dispatchKeyEvent(event)
 
     private fun Intent.sectionRoute() = tvIntentRoute(getStringExtra(EXTRA_TV_SECTION), getIntExtra(EXTRA_TARGET, 0))
 
@@ -164,8 +159,9 @@ class MainActivity : DefaultTvActivity() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
+        // Release all localized panes after onSaveInstanceState has captured the active route.
         mainView.release()
+        super.onDestroy()
     }
 
     @Suppress("DEPRECATION")

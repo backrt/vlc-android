@@ -15,7 +15,7 @@ class AppInstallerTest {
         val key = release.key
         val intents = AppInstaller.installIntents(installed.packageName, "production", key)
         assertEquals(listOf(Intent.ACTION_INSTALL_PACKAGE, Intent.ACTION_VIEW), intents.map(InstallerIntent::action))
-        val expected = "content://org.videolan.vlc.updates/production/$key/vlc-tv.apk"
+        val expected = "content://org.videolan.vlc.community.updates/production/$key/vlc-tv.apk"
         for (intent in intents) {
             assertEquals(expected, intent.data)
             assertEquals(expected, intent.clipUri)
@@ -32,7 +32,7 @@ class AppInstallerTest {
         assertTrue(AppInstaller.authorized(36) { true })
         val permission = AppInstaller.permissionIntent(installed.packageName)
         assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, permission.action)
-        assertEquals("package:org.videolan.vlc", permission.data)
+        assertEquals("package:org.videolan.vlc.community", permission.data)
         assertNull(permission.type)
         assertNull(permission.clipUri)
         assertEquals(0, permission.flags)

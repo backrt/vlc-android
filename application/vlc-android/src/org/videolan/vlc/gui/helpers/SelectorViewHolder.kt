@@ -33,7 +33,7 @@ import org.videolan.vlc.R
 open class SelectorViewHolder<T : ViewDataBinding>(vdb: T) : RecyclerView.ViewHolder(vdb.root) {
 
     var binding: T = vdb
-    private val ITEM_FOCUS_ON: Int = ContextCompat.getColor(vdb.root.context, if (Settings.showTvUi) R.color.tv_player_glass_focus else R.color.orange500transparent)
+    private val ITEM_FOCUS_ON: Int = ContextCompat.getColor(vdb.root.context, if (Settings.showTvUi) R.color.tv_player_control_focus else R.color.orange500transparent)
     private val ITEM_FOCUS_OFF: Int = ContextCompat.getColor(vdb.root.context, R.color.transparent)
     private val ITEM_SELECTION_ON: Int = ContextCompat.getColor(vdb.root.context, if (Settings.showTvUi) R.color.tv_player_glass_activated else R.color.orange200transparent)
 

@@ -6,6 +6,27 @@ import org.junit.Test
 
 class InfuseTokensTest {
     @Test
+    fun disabledRowsHaveOpaqueSurfacesAndNeutralSwitchesInBothThemes() {
+        fun assertDisabled(palette: TvThemePalette, fill: Int, title: Int, subtitle: Int, track: Int, thumb: Int) {
+            assertEquals(fill, palette.disabledSurface)
+            assertEquals(title, palette.disabledPrimary)
+            assertEquals(subtitle, palette.disabledSecondary)
+            assertEquals(track, palette.disabledTrack)
+            assertEquals(thumb, palette.disabledThumb)
+            assertTrue(palette.disabledSurface != palette.surface)
+            assertTrue(palette.disabledPrimary != palette.primary)
+            assertTrue(palette.disabledSecondary != palette.secondary)
+            assertTrue(palette.disabledTrack != palette.accent)
+            assertTrue(palette.disabledThumb != InfuseTokens.FOCUS_WHITE)
+        }
+        assertEquals(0x120F172A, TvThemePalette.LIGHT.disabledBorder)
+        assertDisabled(TvThemePalette.LIGHT, 0xFFECEFF4.toInt(), 0xFF94A3B8.toInt(), 0xFFA8B3C2.toInt(),
+            0xFFCBD5E1.toInt(), 0xFFF1F5F9.toInt())
+        assertDisabled(TvThemePalette.DARK, 0xFF0B1018.toInt(), 0xFF5E6B80.toInt(), 0xFF5E6B80.toInt(),
+            0xFF334155.toInt(), 0xFF64748B.toInt())
+    }
+
+    @Test
     fun surfacesAndTextUseTheSpecifiedArgbValues() {
         assertEquals(0xFF0A0C10.toInt(), InfuseTokens.CANVAS)
         assertEquals(0xFF111827.toInt(), InfuseTokens.CANVAS_TOP)
@@ -15,8 +36,7 @@ class InfuseTokensTest {
         assertEquals(0x14FFFFFF, InfuseTokens.TOOL_SURFACE)
         assertEquals(0x1AFFFFFF, InfuseTokens.SELECTED_SUBTLE)
         assertEquals(-1, InfuseTokens.FOCUS_WHITE)
-        assertEquals(InfuseTokens.CANVAS, InfuseTokens.INK_DARK)
-        assertEquals(0x9E0A0C10.toInt(), InfuseTokens.INK_DARK_SECONDARY)
+        assertEquals(0xCC354052.toInt(), InfuseTokens.FOCUS_SURFACE)
         assertEquals(0xFFF5F7FA.toInt(), InfuseTokens.TEXT_PRIMARY)
         assertEquals(0xADFFFFFF.toInt(), InfuseTokens.TEXT_SECONDARY)
         assertEquals(0x73FFFFFF, InfuseTokens.TEXT_TERTIARY)

@@ -24,6 +24,8 @@
 
 package org.videolan.television.ui.preferences
 
+import org.videolan.vlc.gui.tv.infuse.TvTheme
+import org.videolan.vlc.gui.tv.infuse.TvThemeManager
 import android.app.Activity
 import android.app.Application
 import android.content.Context
@@ -34,11 +36,11 @@ import android.util.Log
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import org.videolan.medialibrary.Tools
@@ -55,8 +57,8 @@ import org.videolan.television.metadata.PosterScraperPreferences
 import org.videolan.television.metadata.PosterScraperSettings
 import org.videolan.television.di.LocalizedContext
 import org.videolan.television.ui.COLOR_PICKER_DEFAULT_COLOR
+import org.videolan.television.ui.COLOR_PICKER_KEY
 import org.videolan.television.ui.COLOR_PICKER_SELECTED_COLOR
-import org.videolan.television.ui.COLOR_PICKER_TITLE
 import org.videolan.television.ui.ColorPickerActivity
 import org.videolan.tools.*
 import org.videolan.tools.LocaleUtils.getLocales
@@ -65,20 +67,17 @@ import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.PinCodeActivity
 import org.videolan.vlc.gui.PinCodeReason
-import org.videolan.vlc.gui.dialogs.ConfirmPreferenceChangeDialog
-import org.videolan.vlc.gui.dialogs.FeatureFlagWarningDialog
-import org.videolan.vlc.gui.dialogs.FeatureTouchOnlyWarningDialog
 import org.videolan.vlc.gui.helpers.restartMediaPlayer
 import org.videolan.vlc.gui.preferences.PreferenceVisibilityManager
 import org.videolan.vlc.gui.preferences.search.PreferenceItem
 import org.videolan.vlc.gui.preferences.search.PreferenceParser
-import org.videolan.vlc.util.FeatureFlagManager
 import org.videolan.vlc.util.LocaleUtil
 import org.videolan.vlc.util.TextUtils
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 import javax.inject.Inject
+import javax.inject.Provider
 
 /**
  * ViewModel for managing TV settings state and logic.
@@ -88,14 +87,14 @@ import javax.inject.Inject
  * and persisting changes to [SharedPreferences].
  *
  * @param application The application context.
- * @param localizedContext Localized context for strings.
+ * @param contextProvider Supplies the current localized application context after a language change.
  * @param settings SharedPreferences instance.
  * @param actionHandler Handler for complex setting actions.
  */
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     application: Application,
-    @LocalizedContext private val localizedContext: Context,
+    @LocalizedContext private val contextProvider: Provider<Context>,
     private val settings: SharedPreferences,
     private val actionHandler: SettingsActionHandler,
     private val posterPreferences: PosterScraperPreferences,
@@ -153,41 +152,40 @@ class SettingsViewModel @Inject constructor(
      */
     private val defaultBooleanValues = mutableMapOf<String, Boolean>()
 
-    /**
-     * Cache for all searchable settings items.
-     */
-    private var allPreferenceItems: List<PreferenceItem>? = null
+    private var localeVersion = Long.MIN_VALUE
+    private lateinit var localizedContext: Context
+    private var searchJob: Job? = null
+    private val _searchResults = MutableStateFlow<List<PreferenceItem>>(emptyList())
+    override val searchResults = _searchResults.asStateFlow()
 
-    /**
-     * Reactive search results based on the current query.
-     * Only the preferences shown in the TV settings are returned: the others can't be opened.
-     * Computed off the main thread as the first search parses all the preference files.
-     */
-    override val searchResults: StateFlow<List<PreferenceItem>> = _searchQuery
-        .combine(_categories) { query, categories ->
+    // The index belongs to one locale. Cancelling this collection also prevents a slow parse
+    // from publishing results into a newly recreated screen.
+    private fun observeSearch(context: Context): Job {
+        val parsed by lazy { PreferenceParser.parsePreferences(context) }
+        return _searchQuery.combine(_categories) { query, categories ->
             val search = query.trim()
             if (search.length < 2) emptyList()
             else {
-                val parsed = allPreferenceItems ?: PreferenceParser.parsePreferences(localizedContext)
-                    .also { allPreferenceItems = it }
                 val items = categories.flatMap { category ->
                     category.items.filterNot { it is SettingItem.Header }.map { category to it }
                 }
                 val tvKeys = items.map { it.second.key }.toSet()
                 val indexedKeys = parsed.map { it.key }.toSet()
                 val nativeOnly = items.filter { it.second.key !in indexedKeys }.map { (category, item) ->
-                    val title = localizedContext.getString(item.title)
-                    val summary = item.summary?.let(localizedContext::getString).orEmpty()
-                    val categoryName = categoryLabel(localizedContext, category.title)
-                    val parent = if (item.key.startsWith("poster_")) localizedContext.getString(TvR.string.tv_poster_group)
+                    val title = context.getString(item.title)
+                    val summary = item.summary?.let(context::getString).orEmpty()
+                    val categoryName = categoryLabel(context, category.title)
+                    val parent = if (item.key.startsWith("poster_")) context.getString(TvR.string.tv_poster_group)
                         else categoryName
                     PreferenceItem(item.key, 0, title, summary, title, summary, parent, parent, null)
                 }
                 (parsed + nativeOnly).filter { it.key in tvKeys && it.matchesSettingsQuery(search) }.distinctBy { it.key }
             }
         }
-        .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+            .flowOn(Dispatchers.Default)
+            .onEach { _searchResults.value = it }
+            .launchIn(viewModelScope)
+    }
 
     override fun setSearchQuery(query: String) {
         _searchQuery.value = query
@@ -230,18 +228,27 @@ class SettingsViewModel @Inject constructor(
     }
 
     init {
-        // Load settings from factory
-        val initialSettings = SettingsFactory.createSettings(localizedContext)
-        
-        // Populate dynamic lists
-        val populatedSettings = populateDynamicSettings(initialSettings)
-        
-        setCategories(populatedSettings)
+        refreshLocale()
+        viewModelScope.launch { AppContextProvider.localeVersions.collect { refreshLocale() } }
         settings.registerOnSharedPreferenceChangeListener(prefsListener)
         viewModelScope.launch {
             posterSettings = posterPreferences.read()
             _preferenceChanges.value++
         }
+    }
+
+    // Re-creation retains the ViewModel. Refresh synchronously before restoring the selected
+    // category, even if this Activity starts before the version collector has resumed.
+    internal fun refreshLocale() {
+        val version = AppContextProvider.localeVersion
+        if (version == localeVersion) return
+        localeVersion = version
+        searchJob?.cancel()
+        _searchResults.value = emptyList()
+        localizedContext = contextProvider.get()
+        setCategories(populateDynamicSettings(SettingsFactory.createSettings(localizedContext)))
+        searchJob = observeSearch(localizedContext)
+        _preferenceChanges.value++
     }
 
     override fun onCleared() {
@@ -322,9 +329,14 @@ class SettingsViewModel @Inject constructor(
     fun refreshCategories() {
         val filtered = _allCategories.value.map { category ->
             val visibleItems = category.items.filter { item ->
-                // Headers don't have visibility rules themselves, they depend on items under them
-                if (item is SettingItem.Header) true
-                else PreferenceVisibilityManager.isPreferenceVisible(item.key, settings, true)
+                // Keep subtitle dependents in place on TV. Their parent controls availability,
+                // while capability and feature visibility rules still decide all other entries.
+                when (item.key) {
+                    KEY_SUBTITLES_BACKGROUND_COLOR, KEY_SUBTITLES_BACKGROUND_COLOR_OPACITY,
+                    KEY_SUBTITLES_SHADOW_COLOR, KEY_SUBTITLES_SHADOW_COLOR_OPACITY,
+                    KEY_SUBTITLES_OUTLINE_COLOR, KEY_SUBTITLES_OUTLINE_COLOR_OPACITY -> true
+                    else -> item is SettingItem.Header || PreferenceVisibilityManager.isPreferenceVisible(item.key, settings, true)
+                }
             }
             
             // Further filter to remove headers that have no visible items following them 
@@ -375,7 +387,8 @@ class SettingsViewModel @Inject constructor(
         
         // Build the default values map for boolean dependencies
         defaultBooleanValues.clear()
-        categories.forEach { category ->
+        // The audio controls live in the player, outside the settings sidebar.
+        (categories + SettingsFactory.createAudioControlsCategory(localizedContext)).forEach { category ->
             category.items.forEach { item ->
                 if (item is SettingItem.Toggle) {
                     defaultBooleanValues[item.getEffectiveKey()] = item.defaultValue
@@ -435,42 +448,19 @@ class SettingsViewModel @Inject constructor(
      */
     override fun updateBooleanSetting(context: Context, item: SettingItem.Toggle, value: Boolean) {
         val key = item.getEffectiveKey()
-        if (posterSettings.posterToggle(key) != null) {
-            savePosterSettings(context) { posterPreferences.change { it.withPosterToggle(key, value) } }
+        if (PosterSettingKey.isToggle(key)) {
+            // The scraper reads these same preferences. Publish the value before the next key
+            // event, independently of the asynchronous credentials and artwork work.
+            settings.edit { putBoolean(key, value) }
+            viewModelScope.launch { actionHandler.onPosterPreferencesChanged() }
             return
-        }
-
-        // Optional features with a warning are only enabled once the warning is accepted
-        FeatureFlagManager.getByKey(key)?.let { flag ->
-            if (value && flag.warning != null) {
-                (context as? FragmentActivity)?.let { activity ->
-                    FeatureFlagWarningDialog.newInstance(flag) {
-                        settings.edit { putBoolean(key, true) }
-                        refreshCategories()
-                    }.show(activity.supportFragmentManager, FeatureFlagWarningDialog::class.simpleName)
-                }
-                return
-            }
         }
 
         // Side effects for boolean settings
         when (item.key) {
             PREF_TV_UI -> {
-                if (!value && Settings.device.isTv) {
-                    (context as? FragmentActivity)?.let { activity ->
-                        val dialog = FeatureTouchOnlyWarningDialog.newInstance {
-                            Settings.tvUI = false
-                            settings.edit { putBoolean(PREF_TV_UI, false) }
-                            (context as? PreferencesActivity)?.setRestartApp()
-                            refreshCategories()
-                        }
-                        dialog.show(activity.supportFragmentManager, FeatureTouchOnlyWarningDialog::class.simpleName)
-                    }
-                    return
-                }
                 Settings.tvUI = value
                 settings.edit { putBoolean(key, value) }
-                (context as? PreferencesActivity)?.setRestartApp()
             }
             KEY_INCOGNITO -> {
                 Settings.incognitoMode = value
@@ -491,6 +481,11 @@ class SettingsViewModel @Inject constructor(
             }
             KEY_SHOW_HEADERS -> {
                 Settings.showHeaders = value
+                settings.edit { putBoolean(key, value) }
+                (context as? PreferencesActivity)?.setRestart()
+            }
+            KEY_INCLUDE_MISSING -> {
+                Settings.includeMissing = value
                 settings.edit { putBoolean(key, value) }
                 (context as? PreferencesActivity)?.setRestart()
             }
@@ -528,45 +523,31 @@ class SettingsViewModel @Inject constructor(
                 (context as? PreferencesActivity)?.setRestart()
             }
             PLAYBACK_HISTORY -> {
-                settings.edit { putBoolean(key, value) }
-                if (!value) Medialibrary.getInstance().clearHistory(Medialibrary.HISTORY_TYPE_GLOBAL)
-                else {
-                    // The resume settings can't be changed while the history is enabled: they are enabled
-                    settings.edit {
+                // Publish the locked state and its two checked values together.
+                settings.edit {
+                    putBoolean(key, value)
+                    if (value) {
                         putBoolean(AUDIO_RESUME_PLAYBACK, true)
                         putBoolean(VIDEO_RESUME_PLAYBACK, true)
                     }
                 }
+                if (!value) Medialibrary.getInstance().clearHistory(Medialibrary.HISTORY_TYPE_GLOBAL)
             }
             AUDIO_RESUME_PLAYBACK -> {
-                if (!value) {
-                    // Disabling it loses the saved audio play queue: ask first
-                    (context as? FragmentActivity)?.let { activity ->
-                        val dialog = ConfirmPreferenceChangeDialog.newInstance(
-                            AUDIO_RESUME_PLAYBACK,
-                            activity.getString(R.string.audio_resume_playback_title),
-                            activity.getString(R.string.audio_resume_playback_warning)
-                        )
-                        dialog.setListener {
-                            settings.edit {
-                                putBoolean(key, false)
-                                remove(KEY_AUDIO_LAST_PLAYLIST)
-                                remove(KEY_MEDIA_LAST_PLAYLIST_RESUME)
-                                remove(KEY_CURRENT_AUDIO_RESUME_TITLE)
-                                remove(KEY_CURRENT_AUDIO_RESUME_ARTIST)
-                                remove(KEY_CURRENT_AUDIO_RESUME_THUMB)
-                                remove(KEY_CURRENT_AUDIO)
-                                remove(KEY_CURRENT_MEDIA)
-                                remove(KEY_CURRENT_MEDIA_RESUME)
-                            }
-                            (context as? PreferencesActivity)?.setRestart()
-                            refreshCategories()
-                        }
-                        dialog.show(activity.supportFragmentManager, ConfirmPreferenceChangeDialog::class.simpleName)
+                settings.edit {
+                    putBoolean(key, value)
+                    if (!value) {
+                        remove(KEY_AUDIO_LAST_PLAYLIST)
+                        remove(KEY_MEDIA_LAST_PLAYLIST_RESUME)
+                        remove(KEY_CURRENT_AUDIO_RESUME_TITLE)
+                        remove(KEY_CURRENT_AUDIO_RESUME_ARTIST)
+                        remove(KEY_CURRENT_AUDIO_RESUME_THUMB)
+                        remove(KEY_CURRENT_AUDIO)
+                        remove(KEY_CURRENT_MEDIA)
+                        remove(KEY_CURRENT_MEDIA_RESUME)
                     }
-                    return
                 }
-                settings.edit { putBoolean(key, true) }
+                if (!value) (context as? PreferencesActivity)?.setRestart()
             }
             VIDEO_RESUME_PLAYBACK -> {
                 settings.edit {
@@ -636,6 +617,10 @@ class SettingsViewModel @Inject constructor(
      * @param value The new string value.
      */
     override fun updateStringSetting(context: Context, item: SettingItem, value: String) {
+        if (item.key == TvThemeManager.KEY) {
+            TvTheme.entries.firstOrNull { it.name == value }?.let { TvThemeManager.setTheme(settings, it) }
+            return
+        }
         val posterKey = item.key
         if (posterSettings.posterInputValue(posterKey) != null) {
             val invalid = validatePosterInput(posterKey, value)
@@ -712,10 +697,7 @@ class SettingsViewModel @Inject constructor(
             }
             KEY_ACTION_SUBTITLES_PRESETS -> applySubtitlePreset(value)
             KEY_APP_THEME -> (context as? PreferencesActivity)?.setRestartApp()
-            KEY_SET_LOCALE -> {
-                AppContextProvider.setLocale(value)
-                (context as? PreferencesActivity)?.setRestartApp()
-            }
+            KEY_SET_LOCALE -> AppContextProvider.setLocale(value)
             SCREEN_ORIENTATION -> (context as? Activity)?.requestedOrientation = value.toInt()
             KEY_CUSTOM_LIBVLC_OPTIONS -> {
                 viewModelScope.launch {
@@ -863,7 +845,6 @@ class SettingsViewModel @Inject constructor(
      * @return The current boolean value.
      */
     fun getBooleanValue(key: String): Boolean {
-        posterSettings.posterToggle(key)?.let { return it }
         val defaultValue = defaultBooleanValues[key] ?: false
         return settings.run { getBoolean(key, defaultValue) }
     }
@@ -915,7 +896,7 @@ class SettingsViewModel @Inject constructor(
      */
     override fun getBooleanValue(item: SettingItem.Toggle): Boolean {
         val key = item.getEffectiveKey()
-        return posterSettings.posterToggle(key) ?: settings.run { getBoolean(key, item.defaultValue) }
+        return settings.getBoolean(key, item.defaultValue)
     }
 
     /**
@@ -927,6 +908,12 @@ class SettingsViewModel @Inject constructor(
      * @return The current string representation of the value.
      */
     override fun getStringValue(item: SettingItem): String? {
+        if (item.key == TvThemeManager.KEY) return TvThemeManager.read(settings).name
+        if (item.key == KEY_SET_LOCALE) {
+            val saved = settings.getString(KEY_SET_LOCALE, "").orEmpty()
+            if (item is SettingItem.Options && saved in item.entryValues) return saved
+            return if (saved.isBlank()) "" else LocaleUtils.getLocaleFromString(saved).toLanguageTag()
+        }
         posterSettings.posterInputValue(item.key)?.let { return it }
         val key = item.getEffectiveKey()
         val defaultValue = when (item) {
@@ -964,6 +951,12 @@ class SettingsViewModel @Inject constructor(
      */
     override fun getSummary(item: SettingItem): String? {
         return when (item.key) {
+            KEY_SET_LOCALE -> {
+                val value = getStringValue(item).orEmpty()
+                if (value.isEmpty()) localizedContext.getString(R.string.device_default)
+                else (item as? SettingItem.Options)?.let { it.entries.getOrNull(it.entryValues.indexOf(value)) }
+                    ?: LocaleUtils.getLocaleFromString(value).let { it.getDisplayName(it) }
+            }
             PosterSettingKey.Credentials -> localizedContext.getString(posterSettings.posterCredentialsLabel())
             KEY_AUDIO_DIGITAL_OUTPUT -> {
                 val pt = if (item is SettingItem.Toggle) getBooleanValue(item) else getBooleanValue(KEY_AUDIO_DIGITAL_OUTPUT)
@@ -1038,8 +1031,8 @@ class SettingsViewModel @Inject constructor(
     override fun pickColor(context: Context, item: SettingItem.Color) {
         val currentColor = getColorValue(item)
         val intent = Intent(context, ColorPickerActivity::class.java).apply {
+            putExtra(COLOR_PICKER_KEY, item.key)
             putExtra(COLOR_PICKER_SELECTED_COLOR, currentColor)
-            putExtra(COLOR_PICKER_TITLE, context.getString(item.title))
             putExtra(COLOR_PICKER_DEFAULT_COLOR, item.defaultColor)
         }
         val requestCode = when (item.key) {

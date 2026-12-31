@@ -31,18 +31,15 @@ import android.graphics.Color
 import android.os.Build
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
-import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
 import androidx.media.session.MediaButtonReceiver
-import org.videolan.libvlc.util.AndroidUtil
 import org.videolan.resources.ACTION_DISABLE_SERVER
 import org.videolan.resources.ACTION_PAUSE_SCAN
 import org.videolan.resources.ACTION_RESUME_SCAN
 import org.videolan.resources.ACTION_START_SERVER
 import org.videolan.resources.ACTION_STOP_SERVER
 import org.videolan.resources.AndroidDevices
-import org.videolan.resources.AppContextProvider
 import org.videolan.resources.CUSTOM_ACTION
 import org.videolan.resources.CUSTOM_ACTION_BOOKMARK
 import org.videolan.resources.CUSTOM_ACTION_SPEED
@@ -50,7 +47,6 @@ import org.videolan.resources.EXTRA_CUSTOM_ACTION_ID
 import org.videolan.resources.START_ACTIVITY
 import org.videolan.tools.DrawableCache
 import org.videolan.tools.Settings
-import org.videolan.tools.getContextWithLocale
 import org.videolan.vlc.R
 import org.videolan.vlc.StartActivity
 import org.videolan.vlc.util.FlagSet
@@ -177,7 +173,7 @@ object NotificationHelper {
 
         notificationIntent.action = if (paused) ACTION_RESUME_SCAN else ACTION_PAUSE_SCAN
         notificationIntent.`package` = ctx.packageName
-        val pi = PendingIntent.getBroadcast(ctx.applicationContext.getContextWithLocale(AppContextProvider.locale), 0, notificationIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val pi = PendingIntent.getBroadcast(ctx, 0, notificationIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val playpause = if (paused)
             NotificationCompat.Action(R.drawable.ic_play_notif, ctx.getString(R.string.resume), pi)
         else
@@ -202,7 +198,7 @@ object NotificationHelper {
         val disableIntent = Intent()
         disableIntent.action = ACTION_DISABLE_SERVER
         disableIntent.`package` = ctx.packageName
-        val piDisable = PendingIntent.getBroadcast(ctx.applicationContext.getContextWithLocale(AppContextProvider.locale), 0, disableIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val piDisable = PendingIntent.getBroadcast(ctx, 0, disableIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val disableAction =    NotificationCompat.Action(R.drawable.ic_popup_close_w,ctx.getString(R.string.ra_disable), piDisable)
         remoteAccessCompatBuilder.addAction(disableAction)
 
@@ -210,7 +206,7 @@ object NotificationHelper {
         val notificationIntent = Intent()
         notificationIntent.action = if (started) ACTION_STOP_SERVER else ACTION_START_SERVER
         notificationIntent.`package` = ctx.packageName
-        val pi = PendingIntent.getBroadcast(ctx.applicationContext.getContextWithLocale(AppContextProvider.locale), 0, notificationIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val pi = PendingIntent.getBroadcast(ctx, 0, notificationIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val action = NotificationCompat.Action(if (started) R.drawable.ic_pause_notif else R.drawable.ic_play_notif, if (started) ctx.getString(R.string.stop) else ctx.getString(R.string.start), pi)
         remoteAccessCompatBuilder.addAction(action)
         return remoteAccessCompatBuilder.build()
@@ -228,80 +224,37 @@ object NotificationHelper {
         return remoteAccessCompatBuilder.build()
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.O)
-    fun createNotificationChannels(appCtx: Context) {
-        if (!AndroidUtil.isOOrLater) return
-        val notificationManager = appCtx.getSystemService<NotificationManager>()!!
+    fun createNotificationChannels(appCtx: Context, includeDebug: Boolean = false) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = appCtx.getSystemService<NotificationManager>() ?: return
         val channels = mutableListOf<NotificationChannel>()
-        // Playback channel
-        if (notificationManager.getNotificationChannel(PLAYBACK_SERVICE_CHANNEL_ID) == null ) {
-            val name: CharSequence = appCtx.getString(R.string.playback)
-            val description = appCtx.getString(R.string.playback_controls)
-            val channel = NotificationChannel(PLAYBACK_SERVICE_CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW)
-            channel.description = description
-            channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            channels.add(channel)
-        }
-        // Scan channel
-        if (notificationManager.getNotificationChannel(MEDIALIBRRARY_CHANNEL_ID) == null ) {
-            val name = appCtx.getString(R.string.medialibrary_scan)
-            val description = appCtx.getString(R.string.Medialibrary_progress)
-            val channel = NotificationChannel(MEDIALIBRRARY_CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW)
-            channel.description = description
-            channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            channels.add(channel)
-        }
 
-        // Web server channel
-        if (notificationManager.getNotificationChannel(REMOTE_ACCESS_CHANNEL_ID) == null ) {
-            val name = appCtx.getString(R.string.ra_remote_access)
-            val description = appCtx.getString(R.string.ra_remote_access_description)
-            val channel = NotificationChannel(REMOTE_ACCESS_CHANNEL_ID, name, NotificationManager.IMPORTANCE_MIN)
-            channel.description = description
-            channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            channels.add(channel)
-        }
-
-        // Web server OTP channel
-        if (notificationManager.getNotificationChannel(REMOTE_ACCESS_OTP_CHANNEL_ID) == null ) {
-            val name = appCtx.getString(R.string.ra_otp)
-            val description = appCtx.getString(R.string.ra_otp_description)
-            val channel = NotificationChannel(REMOTE_ACCESS_OTP_CHANNEL_ID, name, NotificationManager.IMPORTANCE_HIGH)
-            channel.description = description
-            channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                channel.setAllowBubbles(true)
+        // Re-register the same IDs. Only names and descriptions should change on existing channels.
+        fun channel(id: String, nameId: Int, descriptionId: Int? = null, importance: Int = NotificationManager.IMPORTANCE_LOW) {
+            val name = appCtx.getString(nameId)
+            val description = descriptionId?.let { appCtx.getString(it) }
+            val existing = manager.getNotificationChannel(id)
+            if (existing != null && existing.name == name && existing.description == description) return
+            val channel = existing ?: NotificationChannel(id, name, importance).apply {
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                if (id == REMOTE_ACCESS_OTP_CHANNEL_ID && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                    setAllowBubbles(true)
             }
-            channels.add(channel)
-        }
-
-        // Misc channel
-        if (notificationManager.getNotificationChannel(MISC_CHANNEL_ID) == null ) {
-            val name = appCtx.getString(R.string.misc)
-            val channel = NotificationChannel(MISC_CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW)
-            channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            channels.add(channel)
-        }
-
-        // Recommendations channel
-        if (AndroidDevices.isAndroidTv && notificationManager.getNotificationChannel(RECOMMENDATION_CHANNEL_ID) == null) {
-            val name = appCtx.getString(R.string.recommendations)
-            val description = appCtx.getString(R.string.recommendations_desc)
-            val channel = NotificationChannel(RECOMMENDATION_CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW)
+            channel.name = name
             channel.description = description
-            channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             channels.add(channel)
         }
-        if (channels.isNotEmpty()) notificationManager.createNotificationChannels(channels)
-    }
 
-    @RequiresApi(api = Build.VERSION_CODES.O)
-    fun createDebugServcieChannel(appCtx: Context) {
-        val notificationManager = appCtx.getSystemService<NotificationManager>()!!
-// Playback channel
-        val name = appCtx.getString(R.string.debug_logs)
-        val channel = NotificationChannel(VLC_DEBUG_CHANNEL, name, NotificationManager.IMPORTANCE_LOW)
-        channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        notificationManager.createNotificationChannel(channel)
+        channel(PLAYBACK_SERVICE_CHANNEL_ID, R.string.playback, R.string.playback_controls)
+        channel(MEDIALIBRRARY_CHANNEL_ID, R.string.medialibrary_scan, R.string.Medialibrary_progress)
+        channel(REMOTE_ACCESS_CHANNEL_ID, R.string.ra_remote_access, R.string.ra_remote_access_description, NotificationManager.IMPORTANCE_MIN)
+        channel(REMOTE_ACCESS_OTP_CHANNEL_ID, R.string.ra_otp, R.string.ra_otp_description, NotificationManager.IMPORTANCE_HIGH)
+        channel(MISC_CHANNEL_ID, R.string.misc)
+        if (AndroidDevices.isAndroidTv)
+            channel(RECOMMENDATION_CHANNEL_ID, R.string.recommendations, R.string.recommendations_desc)
+        // Logging creates its channel lazily, only after the user enables it.
+        if (includeDebug || manager.getNotificationChannel(VLC_DEBUG_CHANNEL) != null)
+            channel(VLC_DEBUG_CHANNEL, R.string.debug_logs)
+        if (channels.isNotEmpty()) manager.createNotificationChannels(channels)
     }
 }

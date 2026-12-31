@@ -1,9 +1,11 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.view.InfuseListDecoration
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
-import org.videolan.vlc.gui.tv.infuse.InfuseTokens
-import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
+import org.videolan.vlc.gui.applyTvInputSurface
+import org.videolan.vlc.gui.applyTvModalInput
 import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
 import android.app.Dialog
 import android.content.ClipboardManager
@@ -58,7 +60,8 @@ internal class StreamPaneView(context: Context) : LinearLayout(context) {
     private val selection = CinemaVerticalSelection()
     private val address = context.cinemaButton(context.getString(R.string.tv_stream_url_hint)) { startEditing() }.apply {
         gravity = Gravity.CENTER_VERTICAL
-        styleInfuseControl(InfuseTokens.INPUT_SURFACE, 12f, scale = 1f)
+        applyTvInputSurface()
+        InfuseFocusAnimator.bindControlLift(this, scale = 1f)
     }
     private val editor = object : EditText(context) {
         override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
@@ -72,12 +75,8 @@ internal class StreamPaneView(context: Context) : LinearLayout(context) {
         setSingleLine(true)
         imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         setHint(R.string.tv_stream_url_hint)
-        setTextColor(CinemaStyle.Text)
-        setHintTextColor(CinemaStyle.Muted)
         textSize = 16f
-        setPaddingRelative(context.dp(12), 0, context.dp(12), 0)
-        styleInfuseControl(InfuseTokens.INPUT_SURFACE, 12f, scale = 1f)
-        setHintTextColor(InfuseSurfaceDrawables.controlText(InfuseTokens.TEXT_SECONDARY, InfuseTokens.INK_DARK_SECONDARY))
+        applyTvModalInput()
         visibility = GONE
     }
     private val field = FrameLayout(context).apply {
@@ -91,7 +90,7 @@ internal class StreamPaneView(context: Context) : LinearLayout(context) {
         visibility = GONE
     }
     private val empty = context.cinemaText(context.getString(R.string.tv_cinema_stream_empty), 14f, CinemaStyle.Muted).apply {
-        background = InfuseSurfaceDrawables(context).groupedPanel()
+        styleInfusePanel()
         setPaddingRelative(context.dp(14), context.dp(10), context.dp(14), context.dp(10))
     }
     private val ime by lazy { context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager }
@@ -328,7 +327,7 @@ internal class StreamPaneView(context: Context) : LinearLayout(context) {
 
     private fun showMessage(label: Int, error: Boolean = false) {
         message.setText(label)
-        message.setTextColor(if (error) CinemaStyle.Danger else CinemaStyle.Accent)
+        message.setTextColor(context.tvPalette.ink(if (error) CinemaStyle.Danger else CinemaStyle.Accent))
         message.visibility = VISIBLE
     }
 

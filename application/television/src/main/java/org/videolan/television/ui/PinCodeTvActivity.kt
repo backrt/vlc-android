@@ -24,7 +24,9 @@
 
 package org.videolan.television.ui
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import android.os.Bundle
 import android.util.Log
@@ -49,13 +51,18 @@ import org.videolan.vlc.gui.PIN_CODE_REASON
 import org.videolan.vlc.gui.PinCodeReason
 import org.videolan.vlc.gui.PinStep
 import org.videolan.vlc.gui.SafeModeModel
+import org.videolan.vlc.gui.applyTvInputSurface
+import org.videolan.vlc.gui.tv.glass.TvDialogBlurHelper
 
 private const val TAG = "VLC/PinCodeTvActivity"
 internal const val TV_PIN_LENGTH = 4
 
+// Keep the player's window started during the optional settings PIN check too.
+class PlayerSettingsPinActivity : PinCodeTvActivity()
+
 /** Uses the same Intent, results and SafeModeModel as the shared PIN Activity. */
 @AndroidEntryPoint
-class PinCodeTvActivity : DefaultTvActivity() {
+open class PinCodeTvActivity : DefaultTvActivity(), TvDialogBlurHelper.TransparentHost {
     private lateinit var reason: PinCodeReason
     private val model: SafeModeModel by viewModels { SafeModeModel.Factory(this, reason) }
     private val input = TvPinInput()
@@ -71,6 +78,7 @@ class PinCodeTvActivity : DefaultTvActivity() {
             finish()
             return
         }
+        TvDialogBlurHelper.clearWindowDim(window)
         screen = PinPadView(this, reason)
         screen.onDigit = ::addDigit
         screen.onDelete = ::deleteDigit
@@ -181,7 +189,7 @@ private class PinPadView(activity: PinCodeTvActivity, reason: PinCodeReason) : F
     private val panel = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
-        background = InfuseSurfaceDrawables(context).groupedPanel()
+        styleInfusePanel()
         clipChildren = false
         clipToPadding = false
         val padding = context.dp(18)
@@ -191,7 +199,10 @@ private class PinPadView(activity: PinCodeTvActivity, reason: PinCodeReason) : F
         gravity = Gravity.CENTER
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    private val indicators = LinearLayout(context).apply { gravity = Gravity.CENTER }
+    private val indicators = LinearLayout(context).apply {
+        gravity = Gravity.CENTER
+        applyTvInputSurface()
+    }
     private val dots = List(TV_PIN_LENGTH) { View(context).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO } }
     private val done = context.infuseButton(context.getText(R.string.done), primary = true, onClick = activity::finish).apply {
         isFocusableInTouchMode = true
@@ -201,7 +212,7 @@ private class PinPadView(activity: PinCodeTvActivity, reason: PinCodeReason) : F
     init {
         background = InfuseSurfaceDrawables(context).canvas()
         val safeInset = context.dp(48)
-        setPadding(safeInset, safeInset, safeInset, safeInset)
+        TvDialogBlurHelper.attach(activity, this)
         val reasonTitle = when (reason) {
             PinCodeReason.FIRST_CREATION -> R.string.pin_code_reason_create
             PinCodeReason.MODIFY -> R.string.pin_code_reason_modify
@@ -216,10 +227,15 @@ private class PinPadView(activity: PinCodeTvActivity, reason: PinCodeReason) : F
                 setMargins(context.dp(6), 0, context.dp(6), 0)
             })
         }
-        panel.addView(indicators, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(40)))
+        panel.addView(indicators, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+            topMargin = context.dp(8)
+            bottomMargin = context.dp(10)
+        })
         panel.addView(keypad, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(178) + keypad.paddingBottom))
         panel.addView(done, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = context.dp(16) })
-        addView(panel, LayoutParams(context.dp(356), WRAP_CONTENT, Gravity.CENTER))
+        addView(panel, LayoutParams(context.dp(356), WRAP_CONTENT, Gravity.CENTER).apply {
+            setMargins(safeInset, safeInset, safeInset, safeInset)
+        })
 
         val gap = context.dp(6)
         val cell = (context.dp(356) - context.dp(18) * 2 - gap * 2) / 3
@@ -250,17 +266,17 @@ private class PinPadView(activity: PinCodeTvActivity, reason: PinCodeReason) : F
             PinStep.INVALID -> R.string.safe_mode_invalid_pin
             else -> R.string.safe_mode_pin
         })
-        stepLabel.setTextColor(if (step == PinStep.INVALID || step == PinStep.NO_MATCH) CinemaStyle.Danger else CinemaStyle.Text)
+        stepLabel.setTextColor(if (step == PinStep.INVALID || step == PinStep.NO_MATCH) context.tvPalette.danger else context.tvPalette.primary)
         dots.forEachIndexed { index, view ->
             view.background = InfuseSurfaceDrawables(context).ghostCircle(
-                if (index < length) InfuseTokens.FOCUS_WHITE else InfuseTokens.SELECTED_SUBTLE,
+                if (index < length) context.tvPalette.focusOuter else InfuseTokens.SELECTED_SUBTLE,
             )
         }
     }
 
     fun showUnlocked() {
         stepLabel.setText(R.string.pin_unlock_success)
-        stepLabel.setTextColor(CinemaStyle.Text)
+        stepLabel.setTextColor(context.tvPalette.primary)
         indicators.visibility = GONE
         keypad.visibility = GONE
         done.visibility = VISIBLE

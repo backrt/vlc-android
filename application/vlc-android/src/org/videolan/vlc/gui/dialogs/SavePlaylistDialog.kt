@@ -23,6 +23,7 @@
 
 package org.videolan.vlc.gui.dialogs
 
+import android.content.res.Resources
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -90,7 +91,7 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
     override fun needToManageOrientation(): Boolean = false
 
     var selectedPlaylist: ArrayList<Playlist>? = null
-    var nonDuplicateTracks: Array<MediaWrapper>? = null
+    private var addOnlyNewTracks = false
     private lateinit var currentPlaylist: Playlist
     private lateinit var currentTracks: Array<MediaWrapper>
     private var lastAddedPlaylist: MediaLibraryItem? = null
@@ -114,7 +115,6 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
     private lateinit var medialibrary: Medialibrary
 
     private var playlistIterator: Iterator<MediaLibraryItem>? = null
-    private var currentItem: MediaLibraryItem? = null
 
     private val coroutineContextProvider: CoroutineContextProvider
     private val alreadyAdding = AtomicBoolean(false)
@@ -236,7 +236,8 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
                     processNextItem(newTracks)
                 }
                 ADD_NEW -> {
-                    processNextItem(nonDuplicateTracks!!)
+                    addOnlyNewTracks = true
+                    processNextItem(newTracks)
                 }
                 CANCEL, NO_OPTION -> {
                     // do nothing
@@ -291,15 +292,16 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
     }
 
     private fun processNextItem(tracks: Array<MediaWrapper>) {
-        if (playlistIterator != null && playlistIterator!!.hasNext()) {
-            val item = playlistIterator!!.next()
-            currentItem = item
-            savePlaylist(item as Playlist, tracks)
-        } else {
-            playlistIterator = null
-            currentItem = null
-            dismiss()
+        val iterator = playlistIterator
+        while (iterator != null && iterator.hasNext()) {
+            val item = iterator.next() as Playlist
+            val pending = if (addOnlyNewTracks) getNonDuplicateTracks(item.tracks, newTracks) else tracks
+            if (pending.isEmpty()) continue
+            savePlaylist(item, pending)
+            return
         }
+        playlistIterator = null
+        dismiss()
     }
 
     override fun onEditorAction(v: TextView, actionId: Int, event: KeyEvent?): Boolean {
@@ -384,29 +386,13 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
         val highlightedItemsCounts = newTracks.size
         var shouldShowThreeOptions = false
         val titles : ArrayList<String> = ArrayList()
-        val duplicationMessages = items.filter { playlist ->
-            nonDuplicateTracks = getNonDuplicateTracks(playlist.tracks, newTracks)
-            val duplicateItemsCount = newTracks.size - nonDuplicateTracks!!.size
-            duplicateItemsCount != 0
-        }.mapIndexed { index, playlist ->
-            nonDuplicateTracks = getNonDuplicateTracks(playlist.tracks, newTracks)
-            val duplicateItemsCount = newTracks.size - nonDuplicateTracks!!.size
-            val pluralSecondary: Int
-            val secondaryMessage: String
+        val duplicationMessages = items.mapNotNull { playlist ->
+            val count = newTracks.size - getNonDuplicateTracks(playlist.tracks, newTracks).size
+            if (count == 0) return@mapNotNull null
             titles.add(playlist.title)
-            if(duplicateItemsCount < highlightedItemsCounts){
-                shouldShowThreeOptions = true
-                pluralSecondary = R.plurals.duplicate_three_options_secondary
-                secondaryMessage = if (duplicateItemsCount == 1)
-                    resources.getQuantityString(pluralSecondary, duplicateItemsCount,playlist.title)
-                else
-                    resources.getQuantityString(pluralSecondary, duplicateItemsCount, duplicateItemsCount, playlist.title)
-                secondaryMessage
-            }else{
-                pluralSecondary = R.plurals.duplicate_two_options_secondary
-                secondaryMessage = resources.getQuantityString(pluralSecondary, duplicateItemsCount, playlist.title)
-                secondaryMessage
-            }
+            val partial = count < highlightedItemsCounts
+            if (partial) shouldShowThreeOptions = true
+            resources.playlistDuplicateMessage(count, playlist.title, partial)
         }
 
         if (duplicationMessages.isEmpty() || binding.replaceSwitch.isChecked) {
@@ -442,6 +428,10 @@ class SavePlaylistDialog : VLCBottomSheetDialogFragment(), View.OnClickListener,
         const val SELECTED_PLAYLIST = "SELECTED_PLAYLIST"
     }
 }
+
+internal fun Resources.playlistDuplicateMessage(count: Int, title: String, partial: Boolean): String =
+    if (partial) getQuantityString(R.plurals.duplicate_three_options_secondary, count, count, title)
+    else getQuantityString(R.plurals.duplicate_two_options_secondary, count, title)
 
 internal fun LinearLayout.styleTvPlaylistReplacement(message: TextView, cancel: Button, confirm: Button) {
     removeAllViews()

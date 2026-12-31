@@ -68,16 +68,16 @@ internal class SearchPage(
         focusQuery()
         onRetry()
     }
-    private val suggestions = LinearLayout(activity).apply { clipChildren = false }
+    private val suggestions = LinearLayout(activity).apply { allowCinemaFocusOverflow(8) }
     private val suggestionLabel = activity.cinemaText(activity.getText(R.string.tv_search_suggestions), color = InfuseTokens.TEXT_SECONDARY)
     private val status = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        setPaddingRelative(activity.dp(18), activity.dp(18), activity.dp(18), activity.dp(18))
+        allowCinemaFocusOverflow(18)
         addView(heading)
         addView(hint, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = activity.dp(8) })
         addView(retry, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = activity.dp(12) })
         addView(suggestionLabel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = activity.dp(16) })
-        addView(suggestions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = activity.dp(8) })
+        addView(suggestions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
     private val statusGroup = InfuseGroupedSectionView(activity).apply { addRow(status) }
     private val results = CinemaNativeRowsView(activity, infuse = true, grouped = true).apply {
@@ -105,9 +105,9 @@ internal class SearchPage(
         root.addView(results, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         results.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (right - left != oldRight - oldLeft) {
-                val inset = activity.dp(8)
+                val inset = activity.dp(16)
                 val width = (right - left - inset * 2).coerceAtLeast(1)
-                results.configure(1, width, 0, 0, inset, inset)
+                results.configure(1, width, 0, 0, inset, activity.dp(10))
                 results.sizeCells(width, activity.dp(56), focusableBounds = true)
             }
         }

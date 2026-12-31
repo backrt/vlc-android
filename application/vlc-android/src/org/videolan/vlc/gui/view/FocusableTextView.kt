@@ -50,7 +50,7 @@ open class FocusableTextView : androidx.appcompat.widget.AppCompatTextView {
     val paint: Paint by lazy {
         Paint().apply {
             isAntiAlias = true
-            color = ContextCompat.getColor(context, if (Settings.showTvUi) R.color.tv_player_glass_focus else R.color.orange500focus)
+            color = ContextCompat.getColor(context, if (Settings.showTvUi) R.color.tv_player_control_focus else R.color.orange500focus)
             style = Paint.Style.FILL
             textSize = this@FocusableTextView.textSize
             typeface = this@FocusableTextView.typeface

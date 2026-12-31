@@ -10,7 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-PACKAGE = "org.videolan.vlc"
+PACKAGE = "org.videolan.vlc.community"
 PREFIX = "https://github.com/backrt/vlc-android/releases/download/"
 MANIFEST_PATH = Path("vlc-tv/config.json")
 VALID_ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64", "x86")

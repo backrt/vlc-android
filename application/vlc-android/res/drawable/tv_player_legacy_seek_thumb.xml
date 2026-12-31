@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <size android:width="14dp" android:height="14dp" />
-    <solid android:color="#FFFFFF" />
-</shape>
+<!-- Fixed bounds keep both endpoints stationary while only the halo fades. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="22dp" android:height="22dp" android:gravity="center">
+        <selector android:enterFadeDuration="150" android:exitFadeDuration="150">
+            <item android:state_focused="true">
+                <shape android:shape="oval"><solid android:color="#40FFFFFF" /></shape>
+            </item>
+            <item android:state_pressed="true">
+                <shape android:shape="oval"><solid android:color="#40FFFFFF" /></shape>
+            </item>
+            <item android:drawable="@android:color/transparent" />
+        </selector>
+    </item>
+    <item android:width="14dp" android:height="14dp" android:gravity="center">
+        <shape android:shape="oval">
+            <solid android:color="#FFFFFF" />
+            <stroke android:width="0.5dp" android:color="#33000000" />
+        </shape>
+    </item>
+</layer-list>

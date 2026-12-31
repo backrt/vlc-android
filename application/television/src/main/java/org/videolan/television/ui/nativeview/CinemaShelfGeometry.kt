@@ -2,6 +2,7 @@ package org.videolan.television.ui.nativeview
 
 import kotlin.math.roundToInt
 import org.videolan.television.metadata.ArtworkRole
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 
 internal const val CinemaShelfContentGap = 22f
 internal const val CinemaShelfHeadingPadding = 3f
@@ -11,7 +12,7 @@ internal const val CinemaShelfFocusGutter = 11f
 internal const val CinemaShelfLabelClearance = 6f
 internal const val CinemaCoverTitleHeight = 20f
 internal const val CinemaCoverSubtitleHeight = 16f
-internal const val CinemaCoverFocusScale = 1.06f
+internal const val CinemaCoverFocusScale = InfuseTokens.CARD_SCALE
 
 internal fun cinemaCoverLabelGap(coverBorder: Boolean, upNext: Boolean) = when {
     upNext -> 14f

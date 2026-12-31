@@ -1,15 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_pressed="true" android:state_enabled="true">
-        <set>
-            <objectAnimator android:propertyName="scaleX" android:duration="55" android:valueTo="0.95" android:valueType="floatType" />
-            <objectAnimator android:propertyName="scaleY" android:duration="55" android:valueTo="0.95" android:valueType="floatType" />
-        </set>
-    </item>
+    <!-- TvPressFeedback composes the press with this running focus lift. -->
     <item android:state_focused="true" android:state_enabled="true">
         <set>
-            <objectAnimator android:propertyName="scaleX" android:duration="145" android:valueTo="1.06" android:valueType="floatType" />
-            <objectAnimator android:propertyName="scaleY" android:duration="145" android:valueTo="1.06" android:valueType="floatType" />
+            <objectAnimator android:propertyName="scaleX" android:duration="145" android:valueTo="1.025" android:valueType="floatType" />
+            <objectAnimator android:propertyName="scaleY" android:duration="145" android:valueTo="1.025" android:valueType="floatType" />
         </set>
     </item>
     <item>

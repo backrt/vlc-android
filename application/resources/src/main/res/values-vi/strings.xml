@@ -1030,7 +1030,7 @@ Bạn có thể phải nhấn vào \"Hiển thị thẻ nhớ SD\" trước tron
         <item quantity="other">Những đối tượng này đã có trong danh sách \"%s\".</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="other">%dtrong các đối tượng được chọn đã có trong danh sách \"%s\".</item>
+        <item quantity="other">%1$dtrong các đối tượng được chọn đã có trong danh sách \"%2$s\".</item>
     </plurals>
     <string name="official_website">Trang web chính thức</string>
     <string name="view_online">Xem trên mạng</string>

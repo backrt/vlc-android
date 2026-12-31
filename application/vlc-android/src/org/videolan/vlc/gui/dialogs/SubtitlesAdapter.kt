@@ -57,7 +57,7 @@ internal class SubtitlesAdapter(
             }
             if (tvModalRows) {
                 val context = itemView.context
-                val accent = tvModalRowInk(context.getColor(R.color.tv_player_copper))
+                val accent = context.tvModalRowInk(context.getColor(R.color.tv_player_copper))
                 itemView.applyTvModalListRow()
                 itemView.minimumHeight = context.drawerPx(76)
                 itemView.nextFocusRightId = View.NO_ID
@@ -74,7 +74,7 @@ internal class SubtitlesAdapter(
                 binding.textView10.setTextColor(context.getColor(R.color.tv_player_danger))
                 listOf(binding.subTitle, binding.language, binding.textView39, binding.textView10).forEach {
                     it.isDuplicateParentStateEnabled = true
-                    it.setTextColor(tvModalRowInk(it.currentTextColor))
+                    it.setTextColor(context.tvModalRowInk(it.currentTextColor))
                 }
                 binding.view3.visibility = View.GONE
                 listOf(binding.star1, binding.star2, binding.star3, binding.star4, binding.star5).forEach {

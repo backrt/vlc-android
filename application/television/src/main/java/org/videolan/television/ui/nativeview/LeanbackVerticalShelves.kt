@@ -1,5 +1,6 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
 import android.content.Context
 import android.os.SystemClock
@@ -51,7 +52,7 @@ internal open class CinemaShelvesMemory(
 
 internal class CinemaShelfRow(context: Context) : LinearLayout(context) {
     val title = TextView(context).apply {
-        setTextColor(CinemaStyle.Text)
+        setTextColor(context.tvPalette.primary)
         textSize = 21f
         includeFontPadding = false
         maxLines = 1
@@ -89,7 +90,7 @@ internal class CinemaShelfRowHolder(parent: ViewGroup, width: Int) : RecyclerVie
         val headingPadding = px(CinemaShelfHeadingPadding)
         row.title.setPaddingRelative(px(inset), headingPadding, px(inset), headingPadding)
         row.title.background = if (titleAction) CinemaStyle.button(row.context, focusable = true) else null
-        row.title.setTextColor(if (titleAction) TvFrostedGlass.buttonText() else android.content.res.ColorStateList.valueOf(CinemaStyle.Text))
+        row.title.setTextColor(if (titleAction) TvFrostedGlass.buttonText(row.context) else android.content.res.ColorStateList.valueOf(row.context.tvPalette.primary))
         row.title.setOnClickListener(if (titleAction) View.OnClickListener { latest(item.key)?.onTitleClick?.invoke() } else null)
         row.title.isFocusable = titleAction
         row.title.isClickable = titleAction

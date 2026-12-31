@@ -43,6 +43,8 @@ import org.videolan.tools.getContextWithLocale
  */
 class BaseContextWrappingDelegate(private val superDelegate: AppCompatDelegate) : AppCompatDelegate() {
 
+    val localeVersion = AppContextProvider.localeVersion
+
     override fun getSupportActionBar() = superDelegate.supportActionBar
 
     override fun setSupportActionBar(toolbar: Toolbar?) = superDelegate.setSupportActionBar(toolbar)
@@ -77,7 +79,8 @@ class BaseContextWrappingDelegate(private val superDelegate: AppCompatDelegate) 
 
     override fun addContentView(v: View?, lp: ViewGroup.LayoutParams?) = superDelegate.addContentView(v, lp)
 
-    override fun attachBaseContext2(context: Context) = wrap(superDelegate.attachBaseContext2(super.attachBaseContext2(context)))
+    override fun attachBaseContext2(context: Context) =
+        superDelegate.attachBaseContext2(context.getContextWithLocale(AppContextProvider.locale))
 
     override fun setTitle(title: CharSequence?) = superDelegate.setTitle(title)
 
@@ -116,5 +119,4 @@ class BaseContextWrappingDelegate(private val superDelegate: AppCompatDelegate) 
 
     override fun getLocalNightMode() = superDelegate.localNightMode
 
-    private fun wrap(context: Context) = context.getContextWithLocale(AppContextProvider.locale)
 }

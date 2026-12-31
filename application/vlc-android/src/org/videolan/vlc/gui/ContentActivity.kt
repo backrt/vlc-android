@@ -86,6 +86,7 @@ open class ContentActivity : AudioPlayerContainerActivity(), SearchView.OnQueryT
             val filterable = current as Filterable?
             searchItem = menu.findItem(R.id.ml_menu_filter)
             searchView = searchItem.actionView as SearchView
+            if (Settings.showTvUi) searchView.applyTvSearchInput()
             searchView.queryHint = getString(R.string.search_in_list_hint)
             searchView.setOnQueryTextListener(this)
             val query = filterable?.getFilterQuery()

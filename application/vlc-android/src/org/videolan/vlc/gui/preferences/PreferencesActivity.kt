@@ -65,7 +65,7 @@ class PreferencesActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Settings.getInstance(this).getBoolean(KEY_RESTRICT_SETTINGS, false)) {
+        if (savedInstanceState == null && Settings.getInstance(this).getBoolean(KEY_RESTRICT_SETTINGS, false)) {
             val intent = PinCodeActivity.getIntent(this, PinCodeReason.CHECK)
             pinCodeResult.launch(intent)
         }

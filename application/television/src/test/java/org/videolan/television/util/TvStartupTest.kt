@@ -28,6 +28,23 @@ class TvStartupTest {
         .single { it.android("name") == ".StartActivity" }
 
     @Test
+    fun settingsAndPinOpenedByThePlayerKeepItsWindowStarted() {
+        val activities = xml(tv.resolve("AndroidManifest.xml")).elements("activity")
+        val styles = xml(tv.resolve("res/values/tv_cinema_styles.xml")).elements("style")
+        for (entry in listOf(".ui.preferences.PlayerPreferencesActivity", ".ui.PlayerSettingsPinActivity")) {
+            val activity = activities.single { it.android("name") == entry }
+            assertEquals("false", activity.android("exported"))
+            assertEquals("", activity.android("screenOrientation"))
+            val style = styles.single { it.getAttribute("name") == activity.android("theme").removePrefix("@style/") }
+            assertEquals("Theme.VLC.TV.Copper", style.getAttribute("parent"))
+            assertEquals("true", style.resources("item")["android:windowIsTranslucent"])
+        }
+        val player = xml(shared.resolve("AndroidManifest.xml")).elements("activity")
+            .single { it.android("name") == ".gui.video.VideoPlayerActivity" }
+        assertTrue(player.android("configChanges").split('|').containsAll(listOf("locale", "layoutDirection")))
+    }
+
+    @Test
     fun leanbackLauncherOpensTheTvMainActivityDirectly() {
         val launcher = main.elements("intent-filter").single()
         assertEquals("true", main.android("exported"))
@@ -78,7 +95,7 @@ class TvStartupTest {
         assertTrue("intentRoute = intent.sectionRoute()" in activity)
         assertTrue("override fun onNewIntent(intent: Intent)" in activity)
         assertTrue("mainView.navigate(intent.sectionRoute() ?: TvRoute.Home)" in activity)
-        assertTrue("mainView.dispatchLibraryBackKey(event)" in activity)
+        assertTrue("mainView.back.dispatchKeyEvent(event)" in activity)
         assertFalse("SplashScreen" in screen)
         assertFalse("WhatsNewDialog" in screen)
         val model = tvCode.resolve("viewmodel/MainActivityViewModel.kt").readText()

@@ -10,7 +10,7 @@ import android.view.KeyEvent.KEYCODE_DPAD_RIGHT as RIGHT
 import android.view.KeyEvent.KEYCODE_DPAD_UP as UP
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.LinearLayout
+import androidx.recyclerview.widget.RecyclerView
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -51,6 +51,52 @@ class HomeGridFocusTest {
         screen.press(UP, 0, 0)
         screen.press(UP, -1)
         screen.press(DOWN, 0, 0)
+    }
+
+    @Test
+    fun clippedRowScrollsOverMultipleFramesInBothDirections() {
+        val screen = Screen()
+        val grid = screen.grid
+        val row = requireNotNull(grid.findViewHolderForAdapterPosition(1)).itemView
+        grid.layoutParams = grid.layoutParams.apply { height = row.bottom - 24 }
+        screen.frames()
+        assertEquals(24, row.bottom - grid.height)
+        // One idleFor() can drain several Choreographer callbacks on API 28.
+        val samples = mutableListOf<Int>()
+        grid.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (dy != 0) samples += row.top
+            }
+        })
+        for (key in listOf(DOWN, UP)) {
+            samples.clear()
+            val start = row.top
+            screen.dispatch(key)
+            assertEquals("no synchronous displacement", start, row.top)
+            assertEquals(RecyclerView.SCROLL_STATE_SETTLING, grid.scrollState)
+            screen.frames()
+            assertTrue("expected intermediate positions: $samples", samples.distinct().size > 2)
+            assertTrue(samples.zipWithNext().all { (a, b) -> if (key == DOWN) a > b else a < b })
+            assertTrue(if (key == DOWN) row.top < start else row.top > start)
+            assertEquals(RecyclerView.SCROLL_STATE_IDLE, grid.scrollState)
+            screen.assertCard(if (key == DOWN) 1 else 0, 0)
+        }
+    }
+
+    @Test
+    fun rapidPressesAndHeldRepeatsAdvanceThePendingRowWithoutRebound() {
+        val screen = Screen()
+        for (key in listOf(DOWN, UP)) {
+            repeat(4) { step ->
+                screen.dispatch(key, repeat = if (key == UP) step else 0, release = key == DOWN || step == 3)
+                assertEquals(if (key == DOWN) step + 1 else 3 - step, screen.grid.logicalTargetRow)
+            }
+            screen.frames()
+            screen.assertCard(if (key == DOWN) 4 else 0, 0)
+            assertEquals(RecyclerView.SCROLL_STATE_IDLE, screen.grid.scrollState)
+        }
+        screen.press(UP, -1)
+        screen.press(DOWN, 0)
     }
 
     private class Screen(val route: TvRoute = TvRoute.Home, albums: Int = 1) {
@@ -94,30 +140,23 @@ class HomeGridFocusTest {
         }
 
         fun frames() {
-            repeat(24) { looper.idleFor(16, TimeUnit.MILLISECONDS) }
+            repeat(60) { looper.idleFor(16, TimeUnit.MILLISECONDS) }
         }
 
-        fun press(code: Int, row: Int, column: Int = 0) {
-            fun showState(msg: String) {
-                val target = grid.findViewHolderForAdapterPosition(row)?.itemView as? LinearLayout
-                val g = target?.getChildAt(1) as? CinemaGridView
-                val v = g?.findViewHolderForAdapterPosition(column)?.itemView
-                val pending = HomeGridView::class.java.getDeclaredField("pendingFocus").apply { isAccessible = true }.get(grid)
-                println("$msg $code -> $row.$column: focus=${root.findFocus()}, pending=$pending, vsel=${grid.selectedPosition} hsel=${g?.selectedPosition} row=${target?.top}..${target?.bottom}, upd=${grid.hasPendingAdapterUpdates()}/${g?.hasPendingAdapterUpdates()} request=${grid.isLayoutRequested}/${g?.isLayoutRequested}/${v?.isLayoutRequested} shown=${v?.isShown} laid=${v?.isLaidOut} enabled=${v?.isEnabled} focusable=${v?.isFocusable} desc=${g?.descendantFocusability} window=${grid.hasWindowFocus()}")
-            }
-            if (row>=0) showState("before")
+        fun dispatch(code: Int, repeat: Int = 0, release: Boolean = true) {
             grid.onUserNavigated()
-            if (!root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))) {
+            if (!root.dispatchKeyEvent(KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, code, repeat))) {
                 // ViewRootImpl performs native directional focus search after an unhandled key.
                 assertTrue(code == RIGHT || code == LEFT)
                 val direction = if (code == RIGHT) View.FOCUS_RIGHT else View.FOCUS_LEFT
                 root.findFocus().focusSearch(direction)?.requestFocus(direction)
             }
-            root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
-            looper.idle()
-            if (row>=0) showState("idle")
+            if (release) root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        }
+
+        fun press(code: Int, row: Int, column: Int = 0) {
+            dispatch(code)
             frames()
-            if (row>=0) showState("after")
             if (row == -1) assertSame(toolbar, root.findFocus()) else assertCard(row, column)
         }
 
@@ -125,7 +164,6 @@ class HomeGridFocusTest {
             val focus = requireNotNull(root.findFocus())
             val actual = grid.findContainingViewHolder(focus)?.bindingAdapterPosition
             val lane = root.focusedCinemaGrid()
-            println("row=$actual column=${lane?.findContainingViewHolder(focus)?.bindingAdapterPosition} selected=${grid.selectedPosition}/${lane?.selectedPosition}, focus=$focus")
             assertEquals("focused $focus", row, actual)
             assertTrue(focus is CinemaShelfCardView)
             assertEquals(column, lane?.findContainingViewHolder(focus)?.bindingAdapterPosition)

@@ -33,9 +33,10 @@ import org.videolan.television.metadata.PosterSearchStatus
 import org.videolan.television.metadata.PosterSource
 import org.videolan.vlc.R as SharedR
 import org.videolan.vlc.gui.TvModalDialog
-import org.videolan.vlc.gui.applyTvModalAction
+import org.videolan.vlc.gui.tv.infuse.tvPalette
+import org.videolan.vlc.gui.TV_MODAL_ACTION_GAP_DP
+import org.videolan.vlc.gui.applyTvModalButton
 import org.videolan.vlc.gui.applyTvModalGroup
-import org.videolan.vlc.gui.applyTvModalInput
 import org.videolan.vlc.gui.applyTvModalRow
 import org.videolan.vlc.gui.tvModalRowInk
 import org.videolan.vlc.util.ContextOption
@@ -97,7 +98,6 @@ internal class TvPosterMatchDialog(
         setText(parsed.title.ifBlank { media.vlc.title.orEmpty() })
         selectAll()
         imeOptions = EditorInfo.IME_ACTION_SEARCH
-        applyTvModalInput()
         setOnEditorActionListener { _, action, _ ->
             if (action != EditorInfo.IME_ACTION_SEARCH) false else {
                 runSearch()
@@ -122,7 +122,7 @@ internal class TvPosterMatchDialog(
     }
     private val spinner = ProgressBar(context).apply {
         isFocusable = false
-        indeterminateTintList = ColorStateList.valueOf(CinemaStyle.Accent)
+        indeterminateTintList = ColorStateList.valueOf(context.tvPalette.ink(CinemaStyle.Accent))
     }
     private val statusRow = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
@@ -141,11 +141,11 @@ internal class TvPosterMatchDialog(
             clipToPadding = false
             setPaddingRelative(context.dp(10), 0, context.dp(10), 0)
             for (button in listOf(searchButton, clear, cancelSearch, close)) {
-                button.applyTvModalAction()
+                button.applyTvModalButton()
                 button.maxLines = 2
                 button.setPaddingRelative(context.dp(8), 0, context.dp(8), 0)
                 addView(button, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
-                    if (button !== searchButton) marginStart = context.dp(10)
+                    if (button !== searchButton) marginStart = context.dp(TV_MODAL_ACTION_GAP_DP)
                 })
             }
         }
@@ -276,7 +276,7 @@ private class PosterCandidateGrid(
 ) : CinemaVerticalView<PosterCandidate>(context, { "${it.source}:${it.id}" }, { old, new -> old == new }) {
     init {
         applyTvModalGroup()
-        setPaddingRelative(context.dp(8), context.dp(6), context.dp(8), context.dp(6))
+        setPaddingRelative(context.dp(10), context.dp(8), context.dp(10), context.dp(8))
     }
 
     override fun viewType(item: PosterCandidate) = 0
@@ -320,7 +320,7 @@ private class PosterCandidateGrid(
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         listOf(title, year, source, plot).forEach { label ->
             label.isDuplicateParentStateEnabled = true
-            label.setTextColor(tvModalRowInk(label.currentTextColor))
+            label.setTextColor(label.context.tvModalRowInk(label.currentTextColor))
         }
         return CandidateHolder(row, image, title, year, source, plot)
     }

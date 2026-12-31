@@ -44,6 +44,7 @@ import org.videolan.vlc.R
 import org.videolan.vlc.databinding.BookmarkItemBinding
 import org.videolan.vlc.gui.DiffUtilAdapter
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.view.TvPlayerDrawerRow
 import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.gui.view.drawerRowChrome
@@ -60,14 +61,16 @@ class BookmarkAdapter(val bookmarkManager: IBookmarkManager, private val useTvCh
         val more = ImageView(context).apply {
             drawerRowChrome()
             setImageResource(R.drawable.ic_more)
-            imageTintList = InfuseSurfaceDrawables.controlText()
+            imageTintList = InfuseSurfaceDrawables.controlText(context)
             contentDescription = context.getString(R.string.more_actions)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
         }
         val container = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = context.drawerPx(6)
+                bottomMargin = context.drawerPx(InfuseTokens.MENU_ROW_GAP_DP)
             }
             addView(row, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(more, LinearLayout.LayoutParams(context.drawerPx(44), context.drawerPx(44)).apply {

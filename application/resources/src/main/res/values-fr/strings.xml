@@ -1206,9 +1206,9 @@
         <item quantity="other">Ces éléments se trouvent déjà dans la liste de lecture « %s ».</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 des éléments sélectionnés se trouve déjà dans la liste de lecture « %s ».</item>
-        <item quantity="many">%d des éléments sélectionnés se trouvent déjà dans la liste de lecture « %s ».</item>
-        <item quantity="other">%d des éléments sélectionnés se trouvent déjà dans la liste de lecture « %s ».</item>
+        <item quantity="one">%1$d des éléments sélectionnés se trouve déjà dans la liste de lecture « %2$s ».</item>
+        <item quantity="many">%1$d des éléments sélectionnés se trouvent déjà dans la liste de lecture « %2$s ».</item>
+        <item quantity="other">%1$d des éléments sélectionnés se trouvent déjà dans la liste de lecture « %2$s ».</item>
     </plurals>
     <string name="official_website">Site officiel</string>
     <string name="view_online">Voir en ligne</string>

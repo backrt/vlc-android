@@ -31,6 +31,8 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.children
 import org.videolan.libvlc.util.AndroidUtil
 import org.videolan.resources.AndroidDevices
+import org.videolan.resources.AppContextProvider
+import org.videolan.resources.util.hasRemoteAccessWebApp
 import org.videolan.tools.AUDIO_DUCKING
 import org.videolan.tools.BROWSER_SHOW_HIDDEN_FILES
 import org.videolan.tools.KEY_AOUT
@@ -89,7 +91,7 @@ object PreferenceVisibilityManager {
         KEY_AUDIO_TASK_REMOVED, "casting_category", "android_auto_category", SCREEN_ORIENTATION, -> !forTv
         //only on TV
         TV_FOLDERS_FIRST, BROWSER_SHOW_HIDDEN_FILES, PLAYLIST_MODE_VIDEO, PLAYLIST_MODE_AUDIO, KEY_REMOTE_ACCESS_INFO -> forTv
-        KEY_SHOW_UPDATE -> !forTv && BuildConfig.DEBUG
+        KEY_SHOW_UPDATE, "nightly_install" -> !forTv && BuildConfig.DEBUG
         KEY_VIDEO_APP_SWITCH -> !forTv || AndroidDevices.hasPiP
         AUDIO_DUCKING -> !AndroidUtil.isOOrLater
         POPUP_FORCE_LEGACY -> AndroidDevices.pipAllowed
@@ -102,7 +104,7 @@ object PreferenceVisibilityManager {
         // Hidden on purpose since its introduction (0647a93c0f)
         KEY_SUBTITLES_OUTLINE_SIZE -> false
         "optional_features" -> FeatureFlag.entries.isNotEmpty()
-        "remote_access_category" -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1
+        "remote_access_category" -> AppContextProvider.appContext.hasRemoteAccessWebApp()
         "permissions_title", "permissions" -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1
         else -> true
     }

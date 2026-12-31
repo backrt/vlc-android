@@ -40,6 +40,7 @@ import org.videolan.moviepedia.database.models.getYear
 import org.videolan.moviepedia.database.models.subtitle
 import org.videolan.moviepedia.database.models.tvEpisodeSubtitle
 import org.videolan.moviepedia.repository.MediaMetadataRepository
+import org.videolan.resources.AppContextProvider
 import org.videolan.resources.CONTENT_EPISODE
 import org.videolan.resources.CONTENT_RESUME
 import org.videolan.tools.Settings
@@ -47,7 +48,20 @@ import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.R
 import org.videolan.vlc.getFileUri
 import org.videolan.vlc.util.ThumbnailsProvider
-import java.util.Locale
+
+// Walk code points so supplementary CJK characters and combining marks survive voice search.
+internal fun sanitizeTvQuery(query: String): String = buildString {
+    var index = 0
+    while (index < query.length) {
+        val codePoint = query.codePointAt(index)
+        index += Character.charCount(codePoint)
+        val type = Character.getType(codePoint).toByte()
+        if (codePoint == ' '.code || Character.isLetterOrDigit(codePoint) ||
+            type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK ||
+            type == Character.ENCLOSING_MARK || type == Character.LETTER_NUMBER || type == Character.OTHER_NUMBER
+        ) appendCodePoint(codePoint)
+    }
+}.trim().lowercase(AppContextProvider.effectiveLocale)
 
 class TVSearchProvider : ContentProvider() {
     override fun insert(uri: Uri, values: ContentValues?): Uri? =
@@ -56,17 +70,18 @@ class TVSearchProvider : ContentProvider() {
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor? {
         return if (uri.pathSegments.firstOrNull() == "search") {
             selectionArgs?.firstOrNull()?.let { query ->
-                if (BuildConfig.DEBUG) Log.d(this::class.java.simpleName, "Voice search for ${query.replace(Regex("[^A-Za-z0-9 ]"), "")}")
+                val sanitizedQuery = sanitizeTvQuery(query)
+                if (BuildConfig.DEBUG) Log.d(this::class.java.simpleName, "Voice search for $sanitizedQuery")
                 val medialibrary = Medialibrary.getInstance()
                 val columns = arrayOf(BaseColumns._ID, SearchManager.SUGGEST_COLUMN_INTENT_DATA_ID, SearchManager.SUGGEST_COLUMN_TEXT_1, SearchManager.SUGGEST_COLUMN_TEXT_2, SearchManager.SUGGEST_COLUMN_RESULT_CARD_IMAGE, SearchManager.SUGGEST_COLUMN_PRODUCTION_YEAR, SearchManager.SUGGEST_COLUMN_DURATION)
 
                 val matrixCursor = MatrixCursor(columns)
 
-                val sanitizedQuery = query.replace(Regex("[^A-Za-z0-9 ]"), "").lowercase(Locale.getDefault())
+                if (sanitizedQuery.isEmpty()) return@let matrixCursor
 
                 val mlIds = ArrayList<Long>()
                 //Moviepedia
-                context?.let { context ->
+                AppContextProvider.appContext.let { context ->
                     if (BuildConfig.DEBUG) Log.d(this::class.java.simpleName, "Looking for '${"%$sanitizedQuery%".replace(" ", "%")}' in moviepedia")
                     val mediaMetadataRepository = MediaMetadataRepository.getInstance(context)
                     val mediaMetadatas = mediaMetadataRepository.searchMedia("%$sanitizedQuery%".replace(" ", "%"))

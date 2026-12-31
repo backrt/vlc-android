@@ -96,7 +96,7 @@
         <item quantity="one">Delete %1$d selected file?</item>
         <item quantity="other">Delete %1$d selected files?</item>
     </plurals>
-    <string name="confirm_delete_folders_and_files">Delete the selected folders and files?</string>
+    <string name="confirm_delete_folders_and_files">Delete the selected folders (%1$d) and files (%2$d)?</string>
     <string name="confirm_delete_playlist">Delete playlist \'%1$s\'?</string>
     <string name="ringtone_set">The file \'%1$s\' was set as the ringtone.</string>
     <string name="ringtone_error">An error occurred while setting the ringtone.</string>
@@ -1231,8 +1231,8 @@
         <item quantity="other">These items are already in \"%s\" playlist.</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 of the selected items is already in \"%s\" playlist.</item>
-        <item quantity="other">%d of the selected items are already in \"%s\" playlist.</item>
+        <item quantity="one">%1$d of the selected items is already in \"%2$s\" playlist.</item>
+        <item quantity="other">%1$d of the selected items are already in \"%2$s\" playlist.</item>
     </plurals>
     <string name="official_website">Official website</string>
     <string name="view_online">View online</string>

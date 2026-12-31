@@ -69,6 +69,9 @@ class EqualizerViewModel(context: Context, private val equalizerRepository: Equa
     var bandCount = -1
     var lastSaveToHistoryFrom = -2
     val settings = Settings.getInstance(context)
+    var tvSnapBands: Boolean
+        get() = settings.getBoolean(KEY_TV_SNAP_BANDS, false)
+        set(value) = settings.edit { putBoolean(KEY_TV_SNAP_BANDS, value) }
     var needForceRefresh = false
     var presetToDelete:EqualizerWithBands? = null
     private var oldEqualizer: EqualizerWithBands? = null
@@ -338,6 +341,7 @@ class EqualizerViewModel(context: Context, private val equalizerRepository: Equa
     }
 
     companion object {
+        private const val KEY_TV_SNAP_BANDS = "tv_equalizer_snap_bands"
         val currentEqualizerIdLive = MutableLiveData<Long>().apply { value = -1L }
 
     }

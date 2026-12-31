@@ -1184,8 +1184,8 @@
         <item quantity="other">St’elementi sò dighjà in a lista di lettura « %s ».</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 trà l’elementi selezziunati hè dighjà in a lista di lettura « %s ».</item>
-        <item quantity="other">%d trà l’elementi selezziunati sò dighjà in a lista di lettura « %s ».</item>
+        <item quantity="one">%1$d trà l’elementi selezziunati hè dighjà in a lista di lettura « %2$s ».</item>
+        <item quantity="other">%1$d trà l’elementi selezziunati sò dighjà in a lista di lettura « %2$s ».</item>
     </plurals>
     <string name="official_website">Situ web ufficiale</string>
     <string name="view_online">Vede in linea</string>

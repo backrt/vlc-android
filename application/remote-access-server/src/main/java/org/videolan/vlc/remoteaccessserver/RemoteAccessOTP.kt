@@ -24,8 +24,11 @@
 
 package org.videolan.vlc.remoteaccessserver
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationManagerCompat
+import org.videolan.resources.AppContextProvider
 import org.videolan.resources.NotificationIds
 import org.videolan.vlc.gui.helpers.NotificationHelper
 import org.videolan.vlc.remoteaccessserver.ssl.SecretGenerator
@@ -60,6 +63,7 @@ object RemoteAccessOTP {
      * @param saltedCode the sha256 of the code + challenge to verify
      * @return true if the code is valid
      */
+    @Synchronized
     fun verifyCode(appContext: Context, saltedCode: String): Boolean {
         codes.forEach {
             if (CypherUtils.hash(it.code + it.challenge) == saltedCode && System.currentTimeMillis() < it.expiration) {
@@ -79,6 +83,7 @@ object RemoteAccessOTP {
      * @param appContext the app context used to manage the notification
      * @return the first valid code or a new one if none is found
      */
+    @Synchronized
     fun getFirstValidCode(appContext: Context): OTPCode {
         val toRemove = ArrayList<Int>()
         codes.forEachIndexed() { index, code ->
@@ -91,11 +96,26 @@ object RemoteAccessOTP {
             codes.removeAt(it)
         }
         val code = generateOTPCode()
-        val notification = NotificationHelper.createRemoteAccessOtpNotification(appContext, code.code)
+        val notification = NotificationHelper.createRemoteAccessOtpNotification(AppContextProvider.appContext, code.code)
         with(NotificationManagerCompat.from(appContext)) {
             notify(NotificationIds.REMOTE_ACCESS_OTP.id, notification)
         }
         return code
+    }
+
+    // Serialize with issue/verify/cancel so a locale refresh cannot republish a consumed code.
+    @Synchronized
+    internal fun refreshNotification() {
+        val code = codes.firstOrNull { System.currentTimeMillis() < it.expiration } ?: return
+        val ctx = AppContextProvider.appContext
+        val manager = ctx.getSystemService(NotificationManager::class.java) ?: return
+        val id = NotificationIds.REMOTE_ACCESS_OTP.id
+        val notification = NotificationHelper.createRemoteAccessOtpNotification(ctx, code.code)
+        val previous = manager.activeNotifications.firstOrNull { it.id == id && it.tag == null } ?: return
+        if (System.currentTimeMillis() >= code.expiration) return
+        notification.`when` = previous.notification.`when`
+        notification.flags = notification.flags or Notification.FLAG_ONLY_ALERT_ONCE
+        manager.notify(id, notification)
     }
 
     /**
@@ -103,6 +123,7 @@ object RemoteAccessOTP {
      *
      * @param challenge
      */
+    @Synchronized
     fun removeCodeWithChallenge(challenge: String) {
         codes.remove(codes.find { challenge == it.challenge })
     }
@@ -112,6 +133,7 @@ object RemoteAccessOTP {
      *
      * @param code the code to remove
      */
+    @Synchronized
     fun removeCode(appContext: Context, code: String) {
         codes.remove(codes.find { code == it.code })
         with(NotificationManagerCompat.from(appContext)) {
@@ -120,9 +142,9 @@ object RemoteAccessOTP {
     }
 
     suspend fun removeAllCodes(appContext: Context) {
-        codes.clear()
-        with(NotificationManagerCompat.from(appContext)) {
-            cancel(NotificationIds.REMOTE_ACCESS_OTP.id)
+        synchronized(this) {
+            codes.clear()
+            NotificationManagerCompat.from(appContext).cancel(NotificationIds.REMOTE_ACCESS_OTP.id)
         }
         RemoteAccessUtils.otpFlow.emit(null)
     }

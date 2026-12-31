@@ -32,6 +32,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.BadParcelableException
 import android.os.Build
 import android.os.Bundle
 import android.util.DisplayMetrics
@@ -129,15 +130,22 @@ class MiniPlayerAppWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        log(-1, WidgetLogType.INFO, "onReceive: ${intent.action}")
-        val action = intent.action
+        val action = intent.action ?: return
+        if (action !in updateActions) {
+            // AppWidgetProvider handles system lifecycle broadcasts, including onUpdate.
+            super.onReceive(context, intent)
+            return
+        }
+        val extraId = try {
+            intent.getIntExtra("ID", -1)
+        } catch (_: BadParcelableException) {
+            return
+        }
+        log(-1, WidgetLogType.INFO, "onReceive: $action")
         val partial = ACTION_WIDGET_INIT != action
-
         val widgetRepository = getWidgetRepository(context)
 
         AppScope.launch {
-            val extraId = intent.getIntExtra("ID", -1)
             if (extraId == -1)
                 widgetRepository.getAllWidgets().forEach {
                     if (it.widgetId != 0) applyUpdate(context, layoutWidget(context, it.widgetId, intent), partial, it.widgetId)
@@ -146,14 +154,6 @@ class MiniPlayerAppWidgetProvider : AppWidgetProvider() {
                 if (it.widgetId != 0) applyUpdate(context, layoutWidget(context, it.widgetId, intent), partial, it.widgetId)
             }
         }
-
-
-        if (action == null || !action.startsWith(VLCAppWidgetProvider.ACTION_WIDGET_PREFIX)) {
-            super.onReceive(context, intent)
-            return
-        }
-
-
     }
 
     /**
@@ -585,8 +585,9 @@ class MiniPlayerAppWidgetProvider : AppWidgetProvider() {
         val ACTION_WIDGET_PREFIX = "widget.mini.".buildPkgString()
         val ACTION_WIDGET_INIT = ACTION_WIDGET_PREFIX + "INIT"
         val ACTION_WIDGET_UPDATE = ACTION_WIDGET_PREFIX + "UPDATE"
-
+        val ACTION_WIDGET_UPDATE_COVER = ACTION_WIDGET_PREFIX + "UPDATE_COVER"
         val ACTION_WIDGET_UPDATE_POSITION = ACTION_WIDGET_PREFIX + "UPDATE_POSITION"
+        private val updateActions = setOf(ACTION_WIDGET_INIT, ACTION_WIDGET_UPDATE, ACTION_WIDGET_UPDATE_COVER, ACTION_WIDGET_UPDATE_POSITION)
         val ACTION_WIDGET_ENABLED = ACTION_WIDGET_PREFIX + "ENABLED"
         val ACTION_WIDGET_DISABLED = ACTION_WIDGET_PREFIX + "DISABLED"
     }

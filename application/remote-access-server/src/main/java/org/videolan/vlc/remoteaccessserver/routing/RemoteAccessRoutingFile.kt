@@ -65,7 +65,6 @@ import org.videolan.tools.REMOTE_ACCESS_LOGS
 import org.videolan.tools.REMOTE_ACCESS_NETWORK_BROWSER_CONTENT
 import org.videolan.tools.REMOTE_ACCESS_PLAYBACK_CONTROL
 import org.videolan.tools.livedata.LiveDataset
-import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.helpers.FeedbackUtil
 import org.videolan.vlc.providers.FileBrowserProvider
@@ -234,20 +233,19 @@ fun Route.authenticatedFileRouting(appContext: Context, scope: CoroutineScope, s
         }
 
         //Zip needed files
-        if (File(logcatZipPath).exists() || File(dbPath).exists()) {
+        if ((includeLogs && File(logcatZipPath).exists()) || (includeML && File(dbPath).exists())) {
             zipFile = "feedback_report.zip"
             val dbZipPath = "$externalPath/$zipFile"
             val filesToZip = mutableListOf<String>()
-            if (File(logcatZipPath).exists()) filesToZip.add(logcatZipPath)
-            if (File(dbPath).exists()) filesToZip.add(dbPath)
+            if (includeLogs && File(logcatZipPath).exists()) filesToZip.add(logcatZipPath)
+            if (includeML && File(dbPath).exists()) filesToZip.add(dbPath)
             FileUtils.zip(filesToZip.toTypedArray(), dbZipPath)
             filesToZip.forEach { FileUtils.deleteFile(it) }
         }
 
         val completeMessage = "$message\r\n\r\n${FeedbackUtil.generateUsefulInfo(appContext)}"
 
-        val mail = if (feedbackType == 3 && BuildConfig.BETA) FeedbackUtil.SupportType.CRASH_REPORT_EMAIL.email else FeedbackUtil.SupportType.SUPPORT_EMAIL.email
-        val result = RemoteAccessServer.FeedbackResult(mail, FeedbackUtil.generateSubject(subject, feedbackType), completeMessage, zipFile)
+        val result = RemoteAccessServer.FeedbackResult("", FeedbackUtil.generateSubject(subject, feedbackType), completeMessage, zipFile)
 
         call.respondJson(convertToJson(result))
     }
@@ -259,9 +257,10 @@ fun Route.authenticatedFileRouting(appContext: Context, scope: CoroutineScope, s
         }
 
         val logs = buildString {
+            val format = currentDateFormat()
             formParameters?.forEach { s, strings ->
                 if (s.contains("[time]"))
-                    append(format.get()?.format(strings[0].toLong()))
+                    append(format.format(strings[0].toLong()))
                 else if (s.contains("[level]")) {
                     append(" - ")
                     append(strings[0])

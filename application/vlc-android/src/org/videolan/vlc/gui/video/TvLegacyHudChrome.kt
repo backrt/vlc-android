@@ -13,8 +13,11 @@ import org.videolan.vlc.databinding.PlayerHudRightBinding
 import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.TvFocusRingController
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.view.drawerPx
+import org.videolan.vlc.gui.view.insetTvDrawerRows
 
 internal const val TvLegacyHudSafeInset = 48
 
@@ -29,7 +32,7 @@ internal fun PlayerHudBinding.applyTvLegacyChrome(addMarker: Button) {
     abRepeatStop.setImageResource(R.drawable.ic_abrepeat_reset_audio)
     abRepeatStop.setContentDescription(context.getString(R.string.ab_repeat_stop))
     fastSeekWarning.setImageResource(R.drawable.ic_warning_small)
-    fastSeekWarning.imageTintList = ColorStateList.valueOf(context.getColor(R.color.tv_player_danger))
+    fastSeekWarning.imageTintList = InfuseSurfaceDrawables.controlText(context.getColor(R.color.tv_player_danger))
     fastSeekWarning.setContentDescription(context.getString(R.string.ab_repeat_fastseek_warning))
     abRepeatContainer.background = InfuseSurfaceDrawables(context).playbackPanel()
     val markerTint = ColorStateList.valueOf(InfuseTokens.FOCUS_WHITE)
@@ -49,18 +52,15 @@ internal fun PlayerHudBinding.applyTvLegacyChrome(addMarker: Button) {
             else leftToRight = ConstraintLayout.LayoutParams.UNSET
         }
     }
-    playerOverlayRewindText.setTextColor(context.getColor(R.color.tv_player_text))
-    playerOverlayForwardText.setTextColor(context.getColor(R.color.tv_player_text))
-    with(playerOverlaySeekbar) {
-        progressDrawable = context.getDrawable(R.drawable.tv_player_legacy_seek_track)
-        thumb = context.getDrawable(R.drawable.tv_player_legacy_seek_thumb)
-        thumbTintList = null
-        progressTintList = null
-        background = null
-        minimumHeight = context.drawerPx(28)
-        if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
-        foreground = null
+    val jumpLabelInk = InfuseSurfaceDrawables.controlText(context)
+    playerOverlayRewindText.setTextColor(jumpLabelInk)
+    playerOverlayForwardText.setTextColor(jumpLabelInk)
+    (playerOverlaySeekbar.parent as ViewGroup).apply {
+        clipChildren = false
+        clipToPadding = false
     }
+    playerOverlaySeekbar.styleTvPlaybackTimeline()
+    playerOverlaySeekbar.layoutParams = playerOverlaySeekbar.layoutParams.apply { height = context.drawerPx(36) }
 }
 
 internal fun PlayerHudRightBinding.applyTvLegacyChrome() {
@@ -72,10 +72,14 @@ internal fun PlayerHudRightBinding.applyTvLegacyChrome() {
     clock.textSize = 22f
     playerOverlayTitleWarning.applyTvHudPill()
     playerOverlayTitleWarning.isFocusable = true
+    (orientationQuickAction.parent as ViewGroup).insetTvDrawerRows(horizontalDp = 16)
     for (chip in listOf(orientationQuickAction, playbackSpeedQuickAction, sleepQuickAction,
         spuDelayQuickAction, audioDelayQuickAction)) {
-        chip.chipBackgroundColor = InfuseSurfaceDrawables.controlText(Color.TRANSPARENT, Color.WHITE)
+        chip.chipBackgroundColor = InfuseSurfaceDrawables.controlText(
+            Color.TRANSPARENT, InfuseTokens.FOCUS_SURFACE, chip.context.tvPalette.disabledSurface,
+        )
         chip.chipStrokeWidth = 0f
+        TvFocusRingController.radius(chip, chip.context.drawerPx(999).toFloat())
         chip.setTextColor(InfuseSurfaceDrawables.controlText(TvHudControlInk))
         chip.chipIconTint = InfuseSurfaceDrawables.controlText(TvHudControlInk)
         chip.onFocusChangeListener = View.OnFocusChangeListener { view, focused ->

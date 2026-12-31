@@ -1,7 +1,12 @@
 package org.videolan.television.ui
 
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.TvThemeManager
+import org.videolan.vlc.gui.tv.infuse.TvThemePalette
+import org.videolan.vlc.gui.tv.infuse.TvThemeHost
 import android.app.Application
 import android.content.ComponentCallbacks
+import android.content.SharedPreferences
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
@@ -12,12 +17,46 @@ import androidx.appcompat.app.AppCompatActivity
 import me.jessyan.autosize.AutoSize
 import me.jessyan.autosize.AutoSizeConfig
 import me.jessyan.autosize.internal.CustomAdapt
+import org.videolan.resources.AppContextProvider
+import org.videolan.resources.observeAppLocale
+import org.videolan.tools.applyLocale
 
 private const val TV_DESIGN_WIDTH_DP = 960
 private const val TV_DESIGN_HEIGHT_DP = 540
 
 /** Shared by the TV Activity entry points, independently of the media and dialog lifecycle. */
-abstract class TvAutoSizeActivity : AppCompatActivity(), CustomAdapt {
+abstract class TvAutoSizeActivity : AppCompatActivity(), CustomAdapt, TvThemeHost {
+    private val localeVersion = AppContextProvider.localeVersion
+    final override var tvPalette = TvThemePalette.DARK
+        private set
+    private val themeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == TvThemeManager.KEY || key == null) refreshTheme()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        TvThemeManager.preferences(this).registerOnSharedPreferenceChangeListener(themeListener)
+        // Stopped activities keep their saved navigation state until they become visible again.
+        refreshTheme()
+    }
+
+    override fun onStop() {
+        TvThemeManager.preferences(this).unregisterOnSharedPreferenceChangeListener(themeListener)
+        super.onStop()
+    }
+
+    private fun refreshTheme() {
+        val next = TvThemeManager.savedPalette(this)
+        if (next === tvPalette || isFinishing || isDestroyed) return
+        tvPalette = next
+        updateCanvas()
+        onTvThemeChanged()
+    }
+
+    protected open fun onAppLocaleChanged() = recreate()
+
+    protected open fun onTvThemeChanged() = recreate()
+
     private val displayPixels = Point()
     private var sizingReady = false
     private var converting = false
@@ -48,7 +87,14 @@ abstract class TvAutoSizeActivity : AppCompatActivity(), CustomAdapt {
             }
         }
         updateDisplaySize()
+        tvPalette = TvThemeManager.savedPalette(this)
         super.onCreate(savedInstanceState)
+        observeAppLocale(localeVersion, ::onAppLocaleChanged)
+        updateCanvas()
+    }
+
+    private fun updateCanvas() {
+        window.setBackgroundDrawable(InfuseSurfaceDrawables(this).canvas())
     }
 
     override fun getResources(): Resources {
@@ -80,6 +126,7 @@ abstract class TvAutoSizeActivity : AppCompatActivity(), CustomAdapt {
             return
         }
         val adapted = Configuration(newConfig).apply {
+            applyLocale(AppContextProvider.effectiveLocale)
             densityDpi = resources.displayMetrics.densityDpi
             screenWidthDp = adaptedWidth
             screenHeightDp = adaptedHeight
@@ -99,7 +146,9 @@ abstract class TvAutoSizeActivity : AppCompatActivity(), CustomAdapt {
     }
 }
 
-private fun Context.withTvResourceConfiguration(): Context = createConfigurationContext(Configuration().apply {
+// Applying two successive overrides can discard the first configuration on Android 9.
+internal fun Context.withTvResourceConfiguration(): Context = createConfigurationContext(Configuration().apply {
+    applyLocale(AppContextProvider.effectiveLocale)
     screenWidthDp = TV_DESIGN_WIDTH_DP
     screenHeightDp = TV_DESIGN_HEIGHT_DP
     fontScale = 1f

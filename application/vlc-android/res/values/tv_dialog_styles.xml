@@ -20,7 +20,7 @@
         <item name="android:textColorSecondary">@color/tv_player_text_muted</item>
         <item name="font_default">@color/tv_player_text</item>
         <item name="font_light">@color/tv_player_text_muted</item>
-        <item name="font_disabled">@color/tv_player_text_weak</item>
+        <item name="font_disabled">@color/tv_player_text_disabled</item>
         <item name="font_audio_light">@color/tv_player_text_muted</item>
         <item name="list_title">@color/tv_player_text</item>
         <item name="list_subtitle">@color/tv_player_text_muted</item>
@@ -55,7 +55,7 @@
     <style name="Theme.CineVault.Tv.BottomSheet">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsFloating">false</item>
-        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowAnimationStyle">@style/Animation.AppCompat.Dialog</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@color/black_transparent_80</item>
@@ -92,6 +92,31 @@
         <item name="android:windowAnimationStyle">@style/Animation.AppCompat.Dialog</item>
         <item name="android:windowSoftInputMode">stateAlwaysHidden|adjustResize</item>
     </style>
+    <!-- Applied only to TV dialog content after the density override. -->
+    <style name="ThemeOverlay.CineVault.Tv.LightDialog" parent="">
+        <item name="colorPrimary">#0071E3</item>
+        <item name="colorSecondary">#0071E3</item>
+        <item name="colorAccent">#0071E3</item>
+        <item name="android:colorAccent">#0071E3</item>
+        <item name="colorControlActivated">#0071E3</item>
+        <item name="colorControlNormal">#475569</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#0F172A</item>
+        <item name="android:textColorPrimary">#0F172A</item>
+        <item name="android:textColorSecondary">#475569</item>
+        <item name="font_default">#0F172A</item>
+        <item name="font_light">#475569</item>
+        <item name="font_disabled">#94A3B8</item>
+        <item name="font_audio_light">#475569</item>
+        <item name="list_title">#0F172A</item>
+        <item name="list_subtitle">#475569</item>
+        <item name="background_default">#FFFFFF</item>
+        <item name="background_default_darker">#F7F9FC</item>
+        <item name="card_background">#FFFFFF</item>
+        <item name="card_border">#180F172A</item>
+        <item name="default_separator">#180F172A</item>
+        <item name="colorError">#AE243D</item>
+    </style>
     <style name="Theme.VLC.Player.Tv" parent="Theme.VLC.Player">
         <item name="alertDialogTheme">@style/ThemeOverlay.CineVault.Tv.Alert</item>
         <item name="android:alertDialogTheme">@style/Theme.CineVault.Tv.PlatformAlert</item>
@@ -114,13 +139,15 @@
     </style>
 
     <style name="ThemeOverlay.CineVault.Tv.Alert" parent="ThemeOverlay.AppCompat.Dialog.Alert">
-        <item name="android:windowBackground">@drawable/tv_infuse_modal_panel</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
         <item name="buttonBarPositiveButtonStyle">@style/CineVault.Tv.AlertButton</item>
         <item name="buttonBarNegativeButtonStyle">@style/CineVault.Tv.AlertButton</item>
         <item name="buttonBarNeutralButtonStyle">@style/CineVault.Tv.AlertButton</item>
     </style>
     <style name="Theme.CineVault.Tv.PlatformAlert" parent="android:style/Theme.Material.Dialog.Alert">
-        <item name="android:windowBackground">@drawable/tv_infuse_modal_panel</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
         <item name="android:buttonBarPositiveButtonStyle">@style/CineVault.Tv.AlertButton</item>
         <item name="android:buttonBarNegativeButtonStyle">@style/CineVault.Tv.AlertButton</item>
         <item name="android:buttonBarNeutralButtonStyle">@style/CineVault.Tv.AlertButton</item>

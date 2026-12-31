@@ -55,7 +55,7 @@
             <LinearLayout
                     android:id="@+id/linearLayout2"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginStart="16dp"
                     android:layout_marginTop="8dp"
                     android:layout_marginEnd="16dp"
@@ -69,7 +69,7 @@
                 <TextView
                         android:id="@+id/tim_pic_1"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_height="44dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -82,7 +82,7 @@
                 <TextView
                         android:id="@+id/tim_pic_2"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_height="44dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -94,7 +94,7 @@
                 <TextView
                         android:id="@+id/tim_pic_3"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_height="44dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -108,7 +108,7 @@
             <LinearLayout
                     android:id="@+id/linearLayout3"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginStart="16dp"
                     android:layout_marginTop="8dp"
                     android:layout_marginEnd="16dp"
@@ -122,7 +122,7 @@
                 <TextView
                         android:id="@+id/tim_pic_4"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_height="44dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -134,7 +134,7 @@
                 <TextView
                         android:id="@+id/tim_pic_5"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_height="44dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -146,7 +146,7 @@
                 <TextView
                         android:id="@+id/tim_pic_6"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_height="44dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -160,7 +160,7 @@
             <LinearLayout
                     android:id="@+id/linearLayout4"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginStart="16dp"
                     android:layout_marginTop="8dp"
                     android:layout_marginEnd="16dp"
@@ -174,7 +174,7 @@
                 <TextView
                         android:id="@+id/tim_pic_7"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_height="44dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -186,7 +186,7 @@
                 <TextView
                         android:id="@+id/tim_pic_8"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_height="44dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -198,7 +198,7 @@
                 <TextView
                         android:id="@+id/tim_pic_9"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_height="44dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -212,7 +212,7 @@
             <LinearLayout
                     android:id="@+id/linearLayout5"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginStart="16dp"
                     android:layout_marginEnd="16dp"
                     android:gravity="center_vertical"
@@ -225,7 +225,7 @@
                 <TextView
                         android:id="@+id/tim_pic_00"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_height="44dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -237,7 +237,7 @@
                 <TextView
                         android:id="@+id/tim_pic_0"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_height="44dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -249,7 +249,7 @@
                 <TextView
                         android:id="@+id/tim_pic_30"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_height="44dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"

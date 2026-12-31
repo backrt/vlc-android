@@ -71,10 +71,13 @@ class PosterScraperPreferences @Inject constructor(@ApplicationContext private v
                 val next = transform(current.settings)
                 val api = requireNotNull(posterHttpsBase(next.tmdbApiBase)).toString().trimEnd('/')
                 val images = requireNotNull(posterHttpsBase(next.tmdbImageBase)).toString().trimEnd('/')
-                preferences.edit().putBoolean("poster_local_sidecars", next.localSidecars)
-                    .putBoolean("poster_online_automatic", next.onlineAutomatic)
-                    .putBoolean("poster_wifi_only", next.wifiOnly)
-                    .putString("poster_tmdb_api_base", api).putString("poster_tmdb_image_base", images).apply()
+                // A mirror edit can overlap a switch click on the UI thread. Never write back
+                // unchanged booleans from the earlier snapshot over the user's newer choices.
+                val editor = preferences.edit()
+                if (next.localSidecars != current.settings.localSidecars) editor.putBoolean("poster_local_sidecars", next.localSidecars)
+                if (next.onlineAutomatic != current.settings.onlineAutomatic) editor.putBoolean("poster_online_automatic", next.onlineAutomatic)
+                if (next.wifiOnly != current.settings.wifiOnly) editor.putBoolean("poster_wifi_only", next.wifiOnly)
+                editor.putString("poster_tmdb_api_base", api).putString("poster_tmdb_image_base", images).apply()
                 next.copy(tmdbApiBase = api, tmdbImageBase = images, hasTmdbCredentials = current.credentials.authorizedFor(posterHttpsBase(api)))
             }
         }

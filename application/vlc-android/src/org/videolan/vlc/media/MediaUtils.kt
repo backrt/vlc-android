@@ -41,8 +41,10 @@ import org.videolan.tools.localBroadcastManager
 import org.videolan.tools.markBidi
 import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.R
+import org.videolan.vlc.positiveMediaId
 import org.videolan.vlc.gui.AudioPlayerContainerActivity
 import org.videolan.vlc.gui.DialogActivity
+import org.videolan.vlc.gui.applyTvAlertFocus
 import org.videolan.vlc.gui.dialogs.SubtitleDownloaderDialogFragment
 import org.videolan.vlc.gui.helpers.UiTools
 import org.videolan.vlc.providers.medialibrary.FoldersProvider
@@ -437,10 +439,11 @@ object MediaUtils {
                 delay(300)
                 dialog = ProgressDialog.show(
                         context,
-                        "${context.applicationContext.getString(R.string.loading)}…",
-                        context.applicationContext.getString(R.string.please_wait), true)
+                        "${context.getString(R.string.loading)}…",
+                        context.getString(R.string.please_wait), true)
                 dialog.setCancelable(true)
                 dialog.setOnCancelListener { actor.trySend(Disconnect) }
+                dialog.applyTvAlertFocus()
             }
             actor.trySend(Connect)
         }
@@ -475,8 +478,8 @@ object MediaUtils {
                 context.localBroadcastManager.sendBroadcast(intent)
             }
             else -> { //Media from medialib
+                val longId = id.substringAfter("_").positiveMediaId() ?: return@launch
                 val mw = context.getFromMl {
-                    val longId = id.substringAfter("_").toLong()
                     when {
                         id.startsWith("album_") -> getAlbum(longId)
                         id.startsWith("artist_") -> getArtist(longId)

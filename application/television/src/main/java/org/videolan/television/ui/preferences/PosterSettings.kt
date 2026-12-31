@@ -13,6 +13,8 @@ internal object PosterSettingKey {
     const val ImageMirror = "poster_tmdb_image_base"
     const val Rescrape = "poster_action_rescrape"
     const val ClearCache = "poster_action_clear_cache"
+
+    fun isToggle(key: String) = key == Sidecars || key == Online || key == WifiOnly
 }
 
 internal fun posterSettingsItems(): List<SettingItem> = listOf(
@@ -28,20 +30,6 @@ internal fun posterSettingsItems(): List<SettingItem> = listOf(
     SettingItem.Action(PosterSettingKey.Rescrape, R.string.tv_poster_rescrape, R.string.tv_poster_rescrape_summary),
     SettingItem.Action(PosterSettingKey.ClearCache, R.string.tv_poster_clear_cache, R.string.tv_poster_clear_cache_summary),
 )
-
-internal fun PosterScraperSettings.posterToggle(key: String): Boolean? = when (key) {
-    PosterSettingKey.Sidecars -> localSidecars
-    PosterSettingKey.Online -> onlineAutomatic
-    PosterSettingKey.WifiOnly -> wifiOnly
-    else -> null
-}
-
-internal fun PosterScraperSettings.withPosterToggle(key: String, checked: Boolean): PosterScraperSettings = when (key) {
-    PosterSettingKey.Sidecars -> copy(localSidecars = checked)
-    PosterSettingKey.Online -> copy(onlineAutomatic = checked)
-    PosterSettingKey.WifiOnly -> copy(wifiOnly = checked)
-    else -> this
-}
 
 internal fun PosterScraperSettings.posterInputValue(key: String): String? = when (key) {
     PosterSettingKey.Credentials -> ""

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="tv_hud_paused">已暂停</string>
     <string name="tv_hud_audio">音轨</string>
     <string name="tv_hud_subtitles">字幕</string>
     <string name="tv_hud_aspect">画面</string>
@@ -28,8 +29,15 @@
     <string name="tv_infuse_audio">音频</string>
     <string name="tv_infuse_stats_switch">实时播放统计浮窗</string>
     <string name="tv_infuse_media_path">媒体路径</string>
-    <string name="tv_infuse_audio_delay">音频延迟 · %1$+d ms</string>
-    <string name="tv_infuse_sub_delay">字幕延迟 · %1$+d ms</string>
+    <string name="tv_infuse_track_details">轨道技术详情</string>
+    <string name="tv_infuse_audio_tracks">音频轨道</string>
+    <string name="tv_infuse_subtitle_tracks">字幕轨道</string>
+    <string name="tv_infuse_delay_value">%1$+d ms</string>
+    <string name="tv_infuse_audio_tools">音频工具</string>
+    <string name="tv_infuse_sync_calibration">同步校准</string>
+    <string name="tv_infuse_more_actions">更多操作</string>
+    <string name="tv_infuse_speed">播放倍速</string>
+    <string name="tv_infuse_playback_controls">播放控制</string>
     <string name="tv_infuse_delay_reset">归零</string>
     <string name="tv_infuse_delay_minus">−50 ms</string>
     <string name="tv_infuse_delay_plus">+50 ms</string>

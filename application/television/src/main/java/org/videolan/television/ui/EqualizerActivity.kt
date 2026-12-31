@@ -97,7 +97,7 @@ class EqualizerActivity : DefaultTvActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        screen = NativeEqualizerScreen(this)
+        screen = NativeEqualizerScreen(this, viewModel.tvSnapBands) { viewModel.tvSnapBands = it }
         screen.onEnable = { setEnabled(!enabled) }
         screen.onSelect = { id -> viewModel.currentEqualizerId = id }
         screen.onNew = { createPreset(fromScratch = true) }

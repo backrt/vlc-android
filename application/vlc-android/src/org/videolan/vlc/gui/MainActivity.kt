@@ -144,7 +144,7 @@ class MainActivity : ContentActivity(),
                     .setNegativeButton(R.string.no){ _, _ ->
                         settings.putSingle(KEY_SHOW_UPDATE, false)
                     }
-                    .show()
+                    .show().applyTvAlertFocus()
                 return@launch
             }
             AutoUpdate.checkUpdate(this@MainActivity.application) {url, date ->
@@ -172,7 +172,7 @@ class MainActivity : ContentActivity(),
                     .setNegativeButton(R.string.cancel) { _, _ ->
 
                     }
-                    .show()
+                    .show().applyTvAlertFocus()
 
             }
         }

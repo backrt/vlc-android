@@ -1193,8 +1193,8 @@
         <item quantity="other">Bu ögeler zaten \"%s\" oynatma listesinde var.</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">Seçilmiş ögelerin 1 tanesi zaten \"%s\" oynatma listesinde var.</item>
-        <item quantity="other">Seçilmiş ögelerin %d tanesi zaten \"%s\" oynatma listesinde var.</item>
+        <item quantity="one">Seçilmiş ögelerin 1 tanesi zaten \"%2$s\" oynatma listesinde var.</item>
+        <item quantity="other">Seçilmiş ögelerin %1$d tanesi zaten \"%2$s\" oynatma listesinde var.</item>
     </plurals>
     <string name="official_website">Resmi site</string>
     <string name="view_online">Çevrim içi görüntüle</string>

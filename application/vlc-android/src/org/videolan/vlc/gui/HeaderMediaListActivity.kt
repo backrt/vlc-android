@@ -360,6 +360,7 @@ open class HeaderMediaListActivity : AudioPlayerContainerActivity(), IEventsHand
         }
         val searchItem = menu.findItem(R.id.ml_menu_filter)
         searchView = searchItem.actionView as SearchView
+        if (Settings.showTvUi) searchView.applyTvSearchInput()
         searchView.queryHint = getString(R.string.search_in_list_hint)
         searchView.setOnQueryTextListener(this)
         val query = getFilterQuery()

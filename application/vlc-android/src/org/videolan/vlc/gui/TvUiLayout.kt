@@ -24,7 +24,7 @@ internal fun Activity.tvUiConfiguration(): Configuration {
 }
 
 internal fun Activity.tvUiContext(): Context =
-    ContextThemeWrapper(createConfigurationContext(tvUiConfiguration()), theme)
+    ContextThemeWrapper(this, theme).apply { applyOverrideConfiguration(this@tvUiContext.tvUiConfiguration()) }
 
 fun Activity.tvUiInflater(inflater: LayoutInflater = layoutInflater): LayoutInflater =
     inflater.cloneInContext(tvUiContext())

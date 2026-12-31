@@ -3,7 +3,8 @@
     android:paddingMode="stack">
     <item>
         <selector>
-            <item android:state_focused="true" android:drawable="@drawable/tv_glass_pill_focused" />
+            <item android:state_enabled="false" android:drawable="@drawable/tv_disabled_pill" />
+            <item android:state_focused="true" android:drawable="@drawable/tv_focus_glass_pill" />
             <item android:state_selected="true" android:drawable="@drawable/tv_glass_pill_accent" />
             <item android:state_pressed="true" android:drawable="@drawable/tv_glass_pill_accent" />
             <item android:drawable="@drawable/tv_glass_pill_normal" />

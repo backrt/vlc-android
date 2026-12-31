@@ -1192,8 +1192,8 @@
         <item quantity="other">Dessa objekt finns redan i spellistan \"%s\".</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 av de markerade objekten finns redan i spellistan \"%s\".</item>
-        <item quantity="other">%d av de markerade objekten finns redan i spellistan \"%s\".</item>
+        <item quantity="one">%1$d av de markerade objekten finns redan i spellistan \"%2$s\".</item>
+        <item quantity="other">%1$d av de markerade objekten finns redan i spellistan \"%2$s\".</item>
     </plurals>
     <string name="official_website">Officiell webbplats</string>
     <string name="view_online">Visa på internet</string>

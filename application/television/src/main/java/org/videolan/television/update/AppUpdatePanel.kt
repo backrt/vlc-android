@@ -1,8 +1,9 @@
 package org.videolan.television.update
 
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
-import org.videolan.vlc.gui.tv.infuse.InfuseRowAppearance
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.content.Context
 import android.graphics.Typeface
@@ -32,6 +33,7 @@ import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.R as SharedR
 import org.videolan.vlc.gui.view.TvEdgeBump
 import org.videolan.vlc.gui.view.TvEdgeDirection
+import org.videolan.resources.AppContextProvider
 import java.text.DateFormat
 import java.util.Date
 
@@ -62,9 +64,9 @@ internal class AppUpdatePanel(
         id = View.generateViewId()
         useCinemaFocus()
         onFocusChangeListener = OnFocusChangeListener { _, focused ->
-            noteText.setTextColor(InfuseRowAppearance.primary(focused))
+            noteText.setTextColor(if (focused) context.tvPalette.focusOuter else context.tvPalette.primary)
         }
-        styleInfuseControl(normalColor = 0, cornerDp = 14f, scale = 1.018f)
+        styleInfuseControl(normalColor = 0, cornerDp = 14f, scale = InfuseTokens.ROW_SCALE)
         setPaddingRelative(context.dp(10), context.dp(7), context.dp(10), context.dp(7))
         addView(noteText, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
@@ -93,10 +95,10 @@ internal class AppUpdatePanel(
     private val feedbackRow = horizontal()
     private var previousFocusState: Pair<Boolean, Boolean>? = null
     private var lastCheckTime = Long.MIN_VALUE
-    private val checkTimeFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+    private val checkTimeFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, AppContextProvider.effectiveLocale)
     private val card = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = InfuseSurfaceDrawables(context).groupedPanel()
+        styleInfusePanel()
         clipChildren = false
         clipToPadding = false
         val horizontal = context.dp(24)

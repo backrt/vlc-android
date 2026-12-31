@@ -147,12 +147,16 @@ class SecondaryActivity : ContentActivity(), IDialogManager {
     }
 
     private fun installTvStorageNavigation(content: View) {
-        findViewById<View>(R.id.coordinator).apply {
+        findViewById<CoordinatorLayout>(R.id.coordinator).apply {
+            clipChildren = false
+            clipToPadding = false
             background = InfuseSurfaceDrawables(context).canvas()
             setPaddingRelative(storagePx(TvStorageSafeInset), storagePx(28), storagePx(TvStorageSafeInset), 0)
         }
         val appBar = findViewById<AppBarLayout>(R.id.appbar)
         appBar.background = null
+        appBar.clipChildren = false
+        appBar.clipToPadding = false
         findViewById<View>(R.id.main_toolbar).visibility = View.GONE
         val rootTitle = getString(R.string.medialibrary_directories)
         val addDirectory: (() -> Unit)? = if (isOnboarding) null else {

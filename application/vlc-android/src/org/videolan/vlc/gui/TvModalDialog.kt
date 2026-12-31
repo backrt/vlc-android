@@ -3,21 +3,23 @@ package org.videolan.vlc.gui
 import org.videolan.vlc.gui.tv.glass.TvDialogBlurHelper
 import android.app.Activity
 import android.app.Dialog
-import android.content.Context
+import android.graphics.Rect
 import android.os.Bundle
-import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatDialog
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.video.VideoPlayerActivity
+import org.videolan.vlc.gui.view.clipTvScrollViewport
 import org.videolan.vlc.gui.view.drawerPx
 
 class TvModalDialog(private val activity: Activity, private val widthDp: Int) :
@@ -25,6 +27,7 @@ class TvModalDialog(private val activity: Activity, private val widthDp: Int) :
 
     private val contentContext = ContextThemeWrapper(context, R.style.Theme_CineVault_Tv_Modal).apply {
         applyOverrideConfiguration(activity.tvUiConfiguration())
+        if (activity.tvPalette.isLight) theme.applyStyle(R.style.ThemeOverlay_CineVault_Tv_LightDialog, true)
     }
 
     private var isCancelableByUser = true
@@ -33,8 +36,6 @@ class TvModalDialog(private val activity: Activity, private val widthDp: Int) :
         super.setCancelable(flag)
         isCancelableByUser = flag
     }
-
-    private val blurBackdrop get() = activity !is VideoPlayerActivity
 
     val contentInflater: LayoutInflater
         get() = LayoutInflater.from(context).cloneInContext(contentContext)
@@ -55,62 +56,70 @@ class TvModalDialog(private val activity: Activity, private val widthDp: Int) :
     }
 
     override fun setContentView(view: View) {
-        if (!blurBackdrop) {
-            super.setContentView(TvModalFrame(contentContext, widthDp, view))
-            return
-        }
+        view.applyTvDialogInk()
         val panel = FrameLayout(contentContext).apply {
             background = context.tvModalPanel()
             elevation = context.drawerPx(16).toFloat()
+            // Keep focus gutters inside the panel while bounding every embedded sheet to its corners.
+            clipToOutline = true
             clipChildren = false
             clipToPadding = false
             val inset = context.drawerPx(20)
             setPadding(inset, inset, inset, inset)
             addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        super.setContentView(TvDialogBlurHelper.modalFrame(activity, panel, widthDp) {
+        super.setContentView(TvDialogBlurHelper.modalFrame(activity, panel, widthDp, video = activity is VideoPlayerActivity) {
             if (isCancelableByUser) cancel()
         })
     }
 
     override fun onStart() {
         super.onStart()
-        if (blurBackdrop) TvDialogBlurHelper.applyWindow(window)
-        else window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        TvDialogBlurHelper.applyWindow(window)
     }
 }
 
-private class TvModalFrame(context: Context, private val widthDp: Int, content: View) : FrameLayout(context) {
-    private val panel = FrameLayout(context).apply {
-        background = context.tvModalPanel()
-        elevation = context.drawerPx(16).toFloat()
-        val inset = context.drawerPx(20)
-        setPadding(inset, inset, inset, inset)
-        addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-    }
-
-    init {
-        setBackgroundColor(context.getColor(R.color.tv_player_top_scrim))
-        addView(panel, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val width = MeasureSpec.getSize(widthMeasureSpec)
-        val height = MeasureSpec.getSize(heightMeasureSpec)
-        val safeInset = context.drawerPx(48)
-        // Recover room when an on-screen keyboard takes over the bottom of the window.
-        val verticalInset = minOf(safeInset, height / 8)
-        setPadding(safeInset, verticalInset, safeInset, verticalInset)
-        panel.layoutParams.width = minOf(context.drawerPx(widthDp), (width - 2 * safeInset).coerceAtLeast(1))
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-    }
+/** Keep focus inside the viewport, including the first and last rows at either scroll limit. */
+fun ViewGroup.insetTvModalScroll() {
+    val horizontal = context.drawerPx(10)
+    val vertical = context.drawerPx(8)
+    clipTvScrollViewport()
+    setPaddingRelative(maxOf(paddingStart, horizontal), maxOf(paddingTop, vertical),
+        maxOf(paddingEnd, horizontal), maxOf(paddingBottom, vertical))
 }
 
-internal fun View.tvModalScroll(): NestedScrollView = NestedScrollView(context).apply {
+fun View.tvModalScroll(): NestedScrollView = NestedScrollView(context).apply {
     isFocusable = false
+    insetTvModalScroll()
     addView(this@tvModalScroll, FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
     ))
+}
+
+/** Only the choices can shrink when the modal reaches its height limit. */
+fun LinearLayout.addTvModalChoiceGroup(gapDp: Int): LinearLayout {
+    val group = context.tvModalColumn().apply { applyTvModalGroup() }
+    val viewport = object : NestedScrollView(context) {
+        override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect): Int {
+            // Reveal both gutters so the next D-pad press can leave the last row for the actions.
+            val top = rect.top - group.paddingTop - paddingTop
+            val bottom = rect.bottom + group.paddingBottom + paddingBottom
+            return when {
+                top < scrollY || bottom - top > height -> top - scrollY
+                bottom > scrollY + height -> bottom - scrollY - height
+                else -> 0
+            }
+        }
+    }.apply {
+        isFocusable = false
+        insetTvModalScroll()
+        group.setPaddingRelative(paddingStart, paddingTop, paddingEnd, paddingBottom)
+        addView(group, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+    addView(viewport, LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f,
+    ).apply { topMargin = context.drawerPx(gapDp) })
+    return group
 }
 
 fun Activity.showTvModalMessage(
@@ -177,11 +186,7 @@ internal fun Activity.showTvModalChoice(
     val context = dialog.contentInflater.context
     val column = context.tvModalColumn()
     column.addTvModalSection(context.tvModalTitle(title))
-    val group = context.tvModalColumn().apply {
-        applyTvModalGroup()
-        setPaddingRelative(context.drawerPx(10), context.drawerPx(8), context.drawerPx(10), context.drawerPx(8))
-    }
-    column.addTvModalSection(group, 12)
+    val group = column.addTvModalChoiceGroup(12)
     val rows = choices.mapIndexed { index, label ->
         androidx.appcompat.widget.AppCompatRadioButton(context).apply {
             text = label
@@ -195,7 +200,7 @@ internal fun Activity.showTvModalChoice(
             group.addTvModalSection(this)
         }
     }
-    dialog.setContentView(column.tvModalScroll())
+    dialog.setContentView(column)
     dialog.dismissWith(this) { origin.requestFocus() }
     (rows.getOrNull(selected) ?: rows.firstOrNull())?.let {
         it.isFocusableInTouchMode = true

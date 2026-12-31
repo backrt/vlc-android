@@ -29,9 +29,11 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.DEBUG_PROPERTY_NAME
 import kotlinx.coroutines.DEBUG_PROPERTY_VALUE_ON
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.videolan.libvlc.Dialog
 import org.videolan.libvlc.FactoryManager
@@ -47,6 +49,7 @@ import org.videolan.resources.AndroidDevices
 import org.videolan.resources.AppContextProvider
 import org.videolan.resources.VLCInstance
 import org.videolan.resources.util.startRemoteAccess
+import org.videolan.television.ui.TvAutoSizeActivity
 import org.videolan.tools.AppScope
 import org.videolan.tools.KEY_ENABLE_REMOTE_ACCESS
 import org.videolan.tools.KEY_INCOGNITO
@@ -55,7 +58,11 @@ import org.videolan.tools.KEY_SET_LOCALE
 import org.videolan.tools.Settings
 import org.videolan.tools.putSingle
 import org.videolan.vlc.BuildConfig
+import org.videolan.vlc.DebugLogService
+import org.videolan.vlc.gui.TvDialogFragmentChrome
 import org.videolan.vlc.gui.helpers.NotificationHelper
+import org.videolan.vlc.gui.tv.glass.TvDialogBlurHelper
+import org.videolan.vlc.gui.tv.infuse.TvFocusRingController
 import org.videolan.vlc.util.DialogDelegate
 import org.videolan.vlc.util.FontCache
 import org.videolan.vlc.util.NetworkConnectionManager
@@ -80,16 +87,22 @@ class AppSetupDelegate : AppDelegate,
 
     @TargetApi(Build.VERSION_CODES.O)
     override fun Application.setupApplication() {
-        appContextProvider.init(this)
-        NotificationHelper.createNotificationChannels(this)
+        val settings = Settings.getInstance(this)
+        appContextProvider.setLocale(settings.getString(KEY_SET_LOCALE, ""))
+        NotificationHelper.createNotificationChannels(appContextProvider.appContext)
+        AppScope.launch {
+            appContextProvider.localeVersions.drop(1).collect {
+                NotificationHelper.createNotificationChannels(appContextProvider.appContext)
+                if (isMainProcess()) DebugLogService.notifyLocaleChanged(appContextProvider.appContext)
+            }
+        }
 
         // Service loaders
         FactoryManager.registerFactory(IMediaFactory.factoryId, MediaFactory())
         FactoryManager.registerFactory(ILibVLCFactory.factoryId, LibVLCFactory())
-        System.setProperty(DEBUG_PROPERTY_NAME, DEBUG_PROPERTY_VALUE_ON)
 
-        val settings = Settings.getInstance(this)
         if (BuildConfig.DEBUG) {
+            System.setProperty(DEBUG_PROPERTY_NAME, DEBUG_PROPERTY_VALUE_ON)
             if (Settings.showTvUi) {
                 // Register movipedia to resume tv shows/movies
                 setupContentResolvers()
@@ -101,9 +114,6 @@ class AppSetupDelegate : AppDelegate,
         //App restarted, leave the incognito mode
         if (!settings.getBoolean(KEY_PERSISTENT_INCOGNITO, true))
             settings.putSingle(KEY_INCOGNITO, false)
-
-
-        AppContextProvider.setLocale(settings.getString(KEY_SET_LOCALE, ""))
 
         //Initiate Kotlinx Dispatchers in a thread to prevent ANR
         backgroundInit()
@@ -119,11 +129,30 @@ class AppSetupDelegate : AppDelegate,
                 AppContextProvider.currentActivity = null
             }
 
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-            override fun onActivityStarted(activity: Activity) {}
-            override fun onActivityStopped(activity: Activity) {}
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                if (activity is FragmentActivity && (activity is TvAutoSizeActivity || Settings.showTvUi)) {
+                    TvFocusRingController.observeDialogs(activity)
+                    activity.supportFragmentManager.registerFragmentLifecycleCallbacks(TvDialogFragmentChrome, true)
+                }
+            }
+
+            // Wait until onCreate has requested window features and installed the content.
+            override fun onActivityStarted(activity: Activity) {
+                if (activity is TvAutoSizeActivity || Settings.showTvUi) {
+                    TvDialogBlurHelper.pageStarted(activity)
+                    TvFocusRingController.install(activity.window)
+                }
+            }
+
+            override fun onActivityStopped(activity: Activity) = TvDialogBlurHelper.pageStopped(activity)
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-            override fun onActivityDestroyed(activity: Activity) {}
+            override fun onActivityDestroyed(activity: Activity) {
+                if (activity is FragmentActivity) {
+                    activity.supportFragmentManager.unregisterFragmentLifecycleCallbacks(TvDialogFragmentChrome)
+                    TvFocusRingController.stopObservingDialogs(activity)
+                }
+                TvFocusRingController.uninstall(activity.window)
+            }
         })
     }
 

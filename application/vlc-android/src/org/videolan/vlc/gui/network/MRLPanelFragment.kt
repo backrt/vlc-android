@@ -60,6 +60,7 @@ import org.videolan.vlc.databinding.MrlPanelBinding
 import org.videolan.vlc.gui.BaseFragment
 import org.videolan.vlc.gui.ContentActivity
 import org.videolan.vlc.gui.MainActivity
+import org.videolan.vlc.gui.applyTvModalInput
 import org.videolan.vlc.gui.dialogs.CONFIRM_RENAME_DIALOG_RESULT
 import org.videolan.vlc.gui.dialogs.RENAME_DIALOG_MEDIA
 import org.videolan.vlc.gui.dialogs.RENAME_DIALOG_NEW_NAME
@@ -121,6 +122,7 @@ class MRLPanelFragment : BaseFragment(), View.OnKeyListener, TextView.OnEditorAc
         val recyclerView = binding.mrlList
 
         if (Settings.showTvUi) {
+            binding.mrlEdit.applyTvModalInput()
             val gridLayoutManager = GridLayoutManager(activity, 2)
             recyclerView.addItemDecoration(object : RecyclerView.ItemDecoration() {
                 override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {

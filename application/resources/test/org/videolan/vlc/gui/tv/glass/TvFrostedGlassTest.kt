@@ -27,16 +27,15 @@ class TvFrostedGlassTest {
     }
 
     @Test
-    fun focusUsesPearlButtonsAndWhiteRingOnTranslucentCards() {
+    fun focusedCardsButtonsAndChipsUseBorderlessDarkGlass() {
         val card = TvGlassPalette.spec(TvGlassLevel.CARD, TvGlassTone.NEUTRAL, true)
-        assertEquals(TvGlassSpec(0xE01E283B.toInt(), -1, 2.5f), card)
+        assertEquals(TvGlassSpec(0xCC354052.toInt(), 0, 0f), card)
         val button = TvGlassPalette.spec(TvGlassLevel.BUTTON, TvGlassTone.NEUTRAL, true)
-        assertEquals(-1, button.fill)
-        assertEquals(0xFFF5F7FA.toInt(), button.bottom)
+        assertEquals(card, button)
+        assertEquals(button.fill, button.bottom)
         assertEquals(button, TvGlassPalette.chipSpec(TvGlassTone.NEUTRAL, true))
         assertEquals(TvGlassSpec(0xBD0F141E.toInt(), 0x24FFFFFF),
             TvGlassPalette.spec(TvGlassLevel.TROUGH, TvGlassTone.NEUTRAL, true))
-        assertEquals(0xFF080A0F.toInt(), TvGlassPalette.INK)
     }
 
     @Test
@@ -56,9 +55,9 @@ class TvFrostedGlassTest {
         val sizes = mapOf(
             102 to listOf("trough", "trough_focused"),
             22 to listOf("trough_compact"),
-            74 to listOf("card_normal", "card_focused", "card_selected"),
-            78 to listOf("pill_normal", "pill_accent", "pill_focused", "pill_destructive"),
-            42 to listOf("chip_normal", "chip_focused", "chip_accent"),
+            74 to listOf("card_normal", "card_selected"),
+            78 to listOf("pill_normal", "pill_accent", "pill_destructive"),
+            42 to listOf("chip_normal", "chip_accent"),
             90 to listOf("modal"),
         )
         for ((size, names) in sizes) for (name in names) {
@@ -76,21 +75,12 @@ class TvFrostedGlassTest {
                 assertEquals("$name right at $i", content, image.getRGB(edge, i))
             }
             val middle = size / 2
-            when (name) {
-                "card_focused" -> {
-                    for (inset in 1..5) assertEquals(-1, image.getRGB(middle, inset))
-                    assertTrue(image.getRGB(middle, 6) ushr 24 < 255)
-                }
-                "pill_focused", "chip_focused" -> {
-                    val fill = image.getRGB(middle, middle)
-                    assertTrue(fill in 0xFFF5F7FA.toInt()..-1)
-                }
-                else -> {
-                    val rim = image.getRGB(middle, 1)
-                    assertEquals("$name matches top and bottom rims", rim, image.getRGB(middle, edge - 1))
-                    assertEquals("$name matches top and side rims", rim, image.getRGB(1, middle))
-                }
-            }
+            val rim = image.getRGB(middle, 1)
+            assertEquals("$name matches top and bottom rims", rim, image.getRGB(middle, edge - 1))
+            assertEquals("$name matches top and side rims", rim, image.getRGB(1, middle))
+        }
+        for (type in listOf("card", "pill", "chip")) {
+            assertFalse(res.resolve("drawable-xhdpi/tv_glass_${type}_focused.9.png").exists())
         }
         val ambient = ImageIO.read(res.resolve("drawable-nodpi/tv_ambient_frosted_base.png"))
         assertEquals(640, ambient.width)
@@ -122,11 +112,12 @@ class TvFrostedGlassTest {
 
     @Test
     fun secureSurfacesAndUnavailableGeometryUseTheVeil() {
-        assertTrue(TvGlassPalette.dialogCaptureAllowed(false, false, 1920, 1080))
-        assertFalse(TvGlassPalette.dialogCaptureAllowed(true, false, 1920, 1080))
-        assertFalse(TvGlassPalette.dialogCaptureAllowed(false, true, 1920, 1080))
-        assertFalse(TvGlassPalette.dialogCaptureAllowed(false, false, 0, 1080))
-        assertEquals(220, TvGlassPalette.dialogVeilColor(hasCapture = false) ushr 24)
-        assertEquals(171, TvGlassPalette.dialogVeilColor(hasCapture = true) ushr 24)
+        assertEquals(9, TvGlassPalette.DIALOG_BLUR_RADIUS)
+        assertEquals(320 to 180, TvGlassPalette.dialogCaptureSize(false, false, 1920, 1080))
+        assertEquals(640 to 360, TvGlassPalette.dialogCaptureSize(false, false, 3840, 2160))
+        assertEquals(180 to 320, TvGlassPalette.dialogCaptureSize(false, false, 1080, 1920))
+        assertNull(TvGlassPalette.dialogCaptureSize(true, false, 1920, 1080))
+        assertNull(TvGlassPalette.dialogCaptureSize(false, true, 1920, 1080))
+        assertNull(TvGlassPalette.dialogCaptureSize(false, false, 0, 1080))
     }
 }

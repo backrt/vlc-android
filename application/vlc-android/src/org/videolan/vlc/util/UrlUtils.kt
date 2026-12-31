@@ -37,6 +37,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import org.videolan.tools.Settings
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.applyTvAlertFocus
 import org.videolan.vlc.gui.showTvModalMessage
 
 
@@ -73,7 +74,7 @@ fun Context.openLinkIfPossible(url: String, size: Int = 512) {
                 .setPositiveButton(R.string.ok) { _, _ ->
 
                 }
-                .show()
+                .show().applyTvAlertFocus()
     }
 }
 

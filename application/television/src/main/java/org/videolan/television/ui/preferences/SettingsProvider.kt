@@ -66,3 +66,15 @@ interface SettingsProvider {
     fun pickColor(context: Context, item: SettingItem.Color)
     fun consumeFocusKey()
 }
+
+/** Both the settings page and audio controls dispatch a single click from the whole row. */
+internal fun SettingsProvider.activateSetting(context: Context, item: SettingItem, openEditor: () -> Unit) {
+    if (!isEnabled(item)) return
+    when (item) {
+        is SettingItem.Header -> Unit
+        is SettingItem.Toggle -> updateBooleanSetting(context, item, !getBooleanValue(item))
+        is SettingItem.Action -> executeAction(context, item)
+        is SettingItem.Color -> pickColor(context, item)
+        is SettingItem.Options, is SettingItem.MultiOptions, is SettingItem.Input, is SettingItem.Slider -> openEditor()
+    }
+}

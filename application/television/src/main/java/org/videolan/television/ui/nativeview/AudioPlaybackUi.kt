@@ -31,6 +31,7 @@ import org.videolan.television.ui.TvUtil
 import org.videolan.television.ui.preferences.SettingItem
 import org.videolan.television.ui.preferences.SettingsFactory
 import org.videolan.television.ui.preferences.SettingsProvider
+import org.videolan.television.ui.preferences.activateSetting
 import org.videolan.television.ui.preferences.editSettingsItem
 import org.videolan.television.util.showParent
 import org.videolan.television.util.tvAudioTitle
@@ -95,7 +96,7 @@ internal class AudioPlaybackUi(
             model.itemInvalidation.collect { if (demoId == null) renderQueue() }
         }
         activity.lifecycleScope.launch {
-            Settings.audioControlsChanges.collect { if (demoId == null) updateLighting() }
+            Settings.audioControlsChanges.collect { updateLighting() }
         }
     }
 
@@ -258,7 +259,7 @@ internal class AudioPlaybackUi(
             val prefix = if (numberTracks && track.trackNumber > 0) "${track.trackNumber}. " else ""
             CinemaNativeRow(keys[index].key, prefix + tvAudioTitle(track.uri.encodedPath, track.title), track.artistName,
                 value = track.length.takeIf { !editing && it > 0 }?.let(::audioTime),
-                icon = R.drawable.ic_song_big, highlighted = index == current, focusStroke = 3f,
+                icon = R.drawable.ic_song_big, highlighted = index == current,
                 artKey = "${track.artworkMrl}:${track.uri}:${invalidation?.version?.takeIf { index in invalidation.positions }}",
                 badges = listOfNotNull(
                     R.drawable.ic_play_tv.takeIf { index == current },
@@ -384,16 +385,20 @@ internal class AudioPlaybackUi(
                 action(R.string.go_to_chapter, R.drawable.ic_chapter) { showDialog("select_chapter", SelectChapterDialog::newInstance) }
             }
             if (service?.playlistManager?.player?.canDoPassthrough() == true && settings.getString(KEY_AOUT, "0") != "2") {
-                val enabled = VLCOptions.isAudioDigitalOutputEnabled(settings)
-                action(R.string.audio_digital_title, if (enabled) R.drawable.ic_passthrough_on else R.drawable.ic_passthrough) {
+                lateinit var passthrough: CinemaToggleRow
+                passthrough = CinemaToggleRow(activity, activity.getText(R.string.audio_digital_title)) {
+                    val enabled = VLCOptions.isAudioDigitalOutputEnabled(settings)
                     val updated = service.setAudioDigitalOutputEnabled(!enabled)
                     if (updated) VLCOptions.setAudioDigitalOutputEnabled(settings, !enabled)
+                    passthrough.bind(VLCOptions.isAudioDigitalOutputEnabled(settings))
                     Toast.makeText(activity, when {
                         !updated -> R.string.audio_digital_failed
                         enabled -> R.string.audio_digital_output_disabled
                         else -> R.string.audio_digital_output_enabled
                     }, Toast.LENGTH_SHORT).show()
                 }
+                passthrough.bind(VLCOptions.isAudioDigitalOutputEnabled(settings))
+                column.addCinemaOption(passthrough)
             }
             action(R.string.controls_setting, R.drawable.ic_audio_controls, ::showSettings)
         }
@@ -404,7 +409,7 @@ internal class AudioPlaybackUi(
             (lyrics.ifEmpty { listOf(activity.getString(R.string.tv_audio_lyrics_unavailable)) }).forEach {
                 column.addCinemaOption(activity.cinemaText(it).apply {
                     useCinemaFocus()
-                    styleInfuseControl(normalColor = 0, cornerDp = 14f, scale = 1.018f)
+                    styleInfuseControl(normalColor = 0, cornerDp = 14f, scale = InfuseTokens.ROW_SCALE)
                     setPadding(context.dp(8), context.dp(6), context.dp(8), context.dp(6))
                 })
             }
@@ -415,12 +420,34 @@ internal class AudioPlaybackUi(
     private fun showSettings() {
         val provider = settingsProvider()
         showMenu(activity.getString(R.string.controls_setting), page.more::requestCinemaNativeFocus) {
-            SettingsFactory.createAudioControlsCategory(activity).items.forEach { item ->
-                if (item is SettingItem.Header) column.addCinemaOption(activity.cinemaText(activity.getString(item.title), color = CinemaStyle.AccentLight))
-                else if (provider.isEnabled(item)) action(item.title, 0) {
-                    activity.editSettingsItem(item, provider) { showSettings() }
+            val controls = mutableMapOf<SettingItem, View>()
+            fun refreshControls() {
+                controls.forEach { (item, row) ->
+                    row.isEnabled = provider.isEnabled(item)
+                    row.isFocusable = row.isEnabled
+                    if (item is SettingItem.Toggle && row is CinemaToggleRow) row.bind(provider.getBooleanValue(item))
                 }
             }
+            SettingsFactory.createAudioControlsCategory(activity).items.forEach { item ->
+                if (item is SettingItem.Header) {
+                    column.addCinemaOption(activity.cinemaText(activity.getString(item.title), color = CinemaStyle.AccentLight))
+                    return@forEach
+                }
+                if (item.dependencyKey == null && !provider.isEnabled(item)) return@forEach
+                val onClick = {
+                    provider.activateSetting(activity, item) {
+                        dialog.dismiss()
+                        activity.editSettingsItem(item, provider, ::showSettings)
+                    }
+                    refreshControls()
+                }
+                val row = if (item is SettingItem.Toggle)
+                    CinemaToggleRow(activity, activity.getText(item.title), onClick = onClick)
+                else activity.cinemaOption(activity.getText(item.title), click = onClick)
+                controls[item] = row
+                column.addCinemaOption(row)
+            }
+            refreshControls()
             action(R.string.close, 0) {}
         }
     }
@@ -510,7 +537,6 @@ internal class AudioPlaybackUi(
     ) {
         fun action(label: Int, icon: Int, run: () -> Unit) {
             val row = activity.cinemaOption(activity.getString(label), icon) { dialog.dismiss(); run() }
-            row.styleInfuseControl(InfuseTokens.GHOST_SURFACE, cornerDp = 14f, scale = 1.018f)
             column.addCinemaOption(row)
         }
     }

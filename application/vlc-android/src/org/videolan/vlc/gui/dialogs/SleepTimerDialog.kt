@@ -66,8 +66,10 @@ class SleepTimerDialog : PickTimeFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         defaultSleepTimer = arguments?.getBoolean(FOR_DEFAULT, false) == true
-        binding.timPicWaitCheckbox.isChecked = settings.getBoolean(if (defaultSleepTimer) SLEEP_TIMER_DEFAULT_WAIT else SLEEP_TIMER_WAIT, false)
-        binding.timPicResetCheckbox.isChecked = settings.getBoolean(if (defaultSleepTimer) SLEEP_TIMER_DEFAULT_RESET_INTERACTION else SLEEP_TIMER_RESET_INTERACTION, false)
+        val waitKey = if (defaultSleepTimer) SLEEP_TIMER_DEFAULT_WAIT else SLEEP_TIMER_WAIT
+        val resetKey = if (defaultSleepTimer) SLEEP_TIMER_DEFAULT_RESET_INTERACTION else SLEEP_TIMER_RESET_INTERACTION
+        binding.timPicWaitCheckbox.isChecked = settings.getBoolean(waitKey, false)
+        binding.timPicResetCheckbox.isChecked = settings.getBoolean(resetKey, false)
         if (defaultSleepTimer) {
             val interval = settings.getLong(SLEEP_TIMER_DEFAULT_INTERVAL, -1L)
             if (interval > 0) {
@@ -76,9 +78,19 @@ class SleepTimerDialog : PickTimeFragment() {
                 updateValue("$hours$minutes")
             }
         }
-        binding.timPicWaitCheckbox.isChecked = playlistModel.service?.waitForMediaEnd == true
-        binding.timPicResetCheckbox.isChecked = playlistModel.service?.resetOnInteraction == true
-
+        if (useCinemaTvDialog) {
+            binding.timPicWaitCheckbox.setOnCheckedChangeListener { _, checked ->
+                settings.putSingle(waitKey, checked)
+                if (!defaultSleepTimer) playlistModel.service?.waitForMediaEnd = checked
+            }
+            binding.timPicResetCheckbox.setOnCheckedChangeListener { _, checked ->
+                settings.putSingle(resetKey, checked)
+                if (!defaultSleepTimer) playlistModel.service?.resetOnInteraction = checked
+            }
+        } else {
+            binding.timPicWaitCheckbox.isChecked = playlistModel.service?.waitForMediaEnd == true
+            binding.timPicResetCheckbox.isChecked = playlistModel.service?.resetOnInteraction == true
+        }
     }
 
     override fun executeAction() {

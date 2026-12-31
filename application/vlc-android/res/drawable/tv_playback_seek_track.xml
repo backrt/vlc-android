@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background" android:height="5dp" android:gravity="center_vertical|fill_horizontal">
+        <shape>
+            <corners android:radius="2.5dp" />
+            <solid android:color="@color/tv_playback_rail" />
+        </shape>
+    </item>
+    <item android:id="@android:id/secondaryProgress" android:height="5dp" android:gravity="center_vertical|fill_horizontal">
+        <scale android:scaleWidth="100%" android:scaleGravity="left">
+            <shape>
+                <corners android:radius="2.5dp" />
+                <solid android:color="#4DFFFFFF" />
+            </shape>
+        </scale>
+    </item>
+    <item android:id="@android:id/progress" android:height="5dp" android:gravity="center_vertical|fill_horizontal">
+        <scale android:scaleWidth="100%" android:scaleGravity="left">
+            <shape>
+                <corners android:radius="2.5dp" />
+                <gradient android:angle="0" android:startColor="#74B2FF" android:endColor="#DDEEFF" />
+            </shape>
+        </scale>
+    </item>
+</layer-list>

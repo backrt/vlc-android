@@ -34,10 +34,11 @@ import org.videolan.resources.util.parcelableList
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.dialogs.DeviceDialog
 import org.videolan.vlc.gui.dialogs.NetworkServerDialog
+import org.videolan.vlc.gui.tv.glass.TvDialogBlurHelper
 import org.videolan.vlc.media.MediaUtils
 import org.videolan.vlc.util.showVlcDialog
 
-class DialogActivity : BaseActivity() {
+class DialogActivity : BaseActivity(), TvDialogBlurHelper.TransparentHost {
     override fun getSnackAnchorView(overAudioPlayer:Boolean): View? = findViewById<View>(android.R.id.content)
     private var preventFinish = false
 
@@ -45,6 +46,7 @@ class DialogActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Settings.showTvUi) TvDialogBlurHelper.clearWindowDim(window)
         setContentView(R.layout.transparent)
         val key = intent.action
         if (key.isNullOrEmpty()) {

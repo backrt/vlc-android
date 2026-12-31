@@ -68,6 +68,7 @@ import org.videolan.libvlc.util.AndroidUtil
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
 import org.videolan.medialibrary.media.MediaWrapperImpl
 import org.videolan.resources.AndroidDevices
+import org.videolan.resources.AppContextProvider
 import org.videolan.tools.ALLOW_FOLD_AUTO_LAYOUT
 import org.videolan.tools.ENABLE_SEEK_BUTTONS
 import org.videolan.tools.HINGE_ON_RIGHT
@@ -105,6 +106,7 @@ import org.videolan.vlc.gui.helpers.talkbackAppend
 import org.videolan.vlc.gui.helpers.UiTools
 import org.videolan.vlc.gui.helpers.UiTools.showVideoTrack
 import org.videolan.vlc.gui.helpers.hf.checkPIN
+import org.videolan.vlc.gui.tv.infuse.TvFocusRingController
 import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.gui.view.PlayerProgress
 import org.videolan.vlc.isVLC4
@@ -118,11 +120,11 @@ import org.videolan.vlc.util.isSchemeNetwork
 import org.videolan.vlc.util.isTalkbackIsEnabled
 import org.videolan.vlc.gui.view.TvPlayerDrawer
 import org.videolan.vlc.gui.view.focusDrawerItem
+import org.videolan.vlc.gui.view.requestDrawerFocus
 import org.videolan.vlc.gui.view.tvPlayerDrawerList
 import org.videolan.vlc.viewmodels.PlaylistModel
 import java.text.DateFormat
 import java.util.Calendar
-import java.util.Locale
 
 
 class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
@@ -145,6 +147,11 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
 
     private var overlayTimeout = 0
     private var tvHud: TvPlayerHudDelegate? = null
+    // Latch the pause before showing the HUD. Focus/LiveData can refresh synchronously
+    // while the service still reports Playing. Keep it across Back and reinflation.
+    private var tvPauseActive = false
+    internal val isTvPlaybackPaused get() = tvPauseActive || player.service?.isPaused == true
+    private var legacyTvFocus: TvHudFocus? = null
     internal fun interceptTvHudDpad(event: KeyEvent) = tvHud?.interceptDpad(event) == true
     internal val isTvHudVisible get() = tvHud?.isVisible == true
     private val isTvPanelVisible get() = tvHud?.isPanelVisible == true
@@ -321,6 +328,17 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
         player.tipsDelegate.currentTip == null && player.service?.currentMediaWrapper != null &&
         player.service?.playlistManager?.abRepeatOn?.value == false
 
+    internal fun canFocusTvControls(): Boolean {
+        if (!player.isShowing || player.isShowingDialog || hasTvPlayerDrawer || isTvPanelVisible) return false
+        if (isTvHudVisible) return canUseTvHud()
+        return !tvAbRepeatActive && !player.isLocked && !player.isInPictureInPictureMode &&
+            !player.isNavMenu && !player.isLegacyPlayerControlOpen && player.tipsDelegate.currentTip == null
+    }
+
+    internal fun ensureTvHudFocus() {
+        if (isTvHudVisible) tvHud?.ensureFocus() else legacyTvFocus?.ensureFocus()
+    }
+
     internal fun openTvInfusePanel(entry: TvInfuseEntry, trigger: View? = null) {
         if (!canUseTvHud()) return
         showOverlayTimeout(VideoPlayerActivity.OVERLAY_INFINITE)
@@ -334,11 +352,17 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
         return true
     }
 
+    internal fun handleTvHudBack(): Boolean {
+        if (!isTvHudVisible) return false
+        if (!closeTvInfusePanel()) hideOverlay(fromUser = true)
+        return true
+    }
+
     internal fun scheduleTvHudTimeout(requestedTimeout: Int = 0) {
         if (!isTvHudVisible) return
         val handler = player.handler
         handler.removeMessages(VideoPlayerActivity.FADE_OUT)
-        if (isTvPanelVisible || player.isTalkbackIsEnabled() || Settings.videoHudDelay == -1 ||
+        if (isTvPlaybackPaused || isTvPanelVisible || player.isTalkbackIsEnabled() || Settings.videoHudDelay == -1 ||
             requestedTimeout == VideoPlayerActivity.OVERLAY_INFINITE) return
         val timeout = when {
             requestedTimeout > 0 -> requestedTimeout
@@ -349,14 +373,30 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
     }
 
     internal fun onHudFadeOut() {
-        if (!isTvPanelVisible) hideOverlay(false)
+        if (isTvHudVisible && (isTvPlaybackPaused || isTvPanelVisible)) return
+        hideOverlay(false)
+    }
+
+    internal fun onTvPause() {
+        if (!canUseTvHud()) return
+        player.handler.removeMessages(VideoPlayerActivity.FADE_OUT)
+        // A delayed Paused callback must not undo Back during the same pause.
+        if (tvPauseActive) return
+        tvPauseActive = true
+        if (player.canRevealPausedTvHud) showOverlayTimeout(VideoPlayerActivity.OVERLAY_INFINITE)
+    }
+
+    internal fun resetTvPause() {
+        tvPauseActive = false
     }
 
     internal fun onTvPlaybackOpening() {
+        resetTvPause()
         tvHud?.playbackOpening()
     }
 
-    internal fun onTvPlaybackReady() {
+    internal fun onTvPlaybackReady(paused: Boolean) {
+        if (paused) onTvPause() else resetTvPause()
         tvHud?.playbackReady()
         invalidateTvHudIfUnavailable()
     }
@@ -370,9 +410,41 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
         tvHud?.metadataChanged()
     }
 
+    internal fun onAppLocaleChanged() {
+        tvHud?.let { old ->
+            val visible = old.isVisible
+            tvHud = old.relocalize()
+            if (visible && canUseTvHud()) {
+                player.service?.let { tvHud?.show(it, restoreOptions = false) }
+                scheduleTvHudTimeout()
+            }
+        }
+        tvUnlock?.setText(R.string.unlock)
+        if (::closeButton.isInitialized) closeButton.contentDescription = player.getText(R.string.close)
+        if (::playlistSearchText.isInitialized) playlistSearchText.hint = player.getText(R.string.search_hint)
+        val host = player
+        if (::hudBinding.isInitialized) with(hudBinding) {
+            videoStatsTitle.setText(R.string.video_information)
+            playerOverlayTracks.contentDescription = host.getText(R.string.tracks)
+            orientationToggle.contentDescription = host.getText(R.string.lock_orientation_description)
+            playlistPrevious.contentDescription = host.getText(R.string.previous)
+            playlistNext.contentDescription = host.getText(R.string.next)
+            playerResize.contentDescription = host.getText(R.string.aspect_ratio)
+            playerOverlayAdvFunction.contentDescription = host.getText(R.string.advanced)
+        }
+        if (::hudRightBinding.isInitialized) with(hudRightBinding) {
+            playlistToggle.contentDescription = host.getText(R.string.show_playlist)
+            videoRenderer.contentDescription = host.getText(R.string.renderer_list_title)
+        }
+        if (!isTvHudVisible) {
+            showControls(player.isShowing)
+            updateOverlayPausePlay(skipAnim = true)
+        }
+    }
+
     internal fun refreshTvHud() {
         invalidateTvHudIfUnavailable()
-        tvHud?.refresh()
+        if (isTvHudVisible) tvHud?.refresh() else legacyTvFocus?.ensureFocus()
     }
 
     internal fun invalidateTvHudIfUnavailable() {
@@ -391,15 +463,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
         player.service?.playlistManager?.toggleABRepeat()
     }
 
-    internal fun restoreTvOptionsHud() {
-        tvHud?.returnToOptions()
-        showOverlay()
-        if (!isTvHudVisible && ::hudBinding.isInitialized) {
-            hudBinding.playerOverlayAdvFunction.apply {
-                if (isInTouchMode) requestFocusFromTouch() else requestFocus()
-            }
-        }
-    }
+    internal fun restoreTvOptionsHud() = showOverlayTimeout(0, restoreOptions = true)
 
     fun showInfo(@StringRes textId: Int , duration: Int ,@StringRes subtextId: Int = -1) {
         showInfo(player.getString(textId), duration, if (subtextId == -1) "" else player.getString(subtextId))
@@ -564,9 +628,9 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
     /**
      * show overlay
      */
-    fun showOverlayTimeout(timeout: Int) = showOverlayTimeout(timeout, useLegacy = false)
+    fun showOverlayTimeout(timeout: Int) = showOverlayTimeout(timeout, restoreOptions = false)
 
-    private fun showOverlayTimeout(timeout: Int, useLegacy: Boolean) {
+    private fun showOverlayTimeout(timeout: Int, restoreOptions: Boolean) {
         if (player.isTv && player.isLocked) {
             if (!player.isInPictureInPictureMode) showTvUnlock()
             return
@@ -576,7 +640,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
             if (player.isTv && hasTvPlayerDrawer) return
             if (player.tipsDelegate.currentTip != null) return
             if (player.isInPictureInPictureMode) return
-            if (!useLegacy && canUseTvHud()) {
+            if (canUseTvHud()) {
                 if (!isTvHudVisible) {
                     if (player.isShowing) hideOverlay(fromUser = true, forceTalkback = true)
                     if (::hudBinding.isInitialized && ::hudRightBinding.isInitialized) {
@@ -596,7 +660,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
                 }
                 if (hud != null) {
                     player.isShowing = true
-                    hud.show(service)
+                    hud.show(service, restoreOptions)
                     dimStatusBar(true)
                     scheduleTvHudTimeout(timeout)
                     resetSleepTimer(service)
@@ -640,6 +704,8 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
                     }
                 }
                 enterAnimate(arrayOf(hudRightBinding.hudRightOverlay, hudRightBackground), -100.dp.toFloat())
+                legacyTvFocus?.setActive(true)
+                if (restoreOptions && canFocusTvControls()) hudBinding.playerOverlayAdvFunction.requestDrawerFocus()
 
                 hingeArrowLeft?.animate()?.alpha(1F)
                 hingeArrowRight?.animate()?.alpha(1F)
@@ -648,7 +714,6 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
                     overlayBackground.setVisible()
                 updateOverlayPausePlay(true)
                 if (tvAbRepeatActive) focusTvAbRepeat()
-                else if (player.isTv) hudBinding.playerOverlayPlay.requestFocus()
                 player.handler.removeMessages(VideoPlayerActivity.FADE_OUT)
             } else {
                 player.handler.removeMessages(VideoPlayerActivity.FADE_OUT)
@@ -656,6 +721,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
                     player.handler.sendMessageDelayed(player.handler.obtainMessage(VideoPlayerActivity.FADE_OUT), overlayTimeout.toLong())
             }
 
+            legacyTvFocus?.ensureFocus()
             resetSleepTimer(service)
         }
     }
@@ -746,6 +812,10 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
                 abRepeatAddMarker = hudBinding.abRepeatContainer.findViewById(R.id.ab_repeat_add_marker)
                 if (player.isTv) {
                     hudBinding.applyTvLegacyChrome(abRepeatAddMarker)
+                    legacyTvFocus = TvHudFocus(player.window, hudBinding.playerOverlayPlay,
+                        hudBinding.progressOverlay, hudRightBinding.hudRightOverlay) {
+                        !isTvHudVisible && canFocusTvControls()
+                    }
                     hudBackground?.apply {
                         setBackgroundResource(R.drawable.tv_player_scrim_bottom)
                         layoutParams = layoutParams.apply { height = context.drawerPx(240) }
@@ -781,10 +851,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
 
                     service.manageAbRepeatStep(hudBinding.abRepeatReset, hudBinding.abRepeatStop, hudBinding.abRepeatContainer, abRepeatAddMarker)
                     if (tvAbRepeatActive) focusTvAbRepeat()
-                    else if (wasTvActive && player.isShowing) {
-                        showOverlay()
-                        if (!isTvHudVisible) hudBinding.playerOverlayPlay.requestFocus()
-                    }
+                    else if (wasTvActive && player.isShowing) showOverlay()
                 }
                 if (player.isTv) {
                     var markerDuration = service.playlistManager.player.getLength()
@@ -876,20 +943,24 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
     }
 
     fun updateSeekable(seekable: Boolean) {
-        refreshTvHud()
-        if (!::hudBinding.isInitialized) return
+        if (!::hudBinding.isInitialized) return refreshTvHud()
+        if (player.isTv) {
+            hudBinding.playerOverlayRewindText.isEnabled = seekable
+            hudBinding.playerOverlayForwardText.isEnabled = seekable
+        }
         hudBinding.playerOverlayRewind.isEnabled = seekable
-        hudBinding.playerOverlayRewind.setImageResource(if (seekable)
+        hudBinding.playerOverlayRewind.setImageResource(if (seekable || player.isTv)
             R.drawable.ic_player_rewind_10
         else
             R.drawable.ic_player_rewind_10_disabled)
         hudBinding.playerOverlayForward.isEnabled = seekable
-        hudBinding.playerOverlayForward.setImageResource(if (seekable)
+        hudBinding.playerOverlayForward.setImageResource(if (seekable || player.isTv)
             R.drawable.ic_player_forward_10
         else
             R.drawable.ic_player_forward_10_disabled)
         if (!player.isLocked)
             hudBinding.playerOverlaySeekbar.isEnabled = seekable
+        refreshTvHud()
     }
 
     fun setListeners(enabled: Boolean) {
@@ -952,11 +1023,11 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
     }
 
     fun updatePausable(pausable: Boolean) {
-        refreshTvHud()
-        if (!::hudBinding.isInitialized) return
+        if (!::hudBinding.isInitialized) return refreshTvHud()
         hudBinding.playerOverlayPlay.isEnabled = pausable
-        if (!pausable)
+        if (!pausable && !player.isTv)
             hudBinding.playerOverlayPlay.setImageResource(R.drawable.ic_play_player_disabled)
+        refreshTvHud()
     }
 
     @TargetApi(Build.VERSION_CODES.JELLY_BEAN_MR1)
@@ -1285,7 +1356,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
 
             hudRightBinding.playbackSpeedQuickAction.visibility = if (show && player.service?.rate != 1.0F) View.VISIBLE else View.GONE
             updatePlaybackSpeedChip()
-            val format =  DateFormat.getTimeInstance(DateFormat.SHORT, Locale.getDefault())
+            val format = DateFormat.getTimeInstance(DateFormat.SHORT, AppContextProvider.effectiveLocale)
             PlaybackService.playerSleepTime.value?.let {
                 hudRightBinding.sleepQuickAction.text = format.format(it.time)
                 hudRightBinding.sleepQuickAction.contentDescription = player.getString(R.string.sleep_in).talkbackAppend(TalkbackUtil.millisToString(player, it.time.time - System.currentTimeMillis()))
@@ -1294,7 +1365,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
             hudRightBinding.audioDelayQuickAction.text = "${(player.service?.audioDelay ?: 0L) / 1000L} ms"
 
         }
-
+        if (show && player.isTv) ensureTvHudFocus()
     }
 
     fun updatePlaybackSpeedChip() {
@@ -1316,7 +1387,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
     fun hideOverlay(fromUser: Boolean, forceTalkback: Boolean = false) {
         if (!fromUser && (player.isTalkbackIsEnabled() && !forceTalkback)) return
         if (player.isTv && player.isLocked && tvUnlock?.isShown == true) {
-            tvUnlock.setGone()
+            hideTvUnlock()
             player.handler.removeMessages(VideoPlayerActivity.FADE_OUT)
             player.isShowing = false
             return
@@ -1329,6 +1400,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
             return
         }
         if (player.isShowing) {
+            legacyTvFocus?.setActive(false)
             if (isBookmarkShown()) hideBookmarks()
             player.handler.removeMessages(VideoPlayerActivity.FADE_OUT)
             if (!player.displayManager.isPrimary) {
@@ -1360,7 +1432,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
     }
 
     fun focusPlayPause() {
-        if (isTvHudVisible) tvHud?.focusControls()
+        if (player.isTv) ensureTvHudFocus()
         else if (::hudBinding.isInitialized) hudBinding.playerOverlayPlay.requestFocus()
     }
 
@@ -1408,6 +1480,12 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
         }
     }
 
+    private fun hideTvUnlock() {
+        val unlock = tvUnlock ?: return
+        TvFocusRingController.suppressHandoffDrawing(unlock)
+        unlock.setGone()
+    }
+
     private fun showTvUnlock() {
         val unlock = tvUnlock ?: return
         if (!unlock.isShown) {
@@ -1452,7 +1530,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
         }
         player.isShowing = false
         if (player.isTv) {
-            tvUnlock.setGone()
+            hideTvUnlock()
             hideInfo()
         }
         player.isLocked = false

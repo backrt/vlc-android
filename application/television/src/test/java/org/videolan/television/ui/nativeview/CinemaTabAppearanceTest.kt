@@ -10,8 +10,8 @@ class CinemaTabAppearanceTest {
     private val secondary = CinemaTabLevel.Secondary
 
     @Test
-    fun primaryFocusUsesWhitePillWithDarkTextAndNoUnderline() {
-        val focused = CinemaTabAppearance(0xFF080A0F.toInt(), surface = CinemaTabSurface.FocusedPill)
+    fun primaryFocusUsesWhiteTextAndNoUnderline() {
+        val focused = CinemaTabAppearance(0xFFFFFFFF.toInt(), surface = CinemaTabSurface.FocusedPill)
         assertEquals(focused, primary.appearance(selected = true, focused = true))
         assertEquals(focused, primary.appearance(selected = false, focused = true))
     }
@@ -38,12 +38,10 @@ class CinemaTabAppearanceTest {
     }
 
     @Test
-    fun secondaryFocusReplacesAnyUnderlineWithTranslucentIceAndWhiteText() {
-        val focused = CinemaTabAppearance(0xFFFFFFFF.toInt(), surface = CinemaTabSurface.FocusedHighlight)
+    fun secondaryFocusKeepsTheSameWhiteTextAndPillAsPrimary() {
+        val focused = CinemaTabAppearance(0xFFFFFFFF.toInt(), surface = CinemaTabSurface.FocusedPill)
         assertEquals(focused, secondary.appearance(selected = false, focused = true))
         assertEquals(focused, secondary.appearance(selected = true, focused = true))
-        assertEquals(0x267EB6FF, CinemaTabHeaderStyle.FocusFill)
-        assertEquals(2, CinemaTabHeaderStyle.FocusStrokeDp)
     }
 
     @Test
@@ -58,14 +56,14 @@ class CinemaTabAppearanceTest {
     }
 
     @Test
-    fun theMainHeaderUsesBrandAndToolsWhileSecondaryTracksKeepTheirFilters() {
+    fun theMainHeaderKeepsToolsWhileSecondaryTracksKeepTheirFilters() {
         val main = nativeSource("TvMainView.kt")
         assertFalse("CinemaTabRail(" in main)
-        assertTrue("setImageResource(R.drawable.cinevault_mark)" in main)
+        assertFalse("cinevault_mark" in main)
         assertTrue("toolbarIcon(R.drawable.ic_search" in main)
         assertTrue("toolbarIcon(R.drawable.ic_settings" in main)
         assertTrue("TextClock(context)" in main)
-        assertTrue("surfaces.whiteCircle()" in main)
+        assertTrue("surfaces.focusCircle()" in main)
         assertTrue("surfaces.ghostCircle(InfuseTokens.TOOL_SURFACE)" in main)
 
         val filters = nativeSource("FilterPaneView.kt")
@@ -82,7 +80,7 @@ class CinemaTabAppearanceTest {
         assertTrue("sort.styleInfuseControl()" in media)
         val tabs = nativeSource("CinemaTabs.kt")
         assertTrue("styleInfuseControl(normalColor = Color.TRANSPARENT" in tabs)
-        assertTrue("InfuseTokens.INK_DARK, InfuseTokens.TEXT_PRIMARY, InfuseTokens.TEXT_SECONDARY" in tabs)
+        assertTrue("palette.focusOuter, palette.primary, palette.secondary" in tabs)
 
         assertEquals(1f, CinemaTabHeaderStyle.TrackThicknessDp, 0f)
         assertEquals(0x17FFFFFF, CinemaTabHeaderStyle.TrackColor)

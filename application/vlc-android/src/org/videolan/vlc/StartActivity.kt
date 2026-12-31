@@ -23,10 +23,12 @@
 
 package org.videolan.vlc
 
+import android.app.SearchManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.BadParcelableException
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
@@ -46,6 +48,8 @@ import org.videolan.resources.ACTION_SEARCH_GMS
 import org.videolan.resources.ACTION_VIEW_ARC
 import org.videolan.resources.AndroidDevices
 import org.videolan.resources.AppContextProvider
+import org.videolan.resources.CONTENT_EPISODE
+import org.videolan.resources.CONTENT_RESUME
 import org.videolan.resources.EXTRA_FIRST_RUN
 import org.videolan.resources.EXTRA_PATH
 import org.videolan.resources.EXTRA_SEARCH_BUNDLE
@@ -53,10 +57,12 @@ import org.videolan.resources.EXTRA_TARGET
 import org.videolan.resources.EXTRA_UPGRADE
 import org.videolan.resources.MOBILE_MAIN_ACTIVITY
 import org.videolan.resources.MOBILE_SEARCH_ACTIVITY
+import org.videolan.resources.PLAY_EXTRA_ITEM_LOCATION
 import org.videolan.resources.PREF_FIRST_RUN
 import org.videolan.resources.TV_MAIN_ACTIVITY
 import org.videolan.resources.TV_SEARCH_ACTIVITY
 import org.videolan.resources.util.getFromMl
+import org.videolan.resources.util.hasRemoteAccessWebApp
 import org.videolan.resources.util.launchForeground
 import org.videolan.resources.util.parcelable
 import org.videolan.resources.util.startMedialibrary
@@ -89,6 +95,56 @@ import videolan.org.commontools.TV_CHANNEL_SCHEME
 private const val SEND_CRASH_RESULT = 0
 private const val PROPAGATE_RESULT = 1
 private const val TAG = "VLC/StartActivity"
+
+internal fun String?.positiveMediaId(): Long? =
+    this?.takeIf { it.all { ch -> ch in '0'..'9' } }?.toLongOrNull()?.takeIf { it > 0 }
+
+internal fun parseMediaShortcut(action: String): Pair<String, Long>? {
+    val parts = action.split(':', limit = 4)
+    if (parts.size != 3 || parts[0] != "vlc.mediashortcut") return null
+    val type = parts[1]
+    if (type !in setOf("album", "artist", "genre", "playlist", "media")) return null
+    return type to (parts[2].positiveMediaId() ?: return null)
+}
+
+internal fun Uri.tvChannelVideoId(appId: String): Long? {
+    if (!isHierarchical || scheme != TV_CHANNEL_SCHEME || authority != appId || path != "/$TV_CHANNEL_PATH_VIDEO") return null
+    return getQueryParameters(TV_CHANNEL_QUERY_VIDEO_ID).singleOrNull().positiveMediaId()
+}
+
+internal fun Uri.isTvSearchResult(): Boolean {
+    val segments = pathSegments
+    if (segments.size != 2 || segments[0] != "media_database") return false
+    val id = segments[1]
+    return when {
+        id.startsWith(CONTENT_EPISODE) -> id.removePrefix(CONTENT_EPISODE).isNotBlank()
+        id.startsWith(CONTENT_RESUME) -> id.removePrefix(CONTENT_RESUME).isNotBlank()
+        else -> id.substringBefore('_') in setOf("album", "artist", "media") &&
+            id.substringAfter('_').positiveMediaId() != null
+    }
+}
+
+internal fun String?.isAbsoluteMediaPath(): Boolean =
+    !isNullOrBlank() && startsWith('/') && length > 1 && none { it.isISOControl() } &&
+        split('/').none { it == ".." || it == "." }
+
+internal fun Uri?.isExternalMediaUri(): Boolean {
+    if (this == null || !isHierarchical || toString().any { it.isISOControl() } ||
+        path?.any { it.isISOControl() } == true) return false
+    return when (scheme?.lowercase()) {
+        null, "file" -> authority.isNullOrEmpty() && path.isAbsoluteMediaPath()
+        "content" -> !authority.isNullOrBlank() && !lastPathSegment.isNullOrBlank()
+        "udp", "rtp" -> !host.isNullOrBlank() || port in 1..65535
+        "http", "https", "ftp", "ftps", "ftpes", "sftp", "smb", "nfs", "ssh", "upnp",
+        "rtmp", "rtmpe", "rtmps", "rtsp", "rtsps", "mms", "mmsh", "icyx", "httplive", "vlc" ->
+            !host.isNullOrBlank() && host.orEmpty().none { it.isWhitespace() || it.isISOControl() }
+        else -> false
+    }
+}
+
+internal fun Intent.requestsTestLibrary(debug: Boolean): Boolean =
+    debug && getBooleanExtra(MLServiceLocator.EXTRA_TEST_STUBS, false)
+
 class StartActivity : FragmentActivity() {
 
     private val idFromShortcut: Int
@@ -132,6 +188,17 @@ class StartActivity : FragmentActivity() {
     }
 
     private fun resume() {
+        // A malformed Parcelable can throw as soon as any extra is read on older Android versions.
+        try {
+            routeIntent()
+        } catch (_: BadParcelableException) {
+            finish()
+        } catch (_: ClassCastException) {
+            finish()
+        }
+    }
+
+    private fun routeIntent() {
         // if browse screen is unstable, revert back to the video screen
 
         val preferences = Settings.getInstance(this)
@@ -146,11 +213,15 @@ class StartActivity : FragmentActivity() {
             }
         }
 
-        val intent = intent
-        val action = intent?.action
+        val intent = intent ?: return finish()
+        val action = intent.action
+        if (intent.hasExtra(EXTRA_PATH) && !intent.getStringExtra(EXTRA_PATH).isAbsoluteMediaPath()) return finish()
 
         if ((Intent.ACTION_VIEW == action || ACTION_VIEW_ARC == action)
                 && TV_CHANNEL_SCHEME != intent.data?.scheme) {
+            if (!intent.data.isExternalMediaUri()) return finish()
+            // A VIEW request must not replace its validated data with a private player extra.
+            intent.removeExtra(PLAY_EXTRA_ITEM_LOCATION)
             startPlaybackFromApp(intent)
             return
         } else if (Intent.ACTION_SEND == action) {
@@ -158,6 +229,7 @@ class StartActivity : FragmentActivity() {
             val item = if (cd != null && cd.itemCount > 0) cd.getItemAt(0) else null
             val rawUri: Uri? = item?.uri ?: intent.parcelable<Uri>(Intent.EXTRA_STREAM)
             if (rawUri != null) {
+                if (!rawUri.isExternalMediaUri()) return finish()
                 // try to get a mime type, amaze doesn't seem to share a video with it
                 val mimeType: String? = intent.type
                     ?.takeIf { it.startsWith("video") || it.startsWith("audio") }
@@ -178,8 +250,10 @@ class StartActivity : FragmentActivity() {
                     }
                 }
                 return
-            } else if (item?.text != null) {
-                val textUri = item.text.toString().toUri()
+            } else {
+                val text = item?.text ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT) ?: return finish()
+                val textUri = text.toString().trim().toUri()
+                if (!textUri.isExternalMediaUri()) return finish()
                 lifecycleScope.launch {
                     var media = getFromMl { getMedia(textUri) }
                     if (media == null)
@@ -189,15 +263,11 @@ class StartActivity : FragmentActivity() {
                 }
                 return
             }
-            finish()
-            return
         }
 
-        // Setting test mode with stubbed media library if required
-        if (intent.hasExtra(MLServiceLocator.EXTRA_TEST_STUBS)
-                && intent.getBooleanExtra(MLServiceLocator.EXTRA_TEST_STUBS, false)) {
+        if (intent.requestsTestLibrary(BuildConfig.DEBUG)) {
             MLServiceLocator.setLocatorMode(MLServiceLocator.LocatorMode.TESTS)
-            Log.i(TAG, "onCreate: Setting test mode`")
+            Log.i(TAG, "onCreate: Setting test mode")
         }
 
         // Start application
@@ -218,47 +288,63 @@ class StartActivity : FragmentActivity() {
         if (!tv) settings.putSingle(PREF_SHOW_VIDEO_SETTINGS_DISCLAIMER, savedVersionNumber < 3060330 && !firstRun)
         // Route search query
         if (Intent.ACTION_SEARCH == action || ACTION_SEARCH_GMS == action) {
-            intent.setClassName(applicationContext, if (tv) TV_SEARCH_ACTIVITY else MOBILE_SEARCH_ACTIVITY)
-            startActivity(intent)
+            val query = intent.getStringExtra(SearchManager.QUERY)
+            startActivity(Intent(action).setClassName(applicationContext, if (tv) TV_SEARCH_ACTIVITY else MOBILE_SEARCH_ACTIVITY)
+                .putExtra(SearchManager.QUERY, query))
             finish()
             return
         } else if (MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH == action) {
-            val serviceInent = Intent(ACTION_PLAY_FROM_SEARCH, null, this, PlaybackService::class.java)
-                    .putExtra(EXTRA_SEARCH_BUNDLE, intent.extras)
-            launchForeground(serviceInent)
-        } else if (Intent.ACTION_VIEW == action && intent.data != null) { //launch from TV Channel
-            val data = intent.data
-            val path = data!!.path
-            if (path == "/$TV_CHANNEL_PATH_APP")
-                startApplication(tv, firstRun, upgrade, 0, removeOldDevices)
-            else if (path == "/$TV_CHANNEL_PATH_VIDEO") {
-                var id = java.lang.Long.valueOf(data.getQueryParameter(TV_CHANNEL_QUERY_VIDEO_ID)!!)
-                val ctx = this@StartActivity
-                lifecycleScope.launch(Dispatchers.IO) {
-                    id = checkWatchNextId(ctx, id)
-                    withContext(Dispatchers.Main) {
-                        MediaUtils.openMediaNoUi(ctx, id)
-                    }
+            val query = intent.getStringExtra(SearchManager.QUERY) ?: return finish()
+            val search = Bundle().apply {
+                putString(SearchManager.QUERY, query)
+                for (key in listOf(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.EXTRA_MEDIA_TITLE, MediaStore.EXTRA_MEDIA_ARTIST,
+                    MediaStore.EXTRA_MEDIA_ALBUM, MediaStore.EXTRA_MEDIA_GENRE, MediaStore.EXTRA_MEDIA_PLAYLIST)) {
+                    intent.getStringExtra(key)?.let { putString(key, it) }
                 }
+                val focusKey = when (getString(MediaStore.EXTRA_MEDIA_FOCUS)) {
+                    MediaStore.Audio.Media.ENTRY_CONTENT_TYPE -> MediaStore.EXTRA_MEDIA_TITLE
+                    MediaStore.Audio.Albums.ENTRY_CONTENT_TYPE -> MediaStore.EXTRA_MEDIA_ALBUM
+                    MediaStore.Audio.Artists.ENTRY_CONTENT_TYPE -> MediaStore.EXTRA_MEDIA_ARTIST
+                    MediaStore.Audio.Playlists.ENTRY_CONTENT_TYPE -> MediaStore.EXTRA_MEDIA_PLAYLIST
+                    else -> null
+                }
+                if (focusKey != null && getString(focusKey).isNullOrBlank()) putString(focusKey, query)
+            }
+            launchForeground(Intent(ACTION_PLAY_FROM_SEARCH, null, this, PlaybackService::class.java)
+                .putExtra(EXTRA_SEARCH_BUNDLE, search))
+        } else if (Intent.ACTION_VIEW == action || ACTION_VIEW_ARC == action) {
+            val data = intent.data ?: return finish()
+            if (!data.isHierarchical || data.authority != packageName) return finish()
+            if (data.path == "/$TV_CHANNEL_PATH_APP") {
+                startApplication(tv, firstRun, upgrade, 0, removeOldDevices)
+            } else {
+                val id = data.tvChannelVideoId(packageName) ?: return finish()
+                lifecycleScope.launch {
+                    val resolvedId = withContext(Dispatchers.IO) { checkWatchNextId(this@StartActivity, id) }
+                    if (resolvedId > 0) MediaUtils.openMediaNoUi(this@StartActivity, resolvedId)
+                    finish()
+                }
+                return
             }
         } else {
-            if (action != null && action.startsWith("vlc.mediashortcut:")) {
-                val split = action.split(":")
-                val type = split[split.size - 2]
-                val id = split.last()
+            if (action?.startsWith("vlc.mediashortcut:") == true) {
+                val (type, id) = parseMediaShortcut(action) ?: return finish()
                 lifecycleScope.launch {
-                    getFromMl {
-                        val album = when(type) {
-                         "album" ->   getAlbum(id.toLong())
-                         "artist" ->   getArtist(id.toLong())
-                         "genre" ->   getGenre(id.toLong())
-                         "playlist" ->   getPlaylist(id.toLong(), false, false)
-                         else ->   getMedia(id.toLong())
+                    val item = getFromMl {
+                        when (type) {
+                            "album" -> getAlbum(id)
+                            "artist" -> getArtist(id)
+                            "genre" -> getGenre(id)
+                            "playlist" -> getPlaylist(id, false, false)
+                            else -> getMedia(id)
                         }
-                        MediaUtils.playTracks(this@StartActivity, album, 0)
                     }
+                    if (item != null) MediaUtils.playTracks(this@StartActivity, item, 0)
+                    finish()
                 }
-            } else if(action != null && action== "vlc.remoteaccess.share") {
+                return
+            } else if (action == "vlc.remoteaccess.share") {
+                if (!hasRemoteAccessWebApp()) return finish()
                 startActivity(Intent().apply { component = ComponentName(this@StartActivity, "org.videolan.vlc.remoteaccessserver.gui.remoteaccess.RemoteAccessShareActivity") })
             } else {
                 val target = idFromShortcut
@@ -349,17 +435,23 @@ class StartActivity : FragmentActivity() {
         // If data shared with content scheme then it should be from a provider and might
         // be read without permissions.
         // If not should check for permission, and ask them if we don't have them
-        if ((intent.data != null && intent.data!!.scheme == "content" && FileUtils.getUri(intent.data) != null)
-            || (Permissions.canReadStorage(applicationContext) || getStoragePermission())) when {
+        val data = intent.data ?: return@launch finish()
+        val tvContent = data.scheme == "content" && data.authority == getString(R.string.tv_provider_authority)
+        if (tvContent && !data.isTvSearchResult()) return@launch finish()
+        if ((!tvContent && data.scheme == "content" && withContext(Dispatchers.IO) { FileUtils.getUri(data) } != null)
+            || Permissions.canReadStorage(applicationContext) || getStoragePermission()) when {
+            tvContent -> MediaUtils.openMediaNoUiFromTvContent(this@StartActivity, data)
+            data.scheme == "vlc" && data.authority == "skip_to" -> {
+                val index = intent.getIntExtra("index", -1)
+                PlaybackService.instance?.takeIf { it.isValidIndex(index) }?.playIndex(index)
+            }
             intent.type?.startsWith("video") == true -> try {
                 startActivityForResult(intent.setClass(this@StartActivity, VideoPlayerActivity::class.java).apply { putExtra(VideoPlayerActivity.FROM_EXTERNAL, true) }, PROPAGATE_RESULT, Util.getFullScreenBundle())
                 return@launch
             } catch (ex: SecurityException) {
                 intent.data?.let { MediaUtils.openMediaNoUi(this@StartActivity, it) }
             }
-            intent.data?.authority == getString(R.string.tv_provider_authority) -> MediaUtils.openMediaNoUiFromTvContent(this@StartActivity, intent.data)
-            intent.data?.authority == "skip_to" -> PlaybackService.instance?.playIndex(intent.getIntExtra("index", 0))
-            else -> withContext(Dispatchers.IO) { FileUtils.getUri(intent.data)}?.let {
+            else -> withContext(Dispatchers.IO) { FileUtils.getUri(data) }?.let {
                 // Some media might not be properly labeled
                 // As the last option, it is safer to reset the player before playing any media
                 if (PlaybackService.instance?.isPlaying == true)

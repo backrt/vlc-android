@@ -10,10 +10,12 @@ import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import org.videolan.medialibrary.interfaces.media.Bookmark
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.view.TvPlayerDrawer
 import org.videolan.vlc.gui.view.drawerButton
 import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.gui.view.drawerText
+import org.videolan.vlc.gui.view.insetTvDrawerRows
 import org.videolan.vlc.gui.view.requestDrawerFocus
 import org.videolan.vlc.gui.view.tvPlayerDrawerList
 
@@ -31,20 +33,29 @@ internal class TvVideoBookmarkDrawer(
     private val list = context.tvPlayerDrawerList().apply { this.adapter = adapter }
     private val listBody = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        addView(add, rowParams(context))
+        clipChildren = false
+        clipToPadding = false
+        addView(add, rowParams(context).apply {
+            val inset = context.drawerPx(8)
+            setMargins(inset, inset, inset, inset)
+        })
         addView(FrameLayout(context).apply {
+            clipChildren = false
+            clipToPadding = false
             addView(list, FrameLayout.LayoutParams(-1, -1))
             addView(empty, FrameLayout.LayoutParams(-1, -2))
         }, LinearLayout.LayoutParams(-1, 0, 1f))
         addView(LinearLayout(context).apply {
-            addView(context.drawerButton(context.getString(R.string.previous_bookmark), 14f, onPrevious),
+            insetTvDrawerRows(horizontalDp = 8)
+            addView(context.drawerButton(context.getString(R.string.previous_bookmark), 14f, onClick = onPrevious),
                 LinearLayout.LayoutParams(0, -2, 1f))
-            addView(context.drawerButton(context.getString(R.string.next_bookmark), 14f, onNext),
-                LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.drawerPx(6) })
+            addView(context.drawerButton(context.getString(R.string.next_bookmark), 14f, onClick = onNext),
+                LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.drawerPx(8) })
         })
     }
     private val actions = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
+        insetTvDrawerRows(horizontalDp = 8)
         visibility = View.GONE
     }
     private var origin: View? = null
@@ -98,6 +109,6 @@ internal class TvVideoBookmarkDrawer(
 
     private fun rowParams(context: Context) =
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = context.drawerPx(6)
+            bottomMargin = context.drawerPx(InfuseTokens.MENU_ROW_GAP_DP)
         }
 }

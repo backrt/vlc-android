@@ -1191,8 +1191,8 @@
         <item quantity="other">ამ ჩანაწერებს უკვე შეიცავს „%s“ სია.</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">1 შერჩეული ჩანაწერებიდან უკვე არის სიაში „%s“. </item>
-        <item quantity="other">%d შერჩეული ჩანაწერებიდან უკვე არის სიაში „%s“.</item>
+        <item quantity="one">%1$d შერჩეული ჩანაწერებიდან უკვე არის სიაში „%2$s“. </item>
+        <item quantity="other">%1$d შერჩეული ჩანაწერებიდან უკვე არის სიაში „%2$s“.</item>
     </plurals>
     <string name="official_website">მთავარი ვებსაიტი</string>
     <string name="view_online">ინტერნეტში ნახვა</string>

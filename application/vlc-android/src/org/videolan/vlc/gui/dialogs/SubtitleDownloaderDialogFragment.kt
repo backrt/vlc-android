@@ -38,6 +38,9 @@ import org.videolan.resources.opensubtitles.OpenSubtitleRepository
 import org.videolan.resources.util.parcelable
 import org.videolan.tools.Settings
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
+import org.videolan.vlc.gui.tv.glass.TvGlassTone
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.databinding.SubtitleDownloaderDialogBinding
 import org.videolan.vlc.gui.TvModalAction
 import org.videolan.vlc.gui.addTvModalSection
@@ -309,11 +312,6 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
         binding.root.styleTvModalControls()
         binding.constraintLayout.clipChildren = false
         binding.constraintLayout.clipToPadding = false
-        val horizontal = context.drawerPx(10)
-        val vertical = context.drawerPx(8)
-        for (list in listOf(binding.subsDownloadList, binding.subsHistoryList)) {
-            list.setPaddingRelative(horizontal, vertical, horizontal, vertical)
-        }
         binding.movieName.applyTvModalHeading()
         binding.limit.applyTvModalBody()
         binding.message.applyTvModalBody()
@@ -321,8 +319,8 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
         binding.loginDescription.applyTvModalBody()
         binding.vipDescription.applyTvModalBody()
         binding.textView38.applyTvModalBody()
-        binding.error.setTextColor(context.getColor(R.color.tv_player_danger))
-        binding.error.background = context.getDrawable(R.drawable.tv_glass_pill_destructive)
+        binding.error.setTextColor(context.tvPalette.danger)
+        binding.error.background = TvFrostedGlass.drawable(context, tone = TvGlassTone.DANGER)
         binding.subDownloadHistory.applyTvModalIconAction()
         binding.subLogin.applyTvModalIconAction()
         ConstraintSet().apply {
@@ -334,6 +332,8 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
 
         binding.resultDescription.removeAllViews()
         binding.resultDescription.background = null
+        binding.resultDescription.clipChildren = false
+        binding.resultDescription.clipToPadding = false
         val inset = context.drawerPx(12)
         binding.resultDescription.setPadding(inset, inset, inset, inset)
         tvManualSearch = context.tvModalButton(R.string.manual_search) { toggleManualSearch() }.apply {
@@ -352,6 +352,8 @@ class SubtitleDownloaderDialogFragment : VLCBottomSheetDialogFragment() {
             addTvModalSection(context.tvModalActions(tvManualSearch, languageButton), 10)
             addTvModalSection(binding.nameContainer, 10)
             addTvModalSection(LinearLayout(context).apply {
+                clipChildren = false
+                clipToPadding = false
                 addView(binding.seasonContainer, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(binding.episodeContainer, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginStart = context.drawerPx(10)

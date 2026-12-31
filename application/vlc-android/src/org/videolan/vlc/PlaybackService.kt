@@ -87,6 +87,7 @@ import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.channels.actor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -161,7 +162,6 @@ import org.videolan.tools.POSITION_IN_SONG
 import org.videolan.tools.SHOW_SEEK_IN_COMPACT_NOTIFICATION
 import org.videolan.tools.Settings
 import org.videolan.tools.formatRateString
-import org.videolan.tools.getContextWithLocale
 import org.videolan.tools.getResourceUri
 import org.videolan.tools.markBidi
 import org.videolan.tools.readableSize
@@ -731,13 +731,10 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
             get() = this@PlaybackService
     }
 
-    override fun attachBaseContext(newBase: Context?) {
-        super.attachBaseContext(newBase?.getContextWithLocale(AppContextProvider.locale))
-    }
+    // A running service survives language changes. Resolve even Context.getString() against current resources.
+    override fun getResources(): Resources = AppContextProvider.appResources
 
-    override fun getApplicationContext(): Context {
-        return super.getApplicationContext().getContextWithLocale(AppContextProvider.locale)
-    }
+    override fun getApplicationContext(): Context = AppContextProvider.appContext
 
     @RequiresApi(Build.VERSION_CODES.O)
     override fun onCreate() {
@@ -805,6 +802,12 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
         equalizer.observe(this, Observer { setEqualizer(it) })
         serviceFlow.value = this
         mediaBrowserCompat = MediaBrowserInstance.getInstance(this)
+        lifecycleScope.launch {
+            AppContextProvider.localeVersions.drop(1).collect {
+                cachedNotification = null
+                cbActor.trySend(RefreshPlaybackLocale)
+            }
+        }
         PlaylistManager.playingState.value = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             NetworkConnectionManager.isMetered.observe(this) {
@@ -856,9 +859,21 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
                 ShowNotification -> showNotificationInternal()
                 is HideNotification -> hideNotificationInternal(update.remove)
                 UpdateMeta -> updateMetadataInternal()
+                RefreshPlaybackLocale -> refreshPlaybackLocale()
                 UpdateState -> executeUpdate(true)
             }
         }
+    }
+
+    private suspend fun refreshPlaybackLocale() {
+        // Serialize metadata and notification updates with ordinary player events. Keep the session and player alive.
+        setOf(MediaSessionBrowser.ID_ROOT, MediaSessionBrowser.ID_HOME, lastParentId)
+            .filter { it.isNotEmpty() }.forEach { notifyChildrenChanged(it) }
+        if (!playlistManager.hasCurrentMedia()) return
+        subtitleMessage.clear()
+        publishState(refreshQueue = true)
+        updateMetadataInternal()
+        if (notificationShowing) showNotificationInternal()
     }
 
     private fun updateHasWidget() {
@@ -951,8 +966,8 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
             if (BuildConfig.DEBUG) Log.i("PlaybackService", "Service not in foreground and player is stopped. Skipping the notification")
             return
         }
-        val notification = if (this::notification.isInitialized && !stopped) notification
-        else {
+        val cached = cachedNotification
+        val notification = if (cached != null && !stopped) cached else {
             val pi = if (::playlistManager.isInitialized) sessionPendingIntent else null
             NotificationHelper.createPlaybackNotification(ctx, false,
                     ctx.resources.getString(R.string.loading), "", "", null, false, true,
@@ -1047,7 +1062,8 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
             val seekInCompactView = settings.getBoolean(SHOW_SEEK_IN_COMPACT_NOTIFICATION, false)
             val playing = isPlaying
             val sessionToken = mediaSession.sessionToken
-            val ctx = this@PlaybackService
+            val localeVersion = AppContextProvider.localeVersion
+            val ctx = AppContextProvider.appContext
             val metaData = mediaSession.controller.metadata
             lifecycleScope.launch(Dispatchers.Default) {
                 delay(100)
@@ -1063,14 +1079,16 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
                     if (cover == null || cover.isRecycled)
                         cover = ctx.getBitmapFromDrawable(R.drawable.ic_no_media)
 
-                    notification = NotificationHelper.createPlaybackNotification(ctx,
+                    val notification = NotificationHelper.createPlaybackNotification(ctx,
                             canSwitchToVideo(), title, artist, album, cover, playing, isPausable,
                             isSeekable, speed, isPodcastMode, seekInCompactView, enabledActions,
                             sessionToken, sessionPendingIntent)
-                    if (isPlayingPopup) return@launch
+                    if (isPlayingPopup || !notificationShowing || localeVersion != AppContextProvider.localeVersion) return@launch
+                    cachedNotification = notification
                     if (!VlcMigrationHelper.isLolliPopOrLater || playing || audioFocusHelper.lossTransient) {
                         if (!isForeground) {
                             ctx.launchForeground(Intent(ctx, PlaybackService::class.java)) {
+                                if (localeVersion != AppContextProvider.localeVersion) return@launchForeground
                                 if (startForegroundCompat(NotificationIds.PLAYBACK, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)) {
                                     isForeground = true
                                 }
@@ -1079,7 +1097,7 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
                             NotificationManagerCompat.from(ctx).notify(NotificationIds.PLAYBACK.id, notification)
                     } else {
                         if (isForeground) {
-                            ServiceCompat.stopForeground(ctx, ServiceCompat.STOP_FOREGROUND_DETACH)
+                            ServiceCompat.stopForeground(this@PlaybackService, ServiceCompat.STOP_FOREGROUND_DETACH)
                             isForeground = false
                         }
                         NotificationManagerCompat.from(ctx).notify(NotificationIds.PLAYBACK.id, notification)
@@ -1099,7 +1117,7 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
         }
     }
 
-    private lateinit var notification: Notification
+    @Volatile private var cachedNotification: Notification? = null
 
     private fun currentMediaHasFlag(flag: Int): Boolean {
         val mw = playlistManager.getCurrentMedia()
@@ -1172,7 +1190,8 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
     private suspend fun updateMetadataInternal() {
         val media = playlistManager.getCurrentMedia() ?: return
         if (!this::mediaSession.isInitialized) initMediaSession()
-        val ctx = this@PlaybackService
+        val localeVersion = AppContextProvider.localeVersion
+        val ctx = AppContextProvider.appContext
         val length = length
         lastLength = length
         val chapterTitle = if (lastChaptersCount > 0) getCurrentChapter() else null
@@ -1261,10 +1280,11 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
             }
             return@withContext bob.build()
         }
-        if (this@PlaybackService::mediaSession.isInitialized) mediaSession.setMetadata(bob)
+        if (localeVersion == AppContextProvider.localeVersion && this@PlaybackService::mediaSession.isInitialized)
+            mediaSession.setMetadata(bob)
     }
 
-    private fun publishState(position: Long? = null) {
+    private fun publishState(position: Long? = null, refreshQueue: Boolean = false) {
         if (!this::mediaSession.isInitialized) return
         if (AndroidDevices.isAndroidTv) scheduler.cancelAction(END_MEDIASESSION)
         val pscb = PlaybackStateCompat.Builder()
@@ -1322,7 +1342,7 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
         }
         val mediaIsActive = state != PlaybackStateCompat.STATE_STOPPED
         val update = mediaSession.isActive != mediaIsActive
-        updateMediaQueueSlidingWindow()
+        updateMediaQueueSlidingWindow(refreshQueue)
         mediaSession.setPlaybackState(pscb.build())
         enabledActions = actions
         mediaSession.isActive = mediaIsActive
@@ -1456,7 +1476,7 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
                     .putExtra("album", if (media != null) MediaUtils.getMediaAlbum(this@PlaybackService, media) else null)
                     .putExtra("duration", media?.length ?: 0)
                     .putExtra("playing", isPlaying)
-                    .putExtra("package", "org.videolan.vlc")
+                    .putExtra("package", this@PlaybackService.packageName)
                     .apply {
                         if (lastChaptersCount > 0) getCurrentChapter()?.let { putExtra("chapter", it) }
                     })
@@ -1592,7 +1612,8 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
 
     private fun buildQueue(mediaList: List<MediaWrapper>, fromIndex: Int = 0, toIndex: Int = mediaList.size) = lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
         if (!this@PlaybackService.lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)) return@launch
-        val ctx = this@PlaybackService
+        val localeVersion = AppContextProvider.localeVersion
+        val ctx = AppContextProvider.appContext
         val queue = withContext(Dispatchers.Default) {
             ArrayList<MediaSessionCompat.QueueItem>(toIndex - fromIndex).also {
                 for ((position, media) in mediaList.subList(fromIndex, toIndex).withIndex()) {
@@ -1621,7 +1642,7 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
                 }
             }
         }
-        mediaSession.setQueue(queue)
+        if (localeVersion == AppContextProvider.localeVersion) mediaSession.setQueue(queue)
     }
 
     fun displayPlaybackError(@StringRes resId: Int) {
@@ -1936,7 +1957,7 @@ class PlaybackService : MediaBrowserServiceCompat(), LifecycleOwner, CoroutineSc
 
     override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?): BrowserRoot? {
         val ctx = this@PlaybackService
-        AccessControl.logCaller(clientUid, clientPackageName)
+        if (!AccessControl.isAuthorized(clientUid, clientPackageName)) return null
         if (!Permissions.canReadStorage(ctx)) {
             Log.w(TAG, "Returning null MediaBrowserService root. READ_EXTERNAL_STORAGE permission not granted.")
             return null
@@ -2109,6 +2130,7 @@ private class CbRemove(val cb: PlaybackService.Callback) : CbAction()
 private object ShowNotification : CbAction()
 private class HideNotification(val remove: Boolean) : CbAction()
 private object UpdateMeta : CbAction()
+private object RefreshPlaybackLocale : CbAction()
 private object UpdateState : CbAction()
 
 fun PlaybackService.manageAbRepeatStep(abRepeatReset: View, abRepeatStop: View, abRepeatContainer: View, abRepeatAddMarker: TextView) {

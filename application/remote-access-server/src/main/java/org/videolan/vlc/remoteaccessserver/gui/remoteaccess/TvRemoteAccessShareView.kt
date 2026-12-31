@@ -1,6 +1,8 @@
 package org.videolan.vlc.remoteaccessserver.gui.remoteaccess
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.tv.infuse.InfuseGroupedSectionView
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
@@ -13,9 +15,12 @@ import android.widget.TextView
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.view.isVisible
+import androidx.core.view.allViews
+import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.snackbar.Snackbar
 import org.videolan.tools.copy
+import org.videolan.vlc.gui.view.clipTvScrollViewport
 import org.videolan.vlc.remoteaccessserver.R
 import org.videolan.vlc.util.share
 import kotlin.math.roundToInt
@@ -39,13 +44,18 @@ internal class TvRemoteAccessShareView(
 
     init {
         root.background = InfuseSurfaceDrawables(activity).canvas()
+        root.allViews.filterIsInstance<NestedScrollView>().forEach { it.clipTvScrollViewport() }
+        val palette = activity.tvPalette
+        if (palette.isLight) root.allViews.filterIsInstance<TextView>().forEach {
+            it.setTextColor(palette.primary)
+        }
         activity.setContentView(root)
         links.addView(groupedLinks, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         back.styleAction()
         root.findViewById<View>(R.id.tv_remote_access_help).styleAction()
         statusButton.styleAction(accent = true)
         listOf(statusButton.parent as View, addressCard, peers).forEach {
-            it.background = InfuseSurfaceDrawables(it.context).groupedPanel()
+            it.styleInfusePanel()
         }
         back.setOnClickListener { activity.finish() }
         root.findViewById<View>(R.id.tv_remote_access_help).setOnClickListener { onHelp() }
@@ -53,7 +63,7 @@ internal class TvRemoteAccessShareView(
 
     fun showStatus(message: String, started: Boolean, addresses: List<String>) {
         status.text = message
-        status.setTextColor(if (started) InfuseTokens.TEXT_PRIMARY else InfuseTokens.TEXT_SECONDARY)
+        status.setTextColor(if (started) activity.tvPalette.primary else activity.tvPalette.secondary)
         if (!started && (addressCard.hasFocus() || peers.hasFocus())) {
             (if (statusButton.isEnabled) statusButton else back).requestFocus()
         }
@@ -67,7 +77,7 @@ internal class TvRemoteAccessShareView(
         if (addresses.isEmpty()) {
             groupedLinks.addRow(TextView(activity).apply {
                 setText(R.string.network_connection_needed)
-                setTextColor(activity.getColor(VlcR.color.tv_player_text_muted))
+                setTextColor(activity.tvPalette.ink(activity.getColor(VlcR.color.tv_player_text_muted)))
                 setPadding(0, px(8), 0, 0)
             })
         }
@@ -75,6 +85,8 @@ internal class TvRemoteAccessShareView(
             val row = LinearLayout(activity).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 clipChildren = false
+                clipToPadding = false
+                setPadding(px(8), px(8), px(8), px(8))
                 minimumHeight = px(50)
             }
             val qr = TextView(activity).apply {
@@ -86,12 +98,10 @@ internal class TvRemoteAccessShareView(
                 gravity = Gravity.CENTER_VERTICAL
                 setPaddingRelative(px(14), px(6), px(14), px(6))
                 val icon = activity.getDrawable(R.drawable.ic_qr_code)?.mutate()
-                icon?.setTint(activity.getColor(VlcR.color.tv_player_copper))
                 setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, icon, null)
                 compoundDrawablePadding = px(12)
-                setTextColor(activity.getColor(VlcR.color.tv_player_text))
                 contentDescription = "${activity.getString(R.string.tv_remote_access_qr_title)}, $address"
-                styleInfuseControl(normalColor = 0, cornerDp = 14f, scale = 1f)
+                styleInfuseControl(normalColor = 0, cornerDp = 14f, scale = InfuseTokens.WIDE_ROW_SCALE)
                 isFocusable = true
                 setOnClickListener { TvRemoteAccessQrDialog.show(activity.supportFragmentManager, address) }
             }
@@ -101,13 +111,13 @@ internal class TvRemoteAccessShareView(
             val copy = iconAction(R.drawable.ic_copy, R.string.copy_to_clipboard) {
                 activity.copy(activity.getString(R.string.remote_access), address)
                 Snackbar.make(root, R.string.url_copied_to_clipboard, Snackbar.LENGTH_LONG)
-                    .setTextColor(activity.getColor(VlcR.color.tv_player_text))
+                    .setTextColor(activity.tvPalette.primary)
                     .apply { view.background = InfuseSurfaceDrawables(activity).groupedPanel() }
                     .show()
             }
             row.addView(qr, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             for (action in listOf(share, copy)) {
-                row.addView(action, LinearLayout.LayoutParams(px(44), px(44)).apply { marginStart = px(8) })
+                row.addView(action, LinearLayout.LayoutParams(px(44), px(44)).apply { marginStart = px(12) })
             }
             groupedLinks.addRow(row)
             listOf(qr, share, copy).forEachIndexed { index, action ->

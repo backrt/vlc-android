@@ -24,7 +24,6 @@
 
 package org.videolan.television.ui
 
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -43,13 +42,11 @@ import org.videolan.medialibrary.interfaces.media.MediaWrapper
 import org.videolan.medialibrary.interfaces.media.Playlist
 import org.videolan.medialibrary.interfaces.media.VideoGroup
 import org.videolan.medialibrary.media.MediaLibraryItem
-import org.videolan.resources.AppContextProvider
 import org.videolan.resources.util.parcelable
 import org.videolan.resources.util.parcelableList
 import org.videolan.resources.util.startMedialibrary
 import org.videolan.television.util.EventThrottler
 import org.videolan.television.viewmodel.MainActivityViewModel
-import org.videolan.tools.getContextWithLocale
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.DialogActivity
 import org.videolan.vlc.gui.dialogs.CONFIRM_DELETE_DIALOG_MEDIALIST
@@ -78,10 +75,6 @@ open class DefaultTvActivity : TvAutoSizeActivity(), IDialogManager {
     protected open val startsMedialibraryOnCreate = true
     private val directionRepeats = EventThrottler(32L)
     private val dialogsDelegate = DialogDelegate()
-
-    override fun attachBaseContext(newBase: Context?) {
-        super.attachBaseContext(newBase?.getContextWithLocale(AppContextProvider.locale))
-    }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (limitDpadRepeats && event.action == KeyEvent.ACTION_DOWN) {

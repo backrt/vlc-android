@@ -46,6 +46,7 @@ import org.videolan.vlc.gui.browser.KEY_PICKER_TYPE
 import org.videolan.vlc.gui.dialogs.EqualizerFragmentDialog
 import org.videolan.vlc.gui.helpers.SelectorViewHolder
 import org.videolan.vlc.gui.helpers.UiTools
+import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.mediadb.models.EqualizerWithBands
 import org.videolan.vlc.providers.PickerType
 import org.videolan.vlc.repository.EqualizerRepository
@@ -82,6 +83,12 @@ class EqualizerSettingsActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
 
         binding = DataBindingUtil.setContentView(this, R.layout.equalizer_settings_activity)
+        if (Settings.showTvUi) {
+            binding.renameInput.applyTvModalInput()
+            binding.cancel.applyTvModalButton()
+            binding.overwrite.applyTvModalButton(TvModalAction.PRIMARY)
+            (binding.cancel.layoutParams as ViewGroup.MarginLayoutParams).marginEnd = drawerPx(TV_MODAL_ACTION_GAP_DP)
+        }
         val toolbar = findViewById<MaterialToolbar>(R.id.main_toolbar)
         setSupportActionBar(toolbar)
         supportActionBar!!.setDisplayHomeAsUpEnabled(true)

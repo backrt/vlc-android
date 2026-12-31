@@ -30,8 +30,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.videolan.resources.AppContextProvider
 import org.videolan.tools.Settings
 import org.videolan.tools.livedata.LiveDataset
 import org.videolan.vlc.gui.preferences.PreferenceVisibilityManager
@@ -44,13 +46,21 @@ class PreferenceSearchModel(context: Context) : ViewModel() {
     val filtered = LiveDataset<PreferenceItem>()
     val showTranslations= MutableLiveData<Boolean>()
     val settings = Settings.getInstance(context)
+    private var currentQuery = ""
 
     init {
         viewModelScope.launch {
-            val parsed = withContext(Dispatchers.IO) {
-                PreferenceParser.parsePreferences(context)
+            AppContextProvider.localeVersions.collectLatest {
+                dataset.value = mutableListOf()
+                filtered.value = mutableListOf()
+                val localized = AppContextProvider.appContext
+                dataset.value = withContext(Dispatchers.IO) {
+                    PreferenceParser.parsePreferences(localized)
+                        .filter { PreferenceVisibilityManager.isPreferenceVisible(it.key, settings, Settings.tvUI) }
+                        .toMutableList()
+                }
+                filter(currentQuery)
             }
-            dataset.value = parsed.filter { PreferenceVisibilityManager.isPreferenceVisible(it.key, settings, Settings.tvUI) }.toMutableList()
         }
         showTranslations.value = false
     }
@@ -66,15 +76,18 @@ class PreferenceSearchModel(context: Context) : ViewModel() {
      * Filter the preference list with a query. The result is then stored in the [filtered] livedata
      * @param query the query used to filter
      */
-    fun filter(query: String) {
+    fun filter(input: String) {
+        currentQuery = input
+        val locale = AppContextProvider.effectiveLocale
+        val query = input.lowercase(locale)
         if (query.isBlank())
             filtered.value = arrayListOf()
         else
             filtered.value = dataset.getList().filter {
-                        getTitle(it).lowercase(Locale.getDefault()).contains(query)
-                        || getSummary(it).lowercase(Locale.getDefault()).contains(query)
+                        getTitle(it).lowercase(locale).contains(query)
+                        || getSummary(it).lowercase(locale).contains(query)
             }.sortedWith { i0, i1 ->
-                score(i1, query) - score(i0, query)
+                score(i1, query, locale) - score(i0, query, locale)
             }.toMutableList()
     }
 
@@ -92,12 +105,14 @@ class PreferenceSearchModel(context: Context) : ViewModel() {
      *
      * @return a score
      */
-    private fun score(item: PreferenceItem, query: String): Int {
+    private fun score(item: PreferenceItem, query: String, locale: Locale): Int {
         var score = 0
-        if (getSummary(item).lowercase(Locale.getDefault()).contains(query)) score += 1
-        if (getTitle(item).lowercase(Locale.getDefault()).contains(query)) score += 10
-        if (getSummary(item).lowercase(Locale.getDefault()).split(" ").any { it.startsWith(query) }) score += 100
-        if (getTitle(item).lowercase(Locale.getDefault()).split(" ").any { it.startsWith(query) }) score += 1000
+        val summary = getSummary(item).lowercase(locale)
+        val title = getTitle(item).lowercase(locale)
+        if (summary.contains(query)) score += 1
+        if (title.contains(query)) score += 10
+        if (summary.split(" ").any { it.startsWith(query) }) score += 100
+        if (title.split(" ").any { it.startsWith(query) }) score += 1000
         return score
     }
 

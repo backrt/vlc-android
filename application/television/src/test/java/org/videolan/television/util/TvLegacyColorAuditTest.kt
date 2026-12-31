@@ -44,9 +44,9 @@ class TvLegacyColorAuditTest {
         val gui = application.resolve("vlc-android/src/org/videolan/vlc/gui")
         val branches = mapOf(
             "EqualizerSettingsActivity.kt" to "if (Settings.showTvUi) R.color.tv_player_copper else R.color.orange500focus",
-            "helpers/SelectorViewHolder.kt" to "if (Settings.showTvUi) R.color.tv_player_glass_focus else R.color.orange500transparent",
+            "helpers/SelectorViewHolder.kt" to "if (Settings.showTvUi) R.color.tv_player_control_focus else R.color.orange500transparent",
             "dialogs/EqualizerFragmentDialog.kt" to "if (useCinemaTvDialog) R.color.tv_player_glass_activated else R.color.orange_800_transparent_10",
-            "view/FocusableTextView.kt" to "if (Settings.showTvUi) R.color.tv_player_glass_focus else R.color.orange500focus",
+            "view/FocusableTextView.kt" to "if (Settings.showTvUi) R.color.tv_player_control_focus else R.color.orange500focus",
             "helpers/UiTools.kt" to "else listOf(R.color.orange200, R.color.orange800, R.color.orange500)",
         )
         branches.forEach { (file, branch) -> assertTrue(file, branch in gui.resolve(file).readText()) }
@@ -58,7 +58,8 @@ class TvLegacyColorAuditTest {
         assertFalse(oldOrange.containsMatchIn(tvDelay))
         val feedback = gui.resolve("FeedbackActivity.kt").readText()
         assertTrue("""listOf(binding.emailWarningExplanation, binding.logsWarning, binding.mlWarning)""" in feedback)
-        assertTrue("R.drawable.tv_glass_pill_destructive" in feedback)
+        assertTrue("TvFrostedGlass.drawable(" in feedback && "TvGlassTone.DANGER" in feedback)
+        assertFalse("R.drawable.tv_glass_pill_destructive" in feedback)
     }
 
     @Test

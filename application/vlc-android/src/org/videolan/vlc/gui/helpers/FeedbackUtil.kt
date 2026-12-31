@@ -29,7 +29,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.text.format.Formatter
-import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.core.text.HtmlCompat
 import androidx.fragment.app.FragmentActivity
@@ -37,14 +36,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.videolan.medialibrary.interfaces.Medialibrary
 import org.videolan.resources.AppContextProvider
-import org.videolan.resources.VLCOptions
 import org.videolan.vlc.BuildConfig
 import org.videolan.vlc.R
-import org.videolan.vlc.gui.preferences.search.PreferenceParser
 import org.videolan.vlc.util.FileUtils
 import org.videolan.vlc.util.Permissions
 import org.videolan.vlc.util.openLinkIfPossible
-import java.io.BufferedWriter
 import java.io.File
 
 object FeedbackUtil {
@@ -55,7 +51,6 @@ object FeedbackUtil {
      * Send an email with the given parameters
      *
      * @param activity Activity to use
-     * @param supportType hosts the email address to use
      * @param includeMedialibrary Whether to include the medialibrary database or not
      * @param message Message to send
      * @param subject Subject of the email
@@ -63,25 +58,13 @@ object FeedbackUtil {
      * @param logcatZipPath Path to the logcat zip file
      * @return true if the email was sent, false otherwise
      */
-    suspend fun sendEmail(activity: FragmentActivity, supportType: SupportType, includeMedialibrary: Boolean, message: String, subject: String, feedbackType: Int, logcatZipPath: String? = null): Boolean {
+    suspend fun sendEmail(activity: FragmentActivity, includeMedialibrary: Boolean, message: String, subject: String, feedbackType: Int, logcatZipPath: String? = null): Boolean {
         val emailIntent = withContext(Dispatchers.IO) {
 
-            val emailIntent = Intent(Intent.ACTION_SEND_MULTIPLE)
+            val emailIntent = Intent(Intent.ACTION_SEND)
             emailIntent.type = "message/rfc822"
             val externalPath = AppContextProvider.appContext.getExternalFilesDir(null)?.absolutePath
             val attachments = ArrayList<Uri>()
-
-            // Attach settings JSON file
-            if (externalPath != null) {
-                try {
-                    val settingsJson = PreferenceParser.getChangedPrefsJson(activity)
-                    val settingsFile = File(externalPath, "vlc_settings.json")
-                    settingsFile.writeText(settingsJson)
-                    attachments.add(FileProvider.getUriForFile(activity, activity.applicationContext.packageName + ".provider", settingsFile))
-                } catch (e: Exception) {
-                    Log.e("FeedbackUtil", "Failed to export settings file", e)
-                }
-            }
 
             //get medialib db if needed
             if (includeMedialibrary) {
@@ -103,18 +86,20 @@ object FeedbackUtil {
             logcatZipPath?.let {
                 attachments.add(FileProvider.getUriForFile(activity, activity.applicationContext.packageName + ".provider", File(it)))
             }
-            emailIntent.putExtra(Intent.EXTRA_STREAM, attachments)
-            emailIntent.type = "application/zip"
+            if (attachments.isNotEmpty()) {
+                emailIntent.action = Intent.ACTION_SEND_MULTIPLE
+                emailIntent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, attachments)
+                emailIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
 
             val htmlBody = HtmlCompat.fromHtml(body, HtmlCompat.FROM_HTML_MODE_LEGACY)
-            emailIntent.putExtra(Intent.EXTRA_EMAIL, arrayOf(supportType.email))
             emailIntent.putExtra(Intent.EXTRA_SUBJECT, generateSubject(subject, feedbackType))
             emailIntent.putExtra(Intent.EXTRA_TEXT, htmlBody)
             emailIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             emailIntent
         }
         try {
-            emailIntent?.let { activity.startActivity(it) }
+            activity.startActivity(emailIntent ?: return false)
             return true
         } catch (_: Exception) {
             return false
@@ -169,23 +154,7 @@ object FeedbackUtil {
         append("Storage ALL access: ${Permissions.hasAllAccess(context)}\r\n")
         append("Notifications: ${Permissions.canSendNotifications(context)}\r\n")
         append("PiP Allowed: ${Permissions.isPiPAllowed(context)}\r\n")
-        try {
-            append("____________________________\r\n")
-            append("Changed settings:\r\n")
-            append("____________________________\r\n")
-            append("${PreferenceParser.getChangedPrefsString(context)}\r\n")
-        } catch (e: Exception) {
-            append("Cannot retrieve changed settings\r\n")
-            append(Log.getStackTraceString(e))
-        }
         append("____________________________\r\n")
-        append("vlc options: ${VLCOptions.libOptions.joinToString(" ")}\r\n")
-        append("____________________________\r\n")
-    }
-
-    enum class SupportType(val email: String) {
-        SUPPORT_EMAIL("android-support@videolan.org"),
-        CRASH_REPORT_EMAIL("vlc.crashreport+androidcrash@gmail.com")
     }
 
     fun getInstallSource(context: Context): Pair<String, String>? {
@@ -198,9 +167,7 @@ object FeedbackUtil {
             "unknown"
         } ?: "unknown"
         return when (installerInfo) {
-            "com.android.vending" -> Pair ("https://play.google.com/store/apps/details?id=org.videolan.vlc", "Google Play")
-            "com.amazon.venezia" -> Pair ("https://www.amazon.fr/VLC-Mobile-Team-for-Fire/dp/B00U65KQMQ", "Amazon AppStore")
-            "com.huawei.appmarket" -> Pair ("https://appgallery.huawei.com/#/app/C101924579", "Huawei AppGallery")
+            "com.android.vending" -> Pair("https://play.google.com/store/apps/details?id=${context.packageName}", "Google Play")
             else -> null
         }
     }

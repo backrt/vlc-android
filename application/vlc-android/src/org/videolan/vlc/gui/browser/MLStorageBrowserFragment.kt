@@ -49,7 +49,7 @@ import org.videolan.tools.Settings
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.applyTvModalInput
 import org.videolan.vlc.gui.showTvModalMessage
-import org.videolan.vlc.gui.tv.infuse.InfuseTokens
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.databinding.BrowserItemBinding
 import org.videolan.vlc.gui.AudioPlayerContainerActivity
 import org.videolan.vlc.gui.BaseFragment
@@ -122,8 +122,7 @@ class MLStorageBrowserFragment : BaseFragment(), IStorageFragmentDelegate by Sto
         favoritesEntry.setGone()
 
         localEntry = view.findViewById(R.id.local_browser_entry)
-        localEntry.displayInCards = false
-        if (tvStorage) applyTvStorageSection(localEntry)
+        configureStorageSection(localEntry, tvStorage)
         storageBrowserAdapter = StorageBrowserAdapter(getBrowserContainer(false))
         localEntry.list.adapter = storageBrowserAdapter
         localViewModel = getBrowserModel(category = TYPE_STORAGE, url = null)
@@ -146,8 +145,7 @@ class MLStorageBrowserFragment : BaseFragment(), IStorageFragmentDelegate by Sto
         }
 
         networkEntry = view.findViewById(R.id.network_browser_entry)
-        networkEntry.displayInCards = false
-        if (tvStorage) applyTvStorageSection(networkEntry)
+        configureStorageSection(networkEntry, tvStorage)
         networkEntry.loading.showNoMedia = false
         networkEntry.loading.emptyText = getString(R.string.nomedia)
         val networkAdapter = StorageBrowserAdapter(getBrowserContainer(true))
@@ -170,10 +168,15 @@ class MLStorageBrowserFragment : BaseFragment(), IStorageFragmentDelegate by Sto
         withAdapters(arrayOf(storageBrowserAdapter, networkAdapter))
     }
 
-    private fun applyTvStorageSection(entry: TitleListView) {
+    private fun configureStorageSection(entry: TitleListView, tvStorage: Boolean) {
+        // Switching TitleListView to list mode clears padding. Apply TV insets afterwards.
+        entry.displayInCards = false
+        if (!tvStorage) return
+        entry.clipChildren = false
+        entry.clipToPadding = false
         entry.findViewById<View>(R.id.title_content).background = null
         entry.findViewById<TextView>(R.id.title).apply {
-            setTextColor(InfuseTokens.TEXT_SECONDARY)
+            setTextColor(context.tvPalette.secondary)
             textSize = 16f
         }
         entry.list.applyTvStorageList()

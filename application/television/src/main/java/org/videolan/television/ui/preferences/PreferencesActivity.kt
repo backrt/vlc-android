@@ -42,6 +42,7 @@ import org.videolan.resources.VLCInstance
 import org.videolan.resources.util.getFromMl
 import org.videolan.television.ui.COLOR_PICKER_SELECTED_COLOR
 import org.videolan.television.ui.DefaultTvActivity
+import org.videolan.television.ui.PlayerSettingsPinActivity
 import org.videolan.television.update.AppUpdater
 import org.videolan.tools.*
 import org.videolan.tools.Settings.isPinCodeSet
@@ -55,23 +56,31 @@ import org.videolan.vlc.gui.preferences.EXTRA_PREF_END_POINT
 import org.videolan.vlc.gui.preferences.search.PreferenceParser
 import org.videolan.vlc.media.MediaUtils
 
+// Resolve saved resource IDs and preference keys against the new language's categories.
+internal fun SettingsViewModel.restoreNavigation(state: Bundle) {
+    refreshLocale()
+    categories.value.firstOrNull { it.title == state.getInt("category") }?.let(::selectCategory)
+    setSearchQuery(state.getString("query").orEmpty())
+    state.getString("pendingFocus")?.let(::init)
+}
+
+// This host keeps the video window started behind the same opaque settings canvas.
+class PlayerPreferencesActivity : PreferencesActivity()
+
 @AndroidEntryPoint
-class PreferencesActivity : DefaultTvActivity() {
+open class PreferencesActivity : DefaultTvActivity() {
     private val viewModel: SettingsViewModel by viewModels()
 
     private lateinit var screen: NativeSettingsScreen
     private var pinVerified = false
+    private val tvUiPreference get() = viewModel.getBooleanValue(PREF_TV_UI)
+    private var initialTvUi = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         if (savedInstanceState == null) viewModel.init(readPreferenceEndPoint())
-        else {
-            viewModel.categories.value.firstOrNull { it.title == savedInstanceState.getInt("category") }
-                ?.let(viewModel::selectCategory)
-            viewModel.setSearchQuery(savedInstanceState.getString("query").orEmpty())
-            savedInstanceState.getString("pendingFocus")?.let(viewModel::init)
-        }
+        else viewModel.restoreNavigation(savedInstanceState)
+        initialTvUi = savedInstanceState?.getBoolean(PREF_TV_UI, tvUiPreference) ?: tvUiPreference
         val requiresPin = Settings.getInstance(this).getBoolean(KEY_RESTRICT_SETTINGS, false) && isPinCodeSet()
         pinVerified = !requiresPin || savedInstanceState?.getBoolean("verified") == true
         screen = NativeSettingsScreen(
@@ -86,9 +95,30 @@ class PreferencesActivity : DefaultTvActivity() {
         }
         observeSettings()
         if (!pinVerified && savedInstanceState == null) {
-            startActivityForResult(PinCodeActivity.getIntent(this, PinCodeReason.CHECK), REQUEST_CODE_PIN_CHECK)
+            val check = PinCodeActivity.getIntent(this, PinCodeReason.CHECK)
+            if (this is PlayerPreferencesActivity) check.setClass(this, PlayerSettingsPinActivity::class.java)
+            startActivityForResult(check, REQUEST_CODE_PIN_CHECK)
         }
     }
+
+    override fun onTvThemeChanged() {
+        // Keep the live ViewModel, PIN authorization, category, query and remembered row.
+        val old = screen
+        val host = old.view.parent as android.view.ViewGroup
+        old.view.descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        old.release()
+        screen = NativeSettingsScreen(this, viewModel, old.memory, restoreDetail = true)
+        val next = screen.view
+        next.visibility = if (pinVerified) View.VISIBLE else View.INVISIBLE
+        next.alpha = 0f
+        host.addView(next, old.view.layoutParams)
+        screen.render(AppUpdater.session(this).status.value)
+        screen.setLibraryFolderCount(libraryFolderCount)
+        next.post(screen::dispatchPendingFocus)
+        next.animate().alpha(1f).setDuration(160L).withEndAction { host.removeView(old.view) }.start()
+    }
+
+    private var libraryFolderCount: Int? = null
 
     private fun observeSettings() {
         val updater = AppUpdater.session(this)
@@ -102,7 +132,8 @@ class PreferencesActivity : DefaultTvActivity() {
                 launch { viewModel.searchQuery.collect { screen.render(updater.status.value) } }
                 launch { updater.status.collect { screen.render(it) } }
                 launch {
-                    screen.setLibraryFolderCount(getFromMl { foldersList.size })
+                    libraryFolderCount = getFromMl { foldersList.size }
+                    screen.setLibraryFolderCount(libraryFolderCount)
                 }
                 launch {
                     try {
@@ -128,6 +159,7 @@ class PreferencesActivity : DefaultTvActivity() {
         outState.putString("query", viewModel.searchQuery.value)
         outState.putString("pendingFocus", viewModel.pendingFocusKey.value)
         outState.putBoolean("verified", pinVerified)
+        outState.putBoolean(PREF_TV_UI, initialTvUi)
         outState.putStringArrayList("rowFocus", screen.memory.save())
         outState.putBoolean("detailFocus", screen.isDetailFocused())
     }
@@ -169,9 +201,13 @@ class PreferencesActivity : DefaultTvActivity() {
                 data?.getStringExtra(EXTRA_MRL)?.let { mrl ->
                     lifecycleScope.launch {
                         try {
-                            PreferenceParser.restoreSettings(this@PreferencesActivity, mrl.toUri())
-                            VLCInstance.restart()
-                            setRestartApp()
+                            val localeChanged = PreferenceParser.restoreSettings(this@PreferencesActivity, mrl.toUri())
+                            if (!localeChanged) {
+                                VLCInstance.restart()
+                                setRestartApp()
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
                         } catch (e: Exception) {
                             UiTools.snacker(this@PreferencesActivity, getString(R.string.invalid_settings_file))
                         }
@@ -197,6 +233,13 @@ class PreferencesActivity : DefaultTvActivity() {
             return true
         }
         return super.onOptionsItemSelected(item)
+    }
+
+    override fun finish() {
+        // Keep the screen open while toggling the interface. The launcher applies the new
+        // mode once the user leaves settings, even if other rows requested a lighter refresh.
+        if (tvUiPreference != initialTvUi) setResult(RESULT_RESTART_APP)
+        super.finish()
     }
 
     fun setRestart() {

@@ -1,6 +1,8 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.tv.infuse.InfuseCodecBadgeRow
 import org.videolan.vlc.getAllTracks
@@ -8,14 +10,9 @@ import org.videolan.television.viewmodel.parseTvMedia
 import org.videolan.television.viewmodel.toTrackData
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.StateListDrawable
 import android.text.format.Formatter
 import android.view.Gravity
-import android.view.KeyEvent
-import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -53,7 +50,7 @@ internal class BrowserInspectorView(context: Context, private val scope: Corouti
     }.apply {
         setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(10))
         scaleType = ImageView.ScaleType.CENTER_INSIDE
-        background = InfuseSurfaceDrawables(context).groupedPanel(12f)
+        styleInfusePanel(12f)
         clipToOutline = true
     }
     private val title = context.cinemaText(size = 22f).apply {
@@ -83,14 +80,12 @@ internal class BrowserInspectorView(context: Context, private val scope: Corouti
         isFocusable = false
         descendantFocusability = FOCUS_BLOCK_DESCENDANTS
         isVerticalScrollBarEnabled = true
-        background = InfuseSurfaceDrawables(context).groupedPanel()
-        foreground = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply {
-                cornerRadius = context.dp(14).toFloat()
-                setColor(Color.TRANSPARENT)
-                setStroke(context.dp(2), CinemaStyle.AccentLight)
-            })
-        }
+        styleInfusePanel()
+        // The panel background supplies the rounded outline for both clipping and elevation.
+        clipChildren = true
+        clipToPadding = false
+        clipToOutline = true
+        if (android.os.Build.VERSION.SDK_INT >= 23) foreground = InfuseSurfaceDrawables(context).cardFocusOutline(16f)
         if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
         addView(content)
         content.addView(cover, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -101,16 +96,7 @@ internal class BrowserInspectorView(context: Context, private val scope: Corouti
         }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val direction = when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> -1
-            KeyEvent.KEYCODE_DPAD_DOWN -> 1
-            else -> return super.dispatchKeyEvent(event)
-        }
-        if (!isFocused || !event.hasNoModifiers()) return super.dispatchKeyEvent(event)
-        if (event.action == KeyEvent.ACTION_DOWN) smoothScrollBy(0, direction * (height * 3 / 4))
-        return true
-    }
+    fun pageDown() = smoothScrollBy(0, height * 3 / 4)
 
     fun showState(label: Int) {
         if (inspection == null && stateLabel == label) return
@@ -157,7 +143,7 @@ internal class BrowserInspectorView(context: Context, private val scope: Corouti
             cover.visibility = VISIBLE
             cover.setPadding(context.dp(28), context.dp(28), context.dp(28), context.dp(28))
             cover.scaleType = ImageView.ScaleType.CENTER_INSIDE
-            cover.imageTintList = ColorStateList.valueOf(InfuseTokens.TEXT_SECONDARY)
+            cover.imageTintList = ColorStateList.valueOf(context.tvPalette.secondary)
             cover.setImageResource(card.icon)
             progressBar.visibility = GONE
             showFacts(listOfNotNull(
@@ -178,7 +164,7 @@ internal class BrowserInspectorView(context: Context, private val scope: Corouti
         cover.visibility = VISIBLE
         cover.setPadding(context.dp(28), context.dp(28), context.dp(28), context.dp(28))
         cover.scaleType = ImageView.ScaleType.CENTER_INSIDE
-        cover.imageTintList = ColorStateList.valueOf(CinemaStyle.Accent)
+        cover.imageTintList = ColorStateList.valueOf(context.tvPalette.ink(CinemaStyle.Accent))
         cover.setImageDrawable(ContextCompat.getDrawable(context, card.icon))
         if (original == null) return
         original.posterInput()?.let { services.posterRepository().enqueueIfNeeded(it) }
@@ -264,7 +250,7 @@ internal class BrowserInspectorView(context: Context, private val scope: Corouti
                 gravity = Gravity.CENTER_VERTICAL
                 setPaddingRelative(context.dp(8), 0, context.dp(8), 0)
                 val icon = ContextCompat.getDrawable(context, if (entry.directory) R.drawable.ic_folder else R.drawable.ic_unknown)?.mutate()
-                icon?.setTint(CinemaStyle.Accent)
+                icon?.setTint(context.tvPalette.ink(CinemaStyle.Accent))
                 icon?.setBounds(0, 0, context.dp(15), context.dp(15))
                 setCompoundDrawablesRelative(icon, null, null, null)
                 compoundDrawablePadding = context.dp(6)

@@ -88,6 +88,10 @@ class PinCodeActivity : BaseActivity() {
             binding.keyboardGrid.setGone()
         } else {
             //On TV show virtual keyboard and make edit texts not focusable
+            binding.nextButton.applyTvModalButton()
+            binding.cancelButton.applyTvModalButton()
+            listOf(binding.pinCodeParent1, binding.pinCodeParent2, binding.pinCodeParent3, binding.pinCodeParent4)
+                .forEach { it.applyTvModalInput() }
             binding.keyboardGrid.setVisible()
             binding.keyboardButton1.requestFocus()
             pinTexts.forEach { it.isFocusable = false }

@@ -19,6 +19,9 @@ import org.videolan.television.ui.nativeview.CinemaSwitchView
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.tv.glass.TvFrostedGlass
 import org.videolan.vlc.gui.tv.glass.TvGlassTone
+import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.view.TvEdgeBump
 
 internal class TvPlayerOptionCard(context: Context, private val quick: Boolean) : LinearLayout(context) {
@@ -45,19 +48,15 @@ internal class TvPlayerOptionCard(context: Context, private val quick: Boolean) 
         outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         background = TvFrostedGlass.drawable(context, focusable = true)
         if (Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
-        if (Build.VERSION.SDK_INT >= 28) {
-            outlineAmbientShadowColor = context.getColor(R.color.tv_player_ivory_rim)
-            outlineSpotShadowColor = context.getColor(R.color.tv_player_ivory_rim)
-        }
         icon.apply {
             val inset = dp(if (quick) 7f else 5.5f)
             setPadding(inset, inset, inset, inset)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            background = TvFrostedGlass.chip(context, focusable = true)
+            background = TvFrostedGlass.chip(context)
             imageTintList = ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_pressed), intArrayOf(android.R.attr.state_focused),
                     intArrayOf(android.R.attr.state_activated), intArrayOf()),
-                intArrayOf(context.getColor(R.color.tv_player_text), context.getColor(R.color.tv_player_text),
+                intArrayOf(InfuseTokens.FOCUS_WHITE, InfuseTokens.FOCUS_WHITE,
                     context.getColor(R.color.tv_player_copper_light), context.getColor(R.color.tv_player_control_ink)),
             )
             isDuplicateParentStateEnabled = true
@@ -68,6 +67,7 @@ internal class TvPlayerOptionCard(context: Context, private val quick: Boolean) 
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         if (quick) {
             addView(LinearLayout(context).apply {
+                isDuplicateParentStateEnabled = true
                 orientation = VERTICAL
                 addView(title, LayoutParams(fill, wrap))
                 addView(value, LayoutParams(fill, wrap).apply { topMargin = dp(3f) })
@@ -103,7 +103,8 @@ internal class TvPlayerOptionCard(context: Context, private val quick: Boolean) 
             toggle.visibility = if (checked == null) GONE else VISIBLE
             checked?.let { toggle.bind(it, animate = hasFocus()) }
         }
-        value.setTextColor(context.getColor(if (state.active || state.badge) R.color.tv_player_copper_light else R.color.tv_player_text_muted))
+        val color = if (state.active || state.badge) R.color.tv_player_copper_light else R.color.tv_player_text_muted
+        value.setTextColor(InfuseSurfaceDrawables.controlText(context.getColor(color)))
         if (state.badge && value.background == null) {
             value.background = TvFrostedGlass.chip(context, tone = TvGlassTone.ACCENT)
             value.setPaddingRelative(dp(7f), dp(2f), dp(7f), dp(2f))
@@ -124,15 +125,12 @@ internal class TvPlayerOptionCard(context: Context, private val quick: Boolean) 
 
     override fun drawableStateChanged() {
         super.drawableStateChanged()
-        val scale = when {
-            isPressed -> .95f
-            isFocused -> 1.025f
-            else -> 1f
-        }
+        val scale = if (isFocused) InfuseTokens.PILL_SCALE else 1f
         if (targetScale == scale) return
         targetScale = scale
         elevation = if (isFocused) dp(6f).toFloat() else 0f
-        animate().scaleX(scale).scaleY(scale).setDuration(if (isPressed) 75 else 130)
+        animate().scaleX(scale).scaleY(scale).setDuration(130L)
+            .setUpdateListener(InfuseFocusAnimator.trackTransform)
             .setInterpolator(PathInterpolator(.2f, .7f, .35f, 1f)).start()
     }
 
@@ -144,7 +142,8 @@ internal class TvPlayerOptionCard(context: Context, private val quick: Boolean) 
 
     private fun label(size: Float, color: Int) = TextView(context).apply {
         textSize = size
-        setTextColor(context.getColor(color))
+        isDuplicateParentStateEnabled = true
+        setTextColor(InfuseSurfaceDrawables.controlText(context.getColor(color)))
         isSingleLine = true
         ellipsize = TextUtils.TruncateAt.END
         includeFontPadding = false

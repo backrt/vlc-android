@@ -11,6 +11,7 @@ import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import org.videolan.libvlc.MediaPlayer.ScaleType
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.glass.TvDialogBlurHelper
 import org.videolan.vlc.gui.tvUiContext
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
@@ -53,7 +54,7 @@ internal class TvAspectRatioDrawer(
             topMargin = context.drawerPx(14)
         })
         panel.attachTo(root, widthDp = 384, marginDp = 32, height = ViewGroup.LayoutParams.MATCH_PARENT)
-        root.setBackgroundResource(R.color.tv_player_top_middle)
+        TvDialogBlurHelper.attach(player, root, video = true)
         root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         root.onFocusSearchListener = object : TvFocusFrameLayout.OnFocusSearchListener {
             override fun onFocusSearch(focused: View, direction: Int): View {
@@ -127,7 +128,7 @@ internal class TvAspectRatioDrawer(
         }
         row.setOnClickListener { applyScale(scale) }
         list.addView(row)
-        (row.layoutParams as LinearLayout.LayoutParams).bottomMargin = context.drawerPx(6)
+        (row.layoutParams as LinearLayout.LayoutParams).bottomMargin = context.drawerPx(InfuseTokens.MENU_ROW_GAP_DP)
         return row
     }
 

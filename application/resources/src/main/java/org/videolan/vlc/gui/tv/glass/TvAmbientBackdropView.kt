@@ -1,9 +1,10 @@
 package org.videolan.vlc.gui.tv.glass
 
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
-import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -25,8 +26,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.WeakHashMap
-import org.videolan.vlc.gui.tv.infuse.InfuseTokens
-import org.videolan.resources.R
 
 internal val tvGlassWorker = Dispatchers.Default.limitedParallelism(1)
 
@@ -36,10 +35,10 @@ class TvAmbientBackdropView @JvmOverloads constructor(
 ) : View(context) {
     enum class Style { Infuse, FrostedGlass }
 
+    private val palette = context.tvPalette
     private val infuse = style == Style.Infuse
     private val main = CoroutineScope(Dispatchers.Main.immediate)
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val defaultPaint = Paint()
     private val scrim = Paint()
     private val viewport = RectF()
     private val crop = RectF()
@@ -48,8 +47,6 @@ class TvAmbientBackdropView @JvmOverloads constructor(
     private var debounce = 160L
     private var generation = 0
     private var request: Job? = null
-    private var defaultRequest: Job? = null
-    private var ambient: Bitmap? = null
     private var incoming: Bitmap? = null
     private var current: Bitmap? = null
     private var animator: ValueAnimator? = null
@@ -61,6 +58,7 @@ class TvAmbientBackdropView @JvmOverloads constructor(
     init {
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        background = InfuseSurfaceDrawables(context).canvas()
     }
 
     /** Supply the original artwork on the main thread. Rapid focus changes replace the pending job. */
@@ -105,7 +103,7 @@ class TvAmbientBackdropView @JvmOverloads constructor(
             val key = source?.let { AmbientImages.key(it, pendingGeneration, style) }
             val bitmap = withContext(tvGlassWorker) {
                 when {
-                    source != null && key != null -> AmbientImages.load(resources, source, key, infuse)
+                    source != null && key != null -> AmbientImages.load(source, key, infuse)
                     uri != null -> AmbientImages.loadUri(context, uri, style)
                     else -> null
                 }
@@ -116,17 +114,10 @@ class TvAmbientBackdropView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (!infuse) {
-            defaultRequest = main.launch {
-                ambient = withContext(tvGlassWorker) { AmbientImages.base(resources) }
-                invalidate()
-            }
-        }
         loadArtwork()
     }
 
     override fun onDetachedFromWindow() {
-        defaultRequest?.cancel()
         request?.cancel()
         animator?.cancel()
         animator = null
@@ -160,32 +151,21 @@ class TvAmbientBackdropView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         viewport.set(0f, 0f, w.toFloat(), h.toFloat())
-        if (!infuse || h <= 0) return
-        defaultPaint.shader = LinearGradient(
-            0f, 0f, 0f, h * .35f, InfuseTokens.CANVAS_TOP, InfuseTokens.CANVAS, Shader.TileMode.CLAMP,
-        )
-        scrim.shader = LinearGradient(
-            0f, 0f, 0f, h.toFloat(),
-            intArrayOf(0x470A0C10, 0x7A0A0C10, 0xEB0A0C10.toInt()), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP,
-        )
+        if (w <= 0 || h <= 0) return
+        val colors = if (infuse) intArrayOf(palette.ambientTop, palette.ambientMiddle, palette.ambientBottom)
+            else intArrayOf(palette.frostedTop, palette.frostedMiddle, palette.frostedBottom)
+        scrim.shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), colors, null, Shader.TileMode.CLAMP)
     }
 
     override fun onDraw(canvas: Canvas) {
         val stable = current
-        if (stable == null) drawDefault(canvas, 255) else drawArtwork(canvas, stable, 255)
         val next = incoming
-        val fading = animator != null
-        if (fading) {
-            if (next == null) drawDefault(canvas, blend) else drawArtwork(canvas, next, blend)
-        }
-        if (infuse && (stable != null || next != null)) {
-            scrim.alpha = when {
-                stable == null -> blend
-                fading && next == null -> 255 - blend
-                else -> 255
-            }
-            canvas.drawRect(viewport, scrim)
-        }
+        if (stable == null && next == null) return
+        // Fade the artwork against the opaque canvas. Fading the veil as well would
+        // expose unfiltered dark pixels halfway through a transition to or from white.
+        stable?.let { drawArtwork(canvas, it, if (animator != null && next == null) 255 - blend else 255) }
+        next?.let { drawArtwork(canvas, it, blend) }
+        canvas.drawRect(viewport, scrim)
     }
 
     companion object {
@@ -197,22 +177,6 @@ class TvAmbientBackdropView @JvmOverloads constructor(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
                 ))
             }
-        }
-    }
-
-    private fun drawDefault(canvas: Canvas, alpha: Int) {
-        if (infuse) {
-            defaultPaint.alpha = alpha
-            canvas.drawRect(viewport, defaultPaint)
-            return
-        }
-        paint.alpha = alpha
-        val bitmap = ambient
-        if (bitmap != null) canvas.drawBitmap(bitmap, null, viewport, paint)
-        else {
-            paint.color = TvFrostedGlass.CANVAS
-            paint.alpha = alpha
-            canvas.drawRect(viewport, paint)
         }
     }
 
@@ -236,12 +200,6 @@ private object AmbientImages {
     private val cache = object : LruCache<Any, Bitmap>(512 * 1024) {
         override fun sizeOf(key: Any, value: Bitmap) = value.byteCount
     }
-    private var ambientBase: Bitmap? = null
-
-    // Both callers decode and sample the same nodpi texture on tvGlassWorker.
-    fun base(resources: Resources): Bitmap =
-        ambientBase ?: BitmapFactory.decodeResource(resources, R.drawable.tv_ambient_frosted_base)
-            .also { ambientBase = it }
 
     // Only the main thread touches the weak identity map.
     fun key(source: Bitmap, generation: Int, style: TvAmbientBackdropView.Style) =
@@ -260,7 +218,7 @@ private object AmbientImages {
             while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 640) options.inSampleSize *= 2
             val source = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) } ?: return null
             try {
-                load(context.resources, source, key, style == TvAmbientBackdropView.Style.Infuse)
+                load(source, key, style == TvAmbientBackdropView.Style.Infuse)
             } finally {
                 source.recycle()
             }
@@ -273,7 +231,7 @@ private object AmbientImages {
         }
     }
 
-    fun load(resources: Resources, source: Bitmap, key: Any, infuse: Boolean): Bitmap? {
+    fun load(source: Bitmap, key: Any, infuse: Boolean): Bitmap? {
         cache.get(key)?.let { return it }
         return try {
             if (source.isRecycled) return null
@@ -293,38 +251,13 @@ private object AmbientImages {
             }
             val radius = if (infuse) 20 else 10
             FastStackBlur.blur(pixels, w, h, (maxOf(w, h) / radius).coerceAtLeast(2))
-            val bitmap = if (infuse) Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
-                else tintArtwork(base(resources), w, h, pixels)
+            // Cache only blurred pixels. The owning window applies its palette at draw time.
+            val bitmap = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
             bitmap.also { cache.put(key, it) }
         } catch (_: RuntimeException) {
             null
         } catch (_: OutOfMemoryError) {
             null
         }
-    }
-
-    private fun tintArtwork(base: Bitmap, w: Int, h: Int, pixels: IntArray): Bitmap {
-        val scaledBase = Bitmap.createScaledBitmap(base, w, h, true)
-        val backdrop = IntArray(w * h)
-        scaledBase.getPixels(backdrop, 0, w, 0, 0, w, h)
-        if (scaledBase !== base) scaledBase.recycle()
-        for (y in 0 until h) {
-            val topLight = 1.0 - .45 * (y + .5) / h
-            for (x in 0 until w) {
-                val index = y * w + x
-                // The obsidian base supplies at least 93% of every pixel, even for white artwork.
-                val artworkWeight = (.025 + .045 * (x + .5) / w) * topLight
-                val source = pixels[index]
-                val ambient = backdrop[index]
-                fun channel(shift: Int, weight: Double): Int {
-                    val from = ambient ushr shift and 255
-                    val to = source ushr shift and 255
-                    val peak = TvGlassPalette.AMBIENT_PEAK ushr shift and 255
-                    return (from + (to - from) * artworkWeight * weight).toInt().coerceAtMost(peak) shl shift
-                }
-                pixels[index] = 0xFF000000.toInt() or channel(16, .50) or channel(8, .70) or channel(0, 1.0)
-            }
-        }
-        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
     }
 }

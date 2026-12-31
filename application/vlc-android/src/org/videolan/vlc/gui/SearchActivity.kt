@@ -38,6 +38,7 @@ open class SearchActivity : BaseActivity(), TextWatcher, TextView.OnEditorAction
         applyTheme()
         val intent = intent
         binding = DataBindingUtil.setContentView(this, R.layout.search_activity)
+        if (Settings.showTvUi) binding.searchEditLayout.applyTvModalInput()
         binding.handler = clickHandler
         binding.searchAggregate = SearchAggregate()
         medialibrary = Medialibrary.getInstance()

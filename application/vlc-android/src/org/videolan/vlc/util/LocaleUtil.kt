@@ -24,11 +24,8 @@
 
 package org.videolan.vlc.util
 
-import android.content.res.Configuration
 import android.text.TextUtils
 import android.view.View
-import androidx.core.text.TextUtilsCompat
-import androidx.core.view.ViewCompat
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.Moshi
@@ -95,7 +92,7 @@ object LocaleUtil {
      */
     private fun toTranslatedLanguage(entry: VLCLocale): String {
         val it = entry.values[0]
-        val androidLocale = Locale(it).displayLanguage
+        val androidLocale = Locale(it).getDisplayLanguage(AppContextProvider.effectiveLocale)
         if (androidLocale != it) return androidLocale.firstLetterUppercase()
         return entry.language
     }
@@ -123,7 +120,7 @@ object LocaleUtil {
         else -> arrayOf(this)
     }
 
-    fun isRtl() = TextUtils.getLayoutDirectionFromLocale(Locale.getDefault())== View.LAYOUT_DIRECTION_RTL
+    fun isRtl() = TextUtils.getLayoutDirectionFromLocale(AppContextProvider.effectiveLocale) == View.LAYOUT_DIRECTION_RTL
 
     /**
      * VLC locale object

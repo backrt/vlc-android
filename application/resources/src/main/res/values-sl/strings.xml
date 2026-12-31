@@ -1207,10 +1207,10 @@
         <item quantity="other">Ti predmeti se že nahajajo na seznamu predvajanja \"%s\".</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="one">Eden od izbranih predmetov je že na seznamu predvajanja \"%s\"</item>
-        <item quantity="two">%d izbrana predmeta sta že na seznamu predvajanja \"%s\".</item>
-        <item quantity="few">%d izbrani predmeti so že na seznamu predvajanja \"%s\".</item>
-        <item quantity="other">%d izbranih predmetov je že na seznamu predvajanja \"%s\".</item>
+        <item quantity="one">Eden od izbranih predmetov je že na seznamu predvajanja \"%2$s\"</item>
+        <item quantity="two">%1$d izbrana predmeta sta že na seznamu predvajanja \"%2$s\".</item>
+        <item quantity="few">%1$d izbrani predmeti so že na seznamu predvajanja \"%2$s\".</item>
+        <item quantity="other">%1$d izbranih predmetov je že na seznamu predvajanja \"%2$s\".</item>
     </plurals>
     <string name="official_website">Uradna spletna stran</string>
     <string name="view_online">Prikaži na spletu</string>

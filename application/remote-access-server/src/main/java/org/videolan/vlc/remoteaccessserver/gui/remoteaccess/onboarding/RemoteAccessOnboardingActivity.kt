@@ -24,6 +24,8 @@
 
 package org.videolan.vlc.remoteaccessserver.gui.remoteaccess.onboarding
 
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -36,7 +38,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.widget.AppCompatButton
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.appcompat.app.AppCompatActivity
+import org.videolan.resources.LocalizedActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
@@ -51,7 +53,7 @@ import org.videolan.vlc.remoteaccessserver.R as RemoteAccessR
 import org.videolan.vlc.remoteaccessserver.viewmodels.RemoteAccessOnboardingViewModel
 
 
-class RemoteAccessOnboardingActivity : AppCompatActivity(), OnboardingFragmentListener {
+class RemoteAccessOnboardingActivity : LocalizedActivity(), OnboardingFragmentListener {
     private lateinit var nextButton: Button
     private lateinit var skipButton: Button
     private var backButton: Button? = null
@@ -101,7 +103,7 @@ class RemoteAccessOnboardingActivity : AppCompatActivity(), OnboardingFragmentLi
             applyTvModalButton()
         }
         val step = TextView(context).apply {
-            setTextColor(context.getColor(R.color.tv_player_copper))
+            setTextColor(context.tvPalette.ink(context.getColor(R.color.tv_player_copper)))
             textSize = 17f
             gravity = Gravity.CENTER_VERTICAL
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -115,8 +117,10 @@ class RemoteAccessOnboardingActivity : AppCompatActivity(), OnboardingFragmentLi
         next.applyTvModalButton(TvModalAction.PRIMARY)
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
             setPadding(px(48), px(48), px(48), px(48))
-            setBackgroundResource(org.videolan.resources.R.drawable.tv_ambient_frosted_base)
+            background = InfuseSurfaceDrawables(context).canvas()
             addView(FrameLayout(context).apply {
                 id = R.id.fragment_onboarding_placeholder
                 background = context.tvModalPanel()
@@ -124,6 +128,9 @@ class RemoteAccessOnboardingActivity : AppCompatActivity(), OnboardingFragmentLi
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
+                clipChildren = false
+                clipToPadding = false
+                setPadding(px(8), px(8), px(8), px(8))
                 addView(step, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 listOf(back, skip, next).forEach {
                     addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -131,7 +138,7 @@ class RemoteAccessOnboardingActivity : AppCompatActivity(), OnboardingFragmentLi
                     })
                 }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = px(14)
+                topMargin = px(6)
             })
         }
     }

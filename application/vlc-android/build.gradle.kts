@@ -120,6 +120,7 @@ android {
         resValue("string", "changelog", changelog())
         resValue("string", "dav1d_version", dav1dVersion())
         resValue("string", "tv_provider_authority", "$appIdVal.tv")
+        resValue("string", "tv_search_intent_data", "content://$appIdVal.tv/media_database")
         buildConfigField("String", "LIBVLC_VERSION", "\"$libvlcVersionVal\"")
         buildConfigField("String", "ML_VERSION", "\"$medialibraryVersionVal\"")
         buildConfigField("String", "APP_ID", "\"$appIdVal\"")
@@ -166,6 +167,7 @@ android {
             resValue("string", "benchmark_package_name", "org.videolan.vlcbenchmark.debug")
             buildConfigField("String", "APP_ID", "\"$appIdVal.debug\"")
             resValue("string", "tv_provider_authority", "$appIdVal.debug.tv")
+            resValue("string", "tv_search_intent_data", "content://$appIdVal.debug.tv/media_database")
             buildConfigField("boolean", "NO_TV", "false")
             multiDexEnabled = true
         }

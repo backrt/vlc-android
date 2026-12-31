@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.os.bundleOf
+import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.lifecycleScope
@@ -26,15 +27,16 @@ internal class TvRemoteAccessQrDialog : DialogFragment() {
         val activity = requireActivity()
         val address = requireNotNull(requireArguments().getString(ADDRESS))
         val dialog = TvModalDialog(activity, 460)
-        val content = dialog.contentInflater.inflate(R.layout.tv_remote_access_qr, null)
+        val scroll = NestedScrollView(dialog.contentInflater.context).apply { isFocusable = false }
+        val content = dialog.contentInflater.inflate(R.layout.tv_remote_access_qr, scroll, false)
         content.findViewById<TextView>(R.id.tv_remote_access_qr_address).text = address
-        content.background = null
         content.findViewById<TextView>(R.id.tv_remote_access_qr_close).apply {
             applyTvModalAction()
             setOnClickListener { dismiss() }
         }
 
-        dialog.setContentView(content)
+        scroll.addView(content)
+        dialog.setContentView(scroll)
         return dialog
     }
 

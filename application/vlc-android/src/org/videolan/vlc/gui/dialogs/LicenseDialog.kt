@@ -30,6 +30,7 @@ import androidx.core.os.bundleOf
 import com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
 import org.videolan.resources.util.parcelable
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.databinding.DialogLicenseBinding
 import org.videolan.vlc.gui.LibraryWithLicense
 import org.videolan.vlc.gui.addTvModalSection
@@ -109,14 +110,14 @@ class LicenseDialog : VLCBottomSheetDialogFragment() {
             addTvModalSection(TextView(context).apply {
                 text = licenseItem.licenseDescription
                 applyTvModalBody()
-                setTextColor(context.getColor(R.color.tv_player_text))
+                setTextColor(context.tvPalette.primary)
                 setLineSpacing(context.resources.displayMetrics.density * 4, 1f)
             }, 12)
         }
         tvLicenseText = text.tvModalScroll().apply {
             isFocusable = true
             styleInfuseControl(normalColor = InfuseTokens.GHOST_SURFACE, cornerDp = 16f, scale = 1f)
-            val ink = InfuseSurfaceDrawables.controlText(InfuseTokens.TEXT_PRIMARY)
+            val ink = InfuseSurfaceDrawables.controlText(context, InfuseTokens.TEXT_PRIMARY)
             text.isDuplicateParentStateEnabled = true
             for (index in 0 until text.childCount) {
                 (text.getChildAt(index) as? TextView)?.apply {

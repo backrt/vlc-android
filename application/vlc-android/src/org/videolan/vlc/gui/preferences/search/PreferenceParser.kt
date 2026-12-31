@@ -42,6 +42,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.parcelize.Parcelize
 import org.videolan.medialibrary.interfaces.Medialibrary
+import org.videolan.resources.AppContextProvider
+import org.videolan.resources.util.hasRemoteAccessWebApp
 import org.videolan.tools.ALBUMS_SHOW_TRACK_NUMBER
 import org.videolan.tools.AUDIO_DELAY_GLOBAL
 import org.videolan.tools.AUDIO_PLAY_PROGRESS_MODE
@@ -49,7 +51,10 @@ import org.videolan.tools.BROWSER_SHOW_HIDDEN_FILES
 import org.videolan.tools.BROWSER_SHOW_ONLY_MULTIMEDIA
 import org.videolan.tools.CloseableUtils
 import org.videolan.tools.DISPLAY_UNDER_NOTCH
-import org.videolan.tools.KEY_CURRENT_EQUALIZER_ID
+import org.videolan.tools.HTTP_USER_AGENT
+import org.videolan.tools.KEY_OPEN_SUBTITLES_USER
+import org.videolan.tools.KEY_OPEN_SUBTITLES_LIMIT
+import org.videolan.tools.KEY_SAFE_MODE_PIN
 import org.videolan.tools.KEY_ARTISTS_SHOW_ALL
 import org.videolan.tools.KEY_CUSTOM_LIBVLC_OPTIONS
 import org.videolan.tools.KEY_INCOGNITO_PLAYBACK_SPEED_AUDIO_GLOBAL_VALUE
@@ -58,6 +63,7 @@ import org.videolan.tools.KEY_PLAYBACK_SPEED_AUDIO_GLOBAL
 import org.videolan.tools.KEY_PLAYBACK_SPEED_AUDIO_GLOBAL_VALUE
 import org.videolan.tools.KEY_PLAYBACK_SPEED_VIDEO_GLOBAL
 import org.videolan.tools.KEY_PLAYBACK_SPEED_VIDEO_GLOBAL_VALUE
+import org.videolan.tools.KEY_SET_LOCALE
 import org.videolan.tools.KEY_SHOW_WHATS_NEW
 import org.videolan.tools.PREF_RESTORE_VIDEO_TIPS_SHOWN
 import org.videolan.tools.PREF_SHOW_VIDEO_SETTINGS_DISCLAIMER
@@ -126,8 +132,9 @@ object PreferenceParser {
      */
     fun parsePreferences(context: Context, parseUIPrefs: Boolean = false): ArrayList<PreferenceItem> {
         val result = ArrayList<PreferenceItem>()
-        arrayListOf(R.xml.preferences, R.xml.preferences_adv, R.xml.preferences_audio, R.xml.preferences_parental_control, R.xml.preferences_casting, R.xml.preferences_subtitles, R.xml.preferences_ui, R.xml.preferences_video, R.xml.preferences_remote_access, R.xml.preferences_android_auto)
+        arrayListOf(R.xml.preferences, R.xml.preferences_adv, R.xml.preferences_audio, R.xml.preferences_parental_control, R.xml.preferences_casting, R.xml.preferences_subtitles, R.xml.preferences_ui, R.xml.preferences_video, R.xml.preferences_android_auto)
             .apply {
+                if (context.hasRemoteAccessWebApp()) add(R.xml.preferences_remote_access)
                 if (parseUIPrefs) {
                     this.add(R.xml.preferences_video_controls)
                     this.add(R.xml.preferences_audio_controls)
@@ -175,7 +182,7 @@ object PreferenceParser {
         val changedSettings = ArrayList<Pair<String, Any>>()
         allPrefs.forEach { pref ->
             allSettings.forEach { setting ->
-                if (pref.key == setting.key && pref.key != KEY_CUSTOM_LIBVLC_OPTIONS) {
+                if (pref.key == setting.key && isExportable(pref.key)) {
                     setting.value?.let {
                         if (!isSame(it, pref.defaultValue)) {
                             val first = if (showTitle) "${pref.key} (${pref.titleEng})" else pref.key
@@ -202,7 +209,7 @@ object PreferenceParser {
         val changedSettings = ArrayList<Pair<String, Any>>()
         allPrefs.forEach { pref ->
             allSettings.forEach { setting ->
-                if (pref.key == setting.key && pref.key != KEY_CUSTOM_LIBVLC_OPTIONS) {
+                if (pref.key == setting.key && isExportable(pref.key)) {
                     setting.value?.let {
                         val first = if (showTitle) "${pref.key} (${pref.titleEng})" else pref.key
                         if (!isSame(it, pref.defaultValue)) changedSettings.add(Pair(first, it))
@@ -318,20 +325,25 @@ object PreferenceParser {
         else -> "Unknown"
     }
 
-    /**
-     * Get a string describing the preferences changed by the user in json format
-     * @param context the context to be used to retrieve the preferences
-     *
-     * @return a string of all the changed preferences
-     */
-    fun getChangedPrefsJson(context: Context):String  {
-        val settingsEntries = arrayListOf<SettingEntry>()
-        Settings.getInstance(context).all.forEach { setting ->
-            if (setting.key !in Settings.getRestoreBlacklist())
-                setting.value?.let {
-                    settingsEntries.add(SettingEntry(setting.key, it, SettingType.getFromAny(it)))
-                }
+    private val privateKeys = Settings.getRestoreBlacklist().toSet() + setOf(
+        KEY_SAFE_MODE_PIN, KEY_OPEN_SUBTITLES_USER, KEY_OPEN_SUBTITLES_LIMIT,
+        KEY_CUSTOM_LIBVLC_OPTIONS, HTTP_USER_AGENT
+    )
+
+    private fun isExportable(key: String) = key !in privateKeys
+
+    // Only back up settings exposed by our preference screens and explicitly listed extras.
+    // The same store also contains credentials, private device state and media history.
+    internal fun exportEntries(settings: Map<String, *>, preferenceKeys: Set<String>): List<SettingEntry> =
+        settings.mapNotNull { (key, value) ->
+            if (value == null || !isExportable(key) || (key !in preferenceKeys && key !in additionalSettings))
+                return@mapNotNull null
+            SettingEntry(key, value, SettingType.getFromAny(value))
         }
+
+    fun getChangedPrefsJson(context: Context): String {
+        val keys = parsePreferences(context, parseUIPrefs = true).mapTo(mutableSetOf()) { it.key }
+        val settingsEntries = exportEntries(Settings.getInstance(context).all, keys)
         val settingsBackup = SettingsBackup(settingsEntries, EqualizerUtil.getEqualizerExport(context), VersionMigration.getCurrentVersion())
         val moshi = Moshi.Builder().build()
         val jsonAdapter: JsonAdapter<SettingsBackup> = moshi.adapter(SettingsBackup::class.java)
@@ -473,8 +485,9 @@ object PreferenceParser {
      *
      * @param activity the activity to use to restore the preferences
      * @param file the file to restore the preferences from
+     * @return true if the language changed and the settings host is being refreshed in place.
      */
-    suspend fun restoreSettings(activity: Activity, file: Uri) = withContext(Dispatchers.IO) {
+    suspend fun restoreSettings(activity: Activity, file: Uri): Boolean = withContext(Dispatchers.IO) {
         file.path?.let {
             val changedPrefs = FileUtils.getStringFromFile(it)
             val moshi = Moshi.Builder().build()
@@ -489,6 +502,7 @@ object PreferenceParser {
             val restoringPrefs = activity.getSharedPreferences(restorePrefsName, Context.MODE_PRIVATE)
 
             restoringPrefs.edit {
+                clear()
                 savedSettings.settings.forEach { settingEntry ->
                     when (settingEntry.type) {
                         SettingType.BOOLEAN -> putBoolean(settingEntry.key, settingEntry.value as Boolean)
@@ -505,10 +519,14 @@ object PreferenceParser {
             //Migrate the new shared preferences using the version of the restored json file
             VersionMigration.migrateVersion(activity, restoringPrefs, savedSettings?.version)
 
-            // Copy all the restored settings to the main shared preferences
+            // Publish the language last. A running host may be recreated as soon as it changes,
+            // cancelling its lifecycleScope while the rest of the import is still in progress.
+            val restoredLocale = restoringPrefs.getString(KEY_SET_LOCALE, null)
+            val settings = Settings.getInstance(activity)
             restoringPrefs.all.forEach { setting ->
+                if (setting.key == KEY_SET_LOCALE) return@forEach
                 setting.value?.let { newValue ->
-                    Settings.getInstance(activity).putSingle(setting.key, newValue)
+                    settings.putSingle(setting.key, newValue)
                 }
             }
 
@@ -518,10 +536,16 @@ object PreferenceParser {
             delay(100)
 
             //Delete the restore preferences
-           if (!deleteSharedPreferences(activity, restorePrefsName))
-               Log.e("PreferenceParser", "Cannot delete restore preferences")
+            if (!deleteSharedPreferences(activity, restorePrefsName))
+                Log.e("PreferenceParser", "Cannot delete restore preferences")
 
-        }
+            if (restoredLocale == null) false else withContext(Dispatchers.Main.immediate) {
+                val changed = AppContextProvider.locale != restoredLocale
+                settings.putSingle(KEY_SET_LOCALE, restoredLocale)
+                AppContextProvider.setLocale(restoredLocale)
+                changed
+            }
+        } ?: throw IllegalArgumentException("Missing settings file path")
     }
 }
 

@@ -16,18 +16,18 @@ import org.videolan.television.ui.nativeview.nativeSource
 
 class NativeSettingsUiTest {
     @Test
-    fun sidebarAndDetailUseWhiteLiftAndSubtleUnfocusedSelection() {
+    fun sidebarAndGroupedRowsUseSubtleUnfocusedSelection() {
         assertEquals(0, InfuseRowAppearance.surface(false, false, sidebar = true))
         assertEquals(0x1AFFFFFF, InfuseRowAppearance.surface(false, true, sidebar = true))
         assertEquals(0, InfuseRowAppearance.surface(false, true))
-        assertEquals(0xFFFFFFFF.toInt(), InfuseRowAppearance.surface(true, true, sidebar = true))
-        assertEquals(0xFFFFFFFF.toInt(), InfuseRowAppearance.surface(true, false))
-        assertEquals(InfuseTokens.INK_DARK, InfuseRowAppearance.primary(true))
-        assertEquals(InfuseTokens.INK_DARK_SECONDARY, InfuseRowAppearance.secondary(true))
+        assertEquals(InfuseTokens.FOCUS_SURFACE, InfuseRowAppearance.surface(true, true, sidebar = true))
+        assertEquals(InfuseTokens.FOCUS_SURFACE, InfuseRowAppearance.surface(true, false))
+        assertEquals(InfuseTokens.FOCUS_WHITE, InfuseRowAppearance.primary(true))
+        assertEquals(InfuseTokens.FOCUS_WHITE, InfuseRowAppearance.secondary(true))
         assertEquals(12f, InfuseRowAppearance.corner(true), 0f)
         assertEquals(14f, InfuseRowAppearance.corner(false), 0f)
-        assertEquals(1.03f, InfuseRowAppearance.scale(true), 0f)
-        assertEquals(1.018f, InfuseRowAppearance.scale(false), 0f)
+        assertEquals(1.018f, InfuseRowAppearance.scale(true), 0f)
+        assertEquals(1.01f, InfuseRowAppearance.scale(false), 0f)
     }
 
     @Test
@@ -36,7 +36,7 @@ class NativeSettingsUiTest {
 
         assertTrue("val sidebar = CinemaNativeRowsView(activity, infuse = true)" in settings)
         for (pane in listOf("detail", "results")) {
-            assertTrue("val $pane = CinemaNativeRowsView(activity, infuse = true, grouped = true)" in settings)
+            assertTrue("val $pane = CinemaNativeRowsView(activity, infuse = true, grouped = false)" in settings)
         }
         assertFalse("windowAlignment" in settings)
     }
@@ -88,7 +88,8 @@ class NativeSettingsUiTest {
         assertTrue(modal.contains("column.addView(view, LinearLayout.LayoutParams"))
         assertTrue(host.contains("AppCompatDialog(activity, R.style.Theme_CineVault_Tv_Modal)"))
         assertTrue(settings.contains("restoreEditorFocus(item.key)"))
-        assertTrue(editors.contains("CinemaToggleRow(dialog.context, getText(label))"))
+        assertTrue(settings.contains("provider.activateSetting(activity, item)"))
+        assertFalse(editors.contains("CinemaToggleRow("))
     }
 
     @Test

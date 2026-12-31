@@ -22,11 +22,15 @@ package org.videolan.vlc
 
 import android.annotation.TargetApi
 import android.app.ForegroundServiceStartNotAllowedException
+import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -38,6 +42,10 @@ import android.os.RemoteException
 import android.text.format.DateFormat
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import org.videolan.libvlc.util.AndroidUtil
 import org.videolan.resources.AndroidDevices
 import org.videolan.resources.AppContextProvider
@@ -45,9 +53,10 @@ import org.videolan.resources.NotificationIds
 import org.videolan.resources.util.launchForeground
 import org.videolan.resources.util.startForegroundCompat
 import org.videolan.resources.util.stopForegroundCompat
+import org.videolan.tools.AppScope
 import org.videolan.tools.CloseableUtils
+import org.videolan.tools.KEY_SET_LOCALE
 import org.videolan.tools.Logcat
-import org.videolan.tools.getContextWithLocale
 import org.videolan.vlc.gui.DebugLogActivity
 import org.videolan.vlc.gui.helpers.FeedbackUtil
 import org.videolan.vlc.gui.helpers.NotificationHelper
@@ -66,20 +75,43 @@ class DebugLogService : Service(), Logcat.Callback, Runnable {
     private val callbacks = RemoteCallbackList<IDebugLogServiceCallback>()
     private val binder = DebugLogServiceStub(this)
 
+    private var localeJob: Job? = null
+    private val localeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = syncLocale(intent)
+    }
+
     override fun onCreate() {
         super.onCreate()
-        if (AndroidUtil.isOOrLater) forceForeground()
+        // AndroidX also requires the app's signature permission below API 33.
+        ContextCompat.registerReceiver(this, localeReceiver, IntentFilter(packageName + LOCALE_ACTION),
+            ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (AndroidUtil.isOOrLater) {
+            forceForeground()
+            localeJob = AppScope.launch {
+                AppContextProvider.localeVersions.drop(1).collect {
+                    val manager = getSystemService(NotificationManager::class.java) ?: return@collect
+                    val id = NotificationIds.DEBUG_LOGS.id
+                    if (manager.activeNotifications.any { it.id == id })
+                        manager.notify(id, buildNotification(AppContextProvider.appContext))
+                }
+            }
+        }
     }
 
-    override fun attachBaseContext(newBase: Context?) {
-        super.attachBaseContext(newBase?.getContextWithLocale(AppContextProvider.locale))
+    override fun onDestroy() {
+        localeJob?.cancel()
+        unregisterReceiver(localeReceiver)
+        super.onDestroy()
     }
 
-    override fun getApplicationContext(): Context {
-        return super.getApplicationContext().getContextWithLocale(AppContextProvider.locale)
+    private fun syncLocale(intent: Intent?) {
+        val locale = intent?.getStringExtra(KEY_SET_LOCALE) ?: return
+        if (locale != AppContextProvider.locale) AppContextProvider.setLocale(locale)
     }
 
     override fun onBind(intent: Intent?): IBinder {
+        // The logger process can outlive its service and retain an older SharedPreferences snapshot.
+        syncLocale(intent)
         return binder
     }
 
@@ -139,21 +171,25 @@ class DebugLogService : Service(), Logcat.Callback, Runnable {
         sendMessage(MSG_ONLOG, log)
     }
 
-    @TargetApi(Build.VERSION_CODES.O)
-    private fun forceForeground() {
-        if (AndroidUtil.isOOrLater)
-            NotificationHelper.createDebugServcieChannel(applicationContext)
+    private fun buildNotification(ctx: Context): Notification {
         val debugLogIntent = Intent(this, DebugLogActivity::class.java)
         debugLogIntent.action = "android.intent.action.MAIN"
         debugLogIntent.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         val pi = PendingIntent.getActivity(this, 0, debugLogIntent,  PendingIntent.FLAG_IMMUTABLE)
 
-        val builder = NotificationCompat.Builder(this, NotificationHelper.VLC_DEBUG_CHANNEL)
-        builder.setContentTitle(resources.getString(R.string.log_service_title))
-        builder.setContentText(resources.getString(R.string.log_service_text))
-        builder.setSmallIcon(R.drawable.ic_stat_vlc)
-        builder.setContentIntent(pi)
-        val notification = builder.build()
+        return NotificationCompat.Builder(ctx, NotificationHelper.VLC_DEBUG_CHANNEL)
+            .setContentTitle(ctx.getString(R.string.log_service_title))
+            .setContentText(ctx.getString(R.string.log_service_text))
+            .setSmallIcon(R.drawable.ic_stat_vlc)
+            .setContentIntent(pi)
+            .build()
+    }
+
+    @TargetApi(Build.VERSION_CODES.O)
+    private fun forceForeground() {
+        val ctx = AppContextProvider.appContext
+        NotificationHelper.createNotificationChannels(ctx, includeDebug = true)
+        val notification = buildNotification(ctx)
         try {
             val type = when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
@@ -326,7 +362,8 @@ class DebugLogService : Service(), Logcat.Callback, Runnable {
         }
 
         init {
-            bound = context.bindService(Intent(context, DebugLogService::class.java), serviceConnection, BIND_AUTO_CREATE)
+            val intent = Intent(context, DebugLogService::class.java).putExtra(KEY_SET_LOCALE, AppContextProvider.locale)
+            bound = context.bindService(intent, serviceConnection, BIND_AUTO_CREATE)
         }
 
         fun start(): Boolean {
@@ -407,6 +444,15 @@ class DebugLogService : Service(), Logcat.Callback, Runnable {
     }
 
     companion object {
+        private const val LOCALE_ACTION = ".DEBUG_LOG_LOCALE_CHANGED"
+
+        fun notifyLocaleChanged(context: Context) {
+            // Deliver only to a live logger in this app, never start a process to change notification text.
+            context.sendBroadcast(Intent(context.packageName + LOCALE_ACTION)
+                .setPackage(context.packageName)
+                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY)
+                .putExtra(KEY_SET_LOCALE, AppContextProvider.locale))
+        }
 
         private const val MSG_STARTED = 0
         private const val MSG_STOPPED = 1

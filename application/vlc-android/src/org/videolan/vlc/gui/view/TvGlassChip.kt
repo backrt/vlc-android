@@ -22,11 +22,16 @@ class TvGlassChip @JvmOverloads constructor(context: Context, attrs: AttributeSe
     internal fun useTvGlass() {
         chipBackgroundColor = ColorStateList.valueOf(Color.TRANSPARENT)
         chipStrokeWidth = 0f
-        rippleColor = ColorStateList.valueOf(context.getColor(R.color.tv_player_glass_pressed))
-        glass = TvFrostedGlass.chip(context, focusable = true).apply {
+        rippleColor = ColorStateList.valueOf(Color.TRANSPARENT)
+        glass = TvFrostedGlass.chip(context, radiusDp = 999f, focusable = true).apply {
+            callback = this@TvGlassChip
             state = this@TvGlassChip.drawableState
         }
-        setTextColor(context.getColorStateList(R.color.tv_drawer_control_text))
+        val ink = TvFrostedGlass.buttonText(context)
+        setTextColor(ink)
+        chipIconTint = ink
+        checkedIconTint = ink
+        closeIconTint = ink
         invalidate()
     }
 

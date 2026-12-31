@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.w3c.dom.Element
 
 class TvRemoteAccessShareTest {
@@ -16,7 +17,8 @@ class TvRemoteAccessShareTest {
     @Test
     fun tvScreenKeepsTheSafeAreaAndUsesSharedInfuseSurfaces() {
         val page = parseLayout("tv_remote_access_share")
-        assertEquals("48dp", page.getAttribute("android:paddingHorizontal"))
+        assertEquals("48dp", page.getAttribute("android:paddingStart"))
+        assertEquals("48dp", page.getAttribute("android:paddingEnd"))
         assertEquals("48dp", page.getAttribute("android:paddingTop"))
         assertEquals("@color/tv_player_onyx", page.getAttribute("android:background"))
         val styles = main.resolve("res/values/tv_remote_access_styles.xml").readText()
@@ -26,6 +28,25 @@ class TvRemoteAccessShareTest {
         assertTrue("InfuseGroupedSectionView(activity)" in view && "styleInfuseControl(" in view)
         assertFalse(Regex("orange[0-9]+|#(?:df7c60|090709|181214)", RegexOption.IGNORE_CASE)
             .containsMatchIn(styles + view + source("TvRemoteAccessQrDialog")))
+    }
+
+    @Test
+    fun shareAndQrActionBarsReserveFocusSpaceOnAllSides() {
+        for (name in listOf("tv_remote_access_share", "tv_remote_access_qr")) {
+            val root = parseLayout(name)
+            val actions = root.getElementsByTagName("LinearLayout").item(0) as Element
+            for (group in listOf(root, actions)) {
+                assertEquals(name, "false", group.getAttribute("android:clipChildren"))
+                assertEquals(name, "false", group.getAttribute("android:clipToPadding"))
+            }
+            assertEquals(name, "8dp", actions.getAttribute("android:padding"))
+        }
+        val page = parseLayout("tv_remote_access_share")
+        val scroll = page.getElementsByTagName("androidx.core.widget.NestedScrollView").item(0) as Element
+        val column = scroll.getElementsByTagName("LinearLayout").item(0) as Element
+        assertEquals("8dp", column.getAttribute("android:padding"))
+        val connections = page.getElementsByTagName("androidx.recyclerview.widget.RecyclerView").item(0) as Element
+        assertEquals("8dp", connections.getAttribute("android:padding"))
     }
 
     @Test
@@ -39,6 +60,15 @@ class TvRemoteAccessShareTest {
         assertTrue("TvModalDialog(activity, 460)" in dialog && "applyTvModalAction()" in dialog)
         assertTrue("UrlUtils.generateQRCode(address)" in dialog)
         assertTrue("tv_remote_access_qr_close).requestFocus()" in dialog)
+    }
+
+    @Test
+    fun connectedDeviceTextSharesTheFocusedRowState() {
+        val adapter = source("adapters/ConnnectionAdapter").substringAfter("if (tv) {").substringBefore("return ViewHolder")
+        assertTrue("binding.root.styleInfuseControl(" in adapter)
+        assertTrue("scale = InfuseTokens.WIDE_ROW_SCALE" in adapter)
+        assertTrue("binding.connectionTitle.isDuplicateParentStateEnabled = true" in adapter)
+        assertTrue("InfuseSurfaceDrawables.controlText(" in adapter)
     }
 
     @Test
@@ -57,12 +87,17 @@ class TvRemoteAccessShareTest {
             .first { it.getAttribute("android:id") == "@+id/tv_remote_access_toggle" }
         val statusWidth = status.getAttribute("android:maxWidth").removeSuffix("dp").toInt()
         val addr = source("TvRemoteAccessShareView").substringAfter("val qr = TextView").substringBefore("val share")
-        val addressScale = Regex("scale = ([0-9.]+)f").find(addr)!!.groupValues[1].toFloat()
+        assertTrue("scale = InfuseTokens.WIDE_ROW_SCALE" in addr)
+        val addressScale = InfuseTokens.WIDE_ROW_SCALE
+        val pillOverhang = (InfuseTokens.PILL_SCALE - 1f) / 2f
+        val iconGap = Regex("""marginStart = px\((\d+)\)""")
+            .find(source("TvRemoteAccessShareView").substringAfter("row.addView(action,"))!!.groupValues[1].toInt()
+        val outerEdge = 4f // 2dp outset plus half the 4dp stroke
         for (screenWidth in listOf(960, 1280)) {
-            val innerWidth = screenWidth - 2 * 48 - 2 * cardPadding
-            val addressWidth = innerWidth - 2 * (44 + 8)
-            assertTrue(addressWidth * (addressScale - 1f) / 2 + 44 * .02f < 8f)
-            assertTrue(statusWidth * .02f < cardPadding)
+            val innerWidth = screenWidth - 2 * (48 + 8 + cardPadding + 8)
+            val addressWidth = innerWidth - 2 * (44 + iconGap)
+            assertTrue(addressWidth * (addressScale - 1f) / 2 + outerEdge + 44 * pillOverhang < iconGap)
+            assertTrue(statusWidth * pillOverhang + outerEdge < cardPadding)
         }
     }
 

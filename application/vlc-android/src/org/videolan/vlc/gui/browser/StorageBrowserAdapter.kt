@@ -88,7 +88,9 @@ class StorageBrowserAdapter(browserContainer: BrowserContainer<MediaLibraryItem>
         }
 
     private fun applyTvStorageRow(row: BrowserItemBindingContainer) {
-        val view = row.container
+        val view = row.container as ViewGroup
+        view.clipChildren = false
+        view.clipToPadding = false
         val context = view.context
         view.applyTvStorageChevron()
         view.minimumHeight = context.storagePx(52)
@@ -98,7 +100,7 @@ class StorageBrowserAdapter(browserContainer: BrowserContainer<MediaLibraryItem>
         checkbox.tvStoragePalette = true
         checkbox.setContentDescription(context.getString(R.string.tv_storage_select_folder))
         checkbox.isFocusable = true
-        checkbox.styleInfuseControl(normalColor = 0, cornerDp = 8f)
+        checkbox.styleInfuseControl(normalColor = 0, cornerDp = 8f, scale = InfuseTokens.WIDE_ROW_SCALE)
         val ban = row.banIcon
         ban.styleInfuseControl(normalColor = InfuseTokens.CANVAS, cornerDp = 8f)
         row.moreIcon.styleInfuseControl(normalColor = InfuseTokens.CANVAS, cornerDp = 8f)

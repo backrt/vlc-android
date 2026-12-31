@@ -41,6 +41,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.videolan.vlc.R
 import org.videolan.vlc.gui.TvModalDialog
 import org.videolan.vlc.gui.addTvModalSection
+import org.videolan.vlc.gui.applyTvAlertFocus
 import org.videolan.vlc.gui.applyTvModalCheckBox
 import org.videolan.vlc.gui.applyTvModalGroup
 import org.videolan.vlc.gui.tvModalButton
@@ -86,7 +87,7 @@ class LanguageSelector: ConstraintLayout, DialogInterface.OnDismissListener, Dia
                     .setPositiveButton(R.string.done) { dialogInterface: DialogInterface, _: Int ->
                         dialogInterface.dismiss()
                     }
-                    .show()
+                    .show().applyTvAlertFocus()
         }
     }
 

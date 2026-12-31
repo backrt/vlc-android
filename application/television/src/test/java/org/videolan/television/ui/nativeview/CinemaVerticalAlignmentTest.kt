@@ -36,7 +36,7 @@ class CinemaVerticalAlignmentTest {
             grid.setWindowAlignmentPreferKeyLineOverHighEdge(false)
             grid.focusScrollStrategy = BaseGridView.FOCUS_SCROLL_ALIGNED
             grid.clipToPadding = false
-            grid.clipChildren = false
+            grid.clipChildren = true
             grid.setPaddingRelative(12, 16, 14, 72)
         }
     }

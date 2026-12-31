@@ -3,28 +3,28 @@ package org.videolan.vlc.gui.video
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
 import android.util.AttributeSet
-import android.view.FocusFinder
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
-import android.view.ViewGroup
-import android.view.ViewOutlineProvider
 import android.widget.CheckedTextView
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.descendants
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.videolan.libvlc.MediaPlayer.ScaleType
 import org.videolan.medialibrary.interfaces.media.MediaWrapper
-import org.videolan.resources.TV_PREFERENCE_ACTIVITY
+import org.videolan.resources.TV_PLAYER_PREFERENCE_ACTIVITY
 import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.isVLC4
 import org.videolan.vlc.R
@@ -37,6 +37,7 @@ import org.videolan.vlc.gui.dialogs.VideoTracksDialog.TrackType
 import org.videolan.vlc.gui.dialogs.matchingTvSpeedPreset
 import org.videolan.vlc.gui.helpers.UiTools
 import org.videolan.vlc.gui.preferences.EXTRA_PREF_END_POINT
+import org.videolan.vlc.gui.tv.infuse.InfuseCodecBadgeRow
 import org.videolan.vlc.gui.tv.infuse.InfuseFocusAnimator
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
@@ -47,9 +48,11 @@ import org.videolan.vlc.gui.tvModalColumn
 import org.videolan.vlc.gui.tvModalTitle
 import org.videolan.vlc.gui.view.TvEdgeDirection
 import org.videolan.vlc.gui.view.TvEdgeKeys
+import org.videolan.vlc.gui.view.clipTvScrollViewport
 import org.videolan.vlc.gui.view.drawerPx
 import org.videolan.vlc.gui.view.requestDrawerFocus
 import org.videolan.vlc.util.isSchemeStreaming
+import kotlin.math.abs
 
 internal enum class TvInfuseSection(val label: Int) {
     Info(R.string.tv_infuse_info), Audio(R.string.tv_infuse_audio),
@@ -86,27 +89,21 @@ internal class TvPlayerInfusePanel(context: Context, attrs: AttributeSet? = null
     private val surfaces = InfuseSurfaceDrawables(context)
     private val panelKeys = TvEdgeKeys()
     private val tabs: Map<TvInfuseSection, TextView>
-    private val content = column()
-    private val scroll = ScrollView(context).apply {
-        isFocusable = false
-        descendantFocusability = FOCUS_AFTER_DESCENDANTS
-        outlineProvider = ViewOutlineProvider.BOUNDS
-        clipToOutline = true
-        clipChildren = false
-        clipToPadding = false
-        setPaddingRelative(px(18), px(8), px(18), px(8))
-        isVerticalScrollBarEnabled = false
-        addView(content)
-    }
+    private val leftColumn = column()
+    private val rightColumn = column()
+    private val leftScroll = viewport(leftColumn)
+    private val rightScroll = viewport(rightColumn)
+    private var lastLeftFocus: View? = null
     private val tracks = column()
     private val trackRows = linkedMapOf<TrackEntry, CheckedTextView>()
     private var trackOwner: Pair<TrackType, String?>? = null
     private var stats: SwitchCompat? = null
     private var mediaTitle: TextView? = null
     private var mediaPath: TextView? = null
-    private var format: TextView? = null
+    private var videoBadges: InfuseCodecBadgeRow? = null
+    private var audioBadges: InfuseCodecBadgeRow? = null
     private var trackDetails: LinearLayout? = null
-    private var shownTrackDetails = emptyList<String>()
+    private var renderedInfo: TvPlaybackDetails? = null
     private var delayLabel: TextView? = null
     private var delayButtons: List<View> = emptyList()
     private var speedButtons: Map<Float, TextView> = emptyMap()
@@ -134,25 +131,40 @@ internal class TvPlayerInfusePanel(context: Context, attrs: AttributeSet? = null
         clipChildren = false
         clipToPadding = false
         isClickable = true
-        background = surfaces.playbackPanel()
-        setPaddingRelative(px(18), px(10), px(18), px(10))
-        val tabRail = row()
+        background = glass(24, 0xE6111622.toInt(), 0x24FFFFFF)
+        setPaddingRelative(px(22), px(16), px(22), px(16))
+        val tabRail = row().apply {
+            background = glass(24, 0x12FFFFFF, 0x24FFFFFF)
+            setPadding(px(4), px(4), px(4), px(4))
+        }
         tabs = TvInfuseSection.entries.associateWith { tab ->
-            pill(context.getText(tab.label)) { select(tab) }.apply {
-                background = surfaces.playbackSegment()
+            pill(tab.label) { focusTab(tab) }.apply {
+                background = choiceBackground(transparent = true)
                 setOnFocusChangeListener { view, focused ->
-                    InfuseFocusAnimator.applyPillLift(view, focused)
+                    InfuseFocusAnimator.applyPillLift(view, focused, scale = InfuseTokens.TAB_SCALE)
                     if (focused && section != tab) {
                         entry = TvInfuseEntry.Down
                         select(tab)
                     }
                 }
-                tabRail.addView(this, LayoutParams(0, px(36), 1f).apply { marginEnd = px(6) })
+                tabRail.addView(this, LayoutParams(px(96), px(36)))
             }
         }
-        // The rail stays outside the weighted scrolling viewport, even when Info fills it.
-        addView(tabRail, LayoutParams(LayoutParams.MATCH_PARENT, px(36)))
-        addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = px(6) })
+        addView(tabRail, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+        addView(View(context).apply { setBackgroundColor(0x18FFFFFF) },
+            LayoutParams(LayoutParams.MATCH_PARENT, px(1)).apply { topMargin = px(10) })
+        addView(row().apply {
+            // Clip each viewport to its own bounds even on software-rendered TV windows.
+            clipChildren = true
+            addView(leftScroll, LayoutParams(0, LayoutParams.MATCH_PARENT, 54f))
+            addView(rightScroll, LayoutParams(0, LayoutParams.MATCH_PARENT, 42f).apply { marginStart = px(20) })
+        }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = px(4) })
+    }
+
+    private fun focusTab(tab: TvInfuseSection) {
+        tabs.getValue(tab).requestDrawerFocus()
     }
 
     fun bind(player: VideoPlayerActivity) {
@@ -194,31 +206,33 @@ internal class TvPlayerInfusePanel(context: Context, attrs: AttributeSet? = null
         isVisible = false
         isClosing = false
         details = TvPlaybackDetails()
+        renderedInfo = null
     }
 
     fun refresh(snapshot: TvPlaybackDetails, loading: Boolean, updateTracks: Boolean) {
         if (!isOpen) return
+        val loadingChanged = opening != loading
+        if (loadingChanged) {
+            trackOwner = null
+            renderedInfo = null
+        }
         details = snapshot
         opening = loading
-        render(updateTracks)
+        render(updateTracks || loadingChanged)
     }
 
     private fun handleDirection(direction: TvEdgeDirection, firstPress: Boolean): Boolean {
         val focused = findFocus() ?: return false
-        val activeTab = tabs.getValue(section)
-        if (focused !== activeTab) {
-            if (direction != TvEdgeDirection.Up || focusSearch(focused, FOCUS_UP) !== activeTab) return false
-            activeTab.requestDrawerFocus()
-            return true
+        // Holding Down to open the panel must not immediately enter its content.
+        if (!firstPress && focused === tabs.getValue(section) && direction == TvEdgeDirection.Down) return true
+        val axis = when (direction) {
+            TvEdgeDirection.Left -> FOCUS_LEFT
+            TvEdgeDirection.Right -> FOCUS_RIGHT
+            TvEdgeDirection.Up -> FOCUS_UP
+            TvEdgeDirection.Down -> FOCUS_DOWN
         }
-        when (direction) {
-            TvEdgeDirection.Up -> Unit // The segment rail is the upper edge of the panel.
-            TvEdgeDirection.Down -> if (firstPress) entryFocus()?.requestDrawerFocus()
-            TvEdgeDirection.Left, TvEdgeDirection.Right -> {
-                section.adjacent(direction == TvEdgeDirection.Right, layoutDirection == LAYOUT_DIRECTION_RTL)
-                    ?.let { tabs.getValue(it).requestDrawerFocus() }
-            }
-        }
+        val next = focusSearch(focused, axis) ?: return false
+        if (next !== focused) next.requestDrawerFocus()
         return true
     }
 
@@ -237,44 +251,94 @@ internal class TvPlayerInfusePanel(context: Context, attrs: AttributeSet? = null
         return super.dispatchKeyEvent(event)
     }
 
+    override fun requestChildFocus(child: View, focused: View) {
+        super.requestChildFocus(child, focused)
+        if (leftColumn.findFocus() === focused) lastLeftFocus = focused
+    }
+
+    // Use the actual row order even before layout and when the next row is outside its viewport.
+    private fun LinearLayout.controls() = descendants.filter { it.isFocusable && it.isEnabled && it.isVisible }.toList()
+
+    // Keep the original grid slots when a button is disabled or the final row is incomplete.
+    private fun View.rowCenter(): Float {
+        val row = parent as? LinearLayout ?: return .5f
+        if (row.orientation != HORIZONTAL) return .5f
+        if (row.width > 0 && width > 0) return (left + right) * .5f / row.width
+        return (row.indexOfChild(this) + .5f) / maxOf(row.weightSum, row.childCount.toFloat())
+    }
+
     override fun focusSearch(focused: View, direction: Int): View? {
         val activeTab = tabs.getValue(section)
         val onTab = focused === activeTab
-        var parent = focused.parent
-        while (parent is View && parent !== scroll) parent = parent.parent
-        if (!onTab && parent !== scroll) return super.focusSearch(focused, direction)
-
-        if (direction == FOCUS_FORWARD || direction == FOCUS_BACKWARD) {
-            // Left and right choose the segment. Tab traverses the selected segment's controls.
-            val forward = direction == FOCUS_FORWARD
-            val controls = content.getFocusables(direction).filter(View::isEnabled)
-            if (onTab) return (if (forward) controls.firstOrNull() else controls.lastOrNull()) ?: activeTab
-            val index = controls.indexOf(focused)
-            return controls.getOrNull(index + if (forward) 1 else -1) ?: activeTab
+        val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
+        if (onTab && (direction == FOCUS_LEFT || direction == FOCUS_RIGHT)) {
+            return section.adjacent(direction == FOCUS_RIGHT, rtl)?.let(tabs::getValue) ?: activeTab
         }
+        if (onTab && direction == FOCUS_UP) return activeTab
 
-        if (onTab) return if (direction == FOCUS_DOWN) entryFocus() ?: focused else focused
-        return FocusFinder.getInstance().findNextFocus(scroll, focused, direction)
-            ?: if (direction == FOCUS_UP) activeTab else focused
+        val left = leftColumn.controls()
+        val right = rightColumn.controls()
+        if (direction == FOCUS_FORWARD || direction == FOCUS_BACKWARD) {
+            val controls = left + right
+            val forward = direction == FOCUS_FORWARD
+            if (onTab) return (if (forward) controls.firstOrNull() else controls.lastOrNull()) ?: activeTab
+            return controls.getOrNull(controls.indexOf(focused) + if (forward) 1 else -1) ?: activeTab
+        }
+        if (onTab) return entryFocus() ?: left.firstOrNull() ?: right.firstOrNull() ?: activeTab
+
+        val inLeft = focused in left
+        val controls = if (inLeft) left else right
+        val rows = controls.groupBy { view ->
+            (view.parent as? LinearLayout)?.takeIf { it.orientation == HORIZONTAL } ?: view
+        }.values.toList()
+        val y = rows.indexOfFirst { focused in it }
+        if (y < 0) return activeTab
+        val row = rows[y]
+        val x = row.indexOf(focused)
+        if (direction == FOCUS_UP || direction == FOCUS_DOWN) {
+            val next = rows.getOrNull(y + if (direction == FOCUS_UP) -1 else 1)
+                ?: return if (direction == FOCUS_UP) activeTab else focused
+            val center = focused.rowCenter()
+            return next.minBy { abs(it.rowCenter() - center) }
+        }
+        val advance = (direction == FOCUS_RIGHT) != rtl
+        row.getOrNull(x + if (advance) 1 else -1)?.let { return it }
+        return when {
+            inLeft && advance -> right.firstOrNull()
+            !inLeft && !advance -> lastLeftFocus?.takeIf { it in left }
+                ?: entryFocus()?.takeIf { it in left }
+                ?: speedButtons.values.firstOrNull { it.isSelected } ?: left.firstOrNull()
+            else -> null
+        } ?: focused
     }
 
-    private fun entryFocus(): View? = when (entry) {
-        TvInfuseEntry.Speed -> speedButtons.values.firstOrNull { it.isSelected } ?: speedButtons.values.firstOrNull()
-        TvInfuseEntry.Aspect -> aspectButtons.values.firstOrNull { it.isSelected } ?: aspectButtons.values.firstOrNull()
-        TvInfuseEntry.More -> more
-        else -> null
-    }?.takeIf { it.isEnabled } ?: trackRows.values.firstOrNull { it.isChecked }
-        ?: content.getFocusables(FOCUS_DOWN).firstOrNull { it.isEnabled }
+    private fun entryFocus(): View? = when (section) {
+        TvInfuseSection.Info -> stats
+        TvInfuseSection.Audio, TvInfuseSection.Subtitles -> trackRows.values.firstOrNull { it.isChecked }
+        TvInfuseSection.Video -> when (entry) {
+            TvInfuseEntry.More -> more
+            TvInfuseEntry.Aspect -> aspectButtons.values.firstOrNull { it.isSelected } ?: aspectButtons.values.firstOrNull()
+            else -> speedButtons.values.firstOrNull { it.isSelected } ?: speedButtons.values.firstOrNull()
+        }
+    }?.takeIf { it.isEnabled }
 
     private fun select(target: TvInfuseSection, rebuild: Boolean = false) {
-        if (!rebuild && section == target && content.childCount > 0) {
+        if (!rebuild && section == target && leftColumn.childCount > 0) {
             render(updateTracks = true)
             return
         }
         section = target
-        tabs.forEach { (tab, button) -> button.isSelected = tab == target }
-        content.removeAllViews()
-        scroll.scrollTo(0, 0)
+        if (leftColumn.hasFocus() || rightColumn.hasFocus()) focusTab(target)
+        tabs.forEach { (tab, button) ->
+            button.isSelected = tab == target
+            button.typeface = if (button.isSelected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            button.setTextColor(if (button.isSelected) Color.WHITE else TvHudControlInk)
+        }
+        lastLeftFocus = null
+        leftColumn.removeAllViews()
+        rightColumn.removeAllViews()
+        leftScroll.scrollTo(0, 0)
+        rightScroll.scrollTo(0, 0)
         resetSectionViews()
         when (target) {
             TvInfuseSection.Info -> buildInfo()
@@ -292,9 +356,10 @@ internal class TvPlayerInfusePanel(context: Context, attrs: AttributeSet? = null
         stats = null
         mediaTitle = null
         mediaPath = null
-        format = null
+        videoBadges = null
+        audioBadges = null
         trackDetails = null
-        shownTrackDetails = emptyList()
+        renderedInfo = null
         delayLabel = null
         delayButtons = emptyList()
         speedButtons = emptyMap()
@@ -308,54 +373,86 @@ internal class TvPlayerInfusePanel(context: Context, attrs: AttributeSet? = null
     }
 
     private fun buildInfo() {
+        val summary = column().apply {
+            isFocusable = true
+            styleInfuseControl(normalColor = Color.TRANSPARENT, cornerDp = 16f, scale = InfuseTokens.WIDE_ROW_SCALE)
+            setPaddingRelative(px(10), px(10), px(10), px(10))
+        }
+        leftColumn.addView(summary, fullRow())
+        mediaTitle = label("").apply {
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }.also { summary.addView(it, fullRow()) }
+        videoBadges = InfuseCodecBadgeRow(context).also { summary.addView(it, fullRow(14)) }
+        audioBadges = InfuseCodecBadgeRow(context).also { summary.addView(it, fullRow(8)) }
+        mediaPath = label("").apply {
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.MIDDLE
+        }.also { summary.addView(it, fullRow(14)) }
+
+        val statsCard = rightColumn.addCard()
         stats = SwitchCompat(context).apply {
             setText(R.string.tv_infuse_stats_switch)
             showText = false
             textSize = 15f
             minimumHeight = px(40)
-            setPaddingRelative(px(12), 0, px(12), 0)
-            switchPadding = px(16)
-            thumbTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(InfuseTokens.ACCENT_BLUE, InfuseTokens.TEXT_PRIMARY),
+            setPaddingRelative(px(8), 0, px(8), 0)
+            switchPadding = px(12)
+            thumbTintList = surfaces.switchThumb(InfuseTokens.TEXT_PRIMARY, InfuseTokens.ACCENT_BLUE)
+            trackTintList = surfaces.switchTrack(
+                InfuseTokens.SWITCH_OFF, InfuseTokens.SWITCH_OFF,
+                InfuseTokens.SWITCH_OFF_FOCUSED, InfuseTokens.SWITCH_OFF_FOCUSED,
             )
-            trackTintList = InfuseSurfaceDrawables.controlText(InfuseTokens.SWITCH_OFF)
             isFocusable = true
-            styleInfuseControl(normalColor = Color.TRANSPARENT, cornerDp = 14f, scale = 1.018f)
+            styleInfuseControl(normalColor = Color.TRANSPARENT, cornerDp = 14f, scale = InfuseTokens.WIDE_ROW_SCALE)
             setOnClickListener { service?.playlistManager?.toggleStats() }
-        }.also { content.addView(it, fullRow()) }
-        mediaTitle = label("").apply { textSize = 19f }.also { content.addView(it, fullRow(4)) }
-        mediaPath = label("").apply {
-            setSingleLine(true)
-            ellipsize = TextUtils.TruncateAt.MIDDLE
-        }.also { content.addView(it, fullRow(3)) }
-        format = label("").also { content.addView(it, fullRow(5)) }
-        trackDetails = column().also { content.addView(it, fullRow(8)) }
+        }.also { statsCard.addView(it, fullRow()) }
+        val detailsCard = rightColumn.addCard(R.string.tv_infuse_track_details)
+        trackDetails = column().also { detailsCard.addView(it, fullRow(6)) }
     }
 
     private fun buildTracks(type: TrackType) {
         val audio = type == TrackType.AUDIO
-        content.addView(tracks, fullRow())
-        delayLabel = label("").also { content.addView(it, fullRow(5)) }
+        leftColumn.addView(heading(if (audio) R.string.tv_infuse_audio_tracks else R.string.tv_infuse_subtitle_tracks), fullRow())
+        leftColumn.addView(tracks, fullRow(10))
+
+        val delayCard = rightColumn.addCard()
+        val header = row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(heading(if (audio) R.string.audio_delay else R.string.spu_delay),
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            delayLabel = label("").apply {
+                typeface = Typeface.MONOSPACE
+                setTextColor(InfuseTokens.ACCENT_ICE)
+                background = glass(14, 0x267EB6FF)
+                gravity = Gravity.CENTER
+                minWidth = px(86)
+                setPaddingRelative(px(10), px(3), px(10), px(3))
+            }.also { addView(it) }
+        }
+        delayCard.addView(header, fullRow())
         delayButtons = listOf(
             pill(R.string.tv_infuse_delay_minus) { adjustDelay(type, -50_000L) },
             pill(R.string.tv_infuse_delay_reset) { adjustDelay(type, null) },
             pill(R.string.tv_infuse_delay_plus) { adjustDelay(type, 50_000L) },
         )
-        addRail(delayButtons)
-        addRail(if (audio) listOf(
+        delayCard.addButtons(delayButtons)
+        val tools = rightColumn.addCard(if (audio) R.string.tv_infuse_audio_tools else R.string.tv_infuse_more_actions)
+        tools.addButtons(if (audio) listOf(
             pill(R.string.equalizer) { player?.showEqualizer() },
-            pill(R.string.audio_delay) { leavePanel { delayDelegate.showAudioDelaySetting() } },
+            pill(R.string.tv_infuse_sync_calibration) { leavePanel { delayDelegate.showAudioDelaySetting() } },
         ) else listOf(
             pill(R.string.tv_infuse_download) { player?.overlayDelegate?.downloadSubtitles() },
             pill(R.string.tv_infuse_local_subs) { player?.overlayDelegate?.pickSubtitles() },
             pill(R.string.tv_hud_subtitle_style, ::showSubtitleStyle),
-            pill(R.string.spu_delay) { leavePanel { delayDelegate.showSubsDelaySetting() } },
         ))
     }
 
     private fun buildVideo() {
-        content.addView(label(context.getText(R.string.playback_speed)), fullRow())
+        val speedCard = leftColumn.addCard()
         speedButtons = TvPlaybackSpeedPresets.associateWith { rate ->
             pill(tvRateLabel(rate)) { setSpeed(rate) }
         }
@@ -363,11 +460,18 @@ internal class TvPlayerInfusePanel(context: Context, attrs: AttributeSet? = null
             false to pill(R.string.playback_speed_this_video) { setScope(false) },
             true to pill(R.string.playback_speed_all_videos) { setScope(true) },
         )
-        addRail(speedButtons.values + scopeButtons.values)
+        speedCard.addView(row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(heading(R.string.tv_infuse_speed), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            scopeButtons.values.forEach { button ->
+                addView(button, LayoutParams(px(94), px(26)).apply { marginStart = px(8) })
+            }
+        }, fullRow())
+        speedCard.addButtons(speedButtons.values)
         streamWarning = label(context.getText(R.string.warning_stream_speed)).apply { isVisible = false }
-            .also { content.addView(it, fullRow(4)) }
+            .also { speedCard.addView(it, fullRow(6)) }
 
-        content.addView(label(context.getText(R.string.aspect_ratio)), fullRow(7))
+        val aspectCard = leftColumn.addCard(R.string.tv_hud_aspect_description)
         val primary = listOf(ScaleType.SURFACE_BEST_FIT, ScaleType.SURFACE_FIT_SCREEN, ScaleType.SURFACE_FILL,
             ScaleType.SURFACE_16_9, ScaleType.SURFACE_4_3, ScaleType.SURFACE_235_1)
         val order = primary + TvAspectRatioOrder.filterNot(primary::contains)
@@ -377,22 +481,29 @@ internal class TvPlayerInfusePanel(context: Context, attrs: AttributeSet? = null
                 render(updateTracks = false)
             }
         }
-        addRail(aspectButtons.values)
+        aspectButtons.values.chunked(6).forEach { aspectCard.addButtons(it) }
 
+        val controls = rightColumn.addCard(R.string.tv_infuse_playback_controls)
         chapters = pill(R.string.chapters) { player?.showTvPanelChapters() }
         queue = pill(R.string.tv_infuse_queue) { leavePanel { overlayDelegate.togglePlaylist() } }
         repeat = pill(R.string.ab_repeat) { leavePanel { overlayDelegate.startTvAbRepeat() } }
         more = pill(R.string.tv_infuse_more) { leavePanel { showAdvancedOptions() } }
-        addRail(listOfNotNull(chapters, pill(R.string.tv_infuse_video_bookmarks) { player?.showTvVideoBookmarks() },
-            queue, repeat, more, pill(R.string.tv_infuse_fine_speed) { player?.showTvPanelSpeed() },
-            pill(R.string.track_video) { player?.overlayDelegate?.showTracks(TrackType.VIDEO) }))
+        val actions = listOfNotNull(
+            chapters, pill(R.string.tv_infuse_video_bookmarks) { player?.showTvVideoBookmarks() },
+            queue, repeat,
+            pill(R.string.tv_infuse_fine_speed) { player?.showTvPanelSpeed() },
+            pill(R.string.track_video) { player?.overlayDelegate?.showTracks(TrackType.VIDEO) },
+            more,
+        )
+        actions.chunked(2).forEach { controls.addButtons(it, columns = 2) }
     }
 
     private fun showSubtitleStyle() {
         val host = player ?: return
         if (styleDialog?.isShowing == true) return
         val origin = findFocus()
-        val intent = Intent(Intent.ACTION_VIEW).setClassName(host, TV_PREFERENCE_ACTIVITY)
+        val intent = Intent(Intent.ACTION_VIEW).setClassName(host, TV_PLAYER_PREFERENCE_ACTIVITY)
+            .addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION)
             .putExtra(EXTRA_PREF_END_POINT, R.xml.preferences_subtitles)
         val dialog = TvModalDialog(host, 620)
         val dialogContext = dialog.contentInflater.context
@@ -400,7 +511,7 @@ internal class TvPlayerInfusePanel(context: Context, attrs: AttributeSet? = null
         val settings = dialogContext.tvModalButton(R.string.tv_hud_open_settings) {
             dialog.dismiss()
             try {
-                host.startActivity(intent)
+                host.openPlayerSettings(intent)
             } catch (_: ActivityNotFoundException) {
                 UiTools.snacker(host, R.string.tv_hud_settings_unavailable)
             }
@@ -431,62 +542,85 @@ internal class TvPlayerInfusePanel(context: Context, attrs: AttributeSet? = null
         when (section) {
             TvInfuseSection.Info -> {
                 stats?.isChecked = playback?.playlistManager?.videoStatsOn?.value == true
-                mediaTitle?.updateText(details.title)
-                mediaPath?.updateText(details.path)
-                mediaPath?.contentDescription = "${context.getString(R.string.tv_infuse_media_path)} · ${details.path}"
-                format?.updateText(listOfNotNull(
-                    if (details.width > 0 && details.height > 0) "${details.width}×${details.height}" else null,
-                    details.videoCodec,
-                    details.frameRate?.let { String.format("%.3f fps", it) },
-                    details.bitrate.takeIf { it > 0 }?.let { context.getString(R.string.tv_hud_bitrate, it / 1_000_000.0) },
-                    details.audioFormat,
-                    details.audioSampleRate.takeIf { it > 0 }?.let { "$it Hz" },
-                ).joinToString(" · "))
-                if (shownTrackDetails != details.trackDetails) {
-                    shownTrackDetails = details.trackDetails
-                    trackDetails?.apply {
-                        removeAllViews()
-                        shownTrackDetails.forEach { description ->
-                            addView(label(description).apply {
-                                isFocusable = true
-                                setPaddingRelative(px(8), px(5), px(8), px(5))
-                                styleInfuseControl(normalColor = Color.TRANSPARENT, cornerDp = 14f, scale = 1.018f)
-                            }, fullRow())
-                        }
-                    }
-                }
+                renderInfo()
             }
             TvInfuseSection.Audio, TvInfuseSection.Subtitles -> {
-                playback ?: return
                 val audio = section == TvInfuseSection.Audio
-                if (updateTracks) renderTracks(playback, if (audio) TrackType.AUDIO else TrackType.SPU)
-                val delay = if (opening) 0L else if (audio) playback.audioDelay else playback.spuDelay
-                delayLabel?.updateText(context.getString(
-                    if (audio) R.string.tv_infuse_audio_delay else R.string.tv_infuse_sub_delay, delay / 1000L,
-                ))
-                val hasSelectedTrack = if (audio) playback.audioTrack != "-1" else playback.spuTrack != "-1"
-                delayButtons.forEach { it.isEnabled = !opening && hasSelectedTrack }
+                val type = if (audio) TrackType.AUDIO else TrackType.SPU
+                val selected = if (audio) playback?.audioTrack else playback?.spuTrack
+                if (updateTracks || trackOwner != (type to playback?.currentMediaLocation)) {
+                    renderTracks(playback, type)
+                }
+                trackRows.forEach { (item, button) ->
+                    button.isChecked = item.id == selected
+                    button.isSelected = button.isChecked
+                }
+                val delay = if (opening || playback == null) 0L else if (audio) playback.audioDelay else playback.spuDelay
+                delayLabel?.updateText(context.getString(R.string.tv_infuse_delay_value, delay / 1000L))
+                val enabled = !opening && selected != "-1" && trackRows.values.any { it.isChecked }
+                delayButtons.forEach { it.setAvailable(enabled) }
             }
             TvInfuseSection.Video -> {
-                playback ?: return
-                val preset = matchingTvSpeedPreset(playback.rate)
+                val preset = playback?.let { matchingTvSpeedPreset(it.rate) }
                 speedButtons.forEach { (rate, button) -> button.isSelected = rate == preset }
-                scopeButtons.forEach { (global, button) -> button.isSelected = global == speedPreferences.isGlobal }
-                val scale = playback.mediaplayer.videoScale
+                val globalScope = playback?.let { speedPreferences.isGlobal }
+                scopeButtons.forEach { (global, button) -> button.isSelected = global == globalScope }
+                val scale = playback?.mediaplayer?.videoScale
                 aspectButtons.forEach { (ratio, button) -> button.isSelected = ratio == scale }
-                streamWarning?.isVisible = playback.rate > 1f && isSchemeStreaming(playback.currentMediaLocation)
-                if (updateTracks) chapters?.isEnabled = !opening && (playback.getChapters(-1)?.size ?: 0) > 1
-                queue?.isEnabled = playback.hasPlaylist()
-                repeat?.isEnabled = !opening && playback.isSeekable
+                streamWarning?.isVisible = playback != null && playback.rate > 1f && isSchemeStreaming(playback.currentMediaLocation)
+                if (updateTracks || opening) chapters?.setAvailable(!opening && (playback?.getChapters(-1)?.size ?: 0) > 1)
+                queue?.setAvailable(playback?.hasPlaylist() == true)
+                repeat?.setAvailable(!opening && playback?.isSeekable == true)
             }
         }
     }
 
-    private fun renderTracks(playback: PlaybackService, type: TrackType) {
+    private fun View.setAvailable(available: Boolean) {
+        if (!available && hasFocus()) focusTab(section)
+        isEnabled = available
+        isFocusable = available
+    }
+
+    private fun renderInfo() {
+        val previous = renderedInfo
+        if (previous === details) return
+        renderedInfo = details
+        mediaTitle?.updateText(details.title)
+        mediaPath?.updateText(details.path)
+        mediaPath?.contentDescription = "${context.getString(R.string.tv_infuse_media_path)} · ${details.path}"
+        videoBadges?.setBadges(
+            if (details.width > 0 && details.height > 0) "${details.width}×${details.height}" else null,
+            details.videoCodec,
+            details.frameRate?.let { String.format("%.3f fps", it) },
+            details.bitrate.takeIf { it > 0 }?.let { context.getString(R.string.tv_hud_bitrate, it / 1_000_000.0) },
+        )
+        audioBadges?.setBadges(details.audioFormat, details.audioSampleRate.takeIf { it > 0 }?.let { "$it Hz" })
+        if (previous?.trackDetails == details.trackDetails) return
+        trackDetails?.apply {
+            val focusedIndex = indexOfChild(focusedChild)
+            if (focusedIndex >= 0) stats?.requestDrawerFocus()
+            removeAllViews()
+            if (details.trackDetails.isEmpty()) {
+                addView(label(context.getText(if (opening) R.string.loading else R.string.tv_tracks_empty)), fullRow())
+            }
+            details.trackDetails.forEachIndexed { index, description ->
+                if (index > 0) addView(View(context).apply { setBackgroundColor(0x18FFFFFF) },
+                    LayoutParams(LayoutParams.MATCH_PARENT, px(1)))
+                addView(label(description).apply {
+                    isFocusable = true
+                    textSize = 13f
+                    setPaddingRelative(px(6), px(7), px(6), px(7))
+                    styleInfuseControl(normalColor = Color.TRANSPARENT, cornerDp = 12f, scale = InfuseTokens.WIDE_ROW_SCALE)
+                }, fullRow())
+            }
+            if (focusedIndex >= 0) getChildAt(focusedIndex)?.takeIf { it.isFocusable }?.requestDrawerFocus()
+        }
+    }
+
+    private fun renderTracks(playback: PlaybackService?, type: TrackType) {
         val audio = type == TrackType.AUDIO
-        val owner = type to playback.currentMediaLocation
-        val selected = if (audio) playback.audioTrack else playback.spuTrack
-        val entries = if (opening) emptyList() else buildList {
+        val owner = type to playback?.currentMediaLocation
+        val entries = if (opening || playback == null) emptyList() else buildList {
             val available = if (audio) playback.audioTracks else playback.spuTracks
             if (!audio) add(TrackEntry("-1", context.getString(R.string.tv_hud_disable_subtitles)))
             else if (!available.isNullOrEmpty() && (isVLC4() || available.any { it.getId() == "-1" })) {
@@ -507,56 +641,58 @@ internal class TvPlayerInfusePanel(context: Context, attrs: AttributeSet? = null
         }
         if (trackOwner != owner || trackRows.keys.toList() != entries || tracks.childCount == 0) {
             val focusedId = trackRows.entries.firstOrNull { it.value.hasFocus() }?.key?.id
+            if (focusedId != null) focusTab(section)
             tracks.removeAllViews()
             trackRows.clear()
             trackOwner = owner
             entries.forEachIndexed { index, item ->
-                if (index > 0) tracks.addView(View(context).apply {
-                    setBackgroundColor(InfuseTokens.DIVIDER_HAIRLINE)
-                }, LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
-                    marginStart = px(InfuseTokens.DIVIDER_INSET_DP)
-                    marginEnd = marginStart
-                })
                 CheckedTextView(context).apply {
                     text = item.label
                     textSize = 15f
                     gravity = Gravity.CENTER_VERTICAL
                     maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
-                    minHeight = px(34)
                     setPaddingRelative(px(12), px(3), px(12), px(3))
                     checkMarkDrawable = context.getDrawable(R.drawable.tv_player_track_check)
-                    checkMarkTintList = InfuseSurfaceDrawables.controlText()
+                    // The check and its disc use distinct colors in the vector.
+                    checkMarkTintList = null
+                    minHeight = px(42)
                     isFocusable = true
-                    background = surfaces.groupedRow()
+                    background = choiceBackground(corner = 14)
                     setTextColor(InfuseSurfaceDrawables.controlText())
-                    setOnFocusChangeListener { view, focused -> InfuseFocusAnimator.applyGroupedRowLift(view, focused) }
+                    InfuseFocusAnimator.bindControlLift(this, row = true, scale = InfuseTokens.WIDE_ROW_SCALE)
                     setOnClickListener {
-                        if (isOpen && !opening && service === playback && trackOwner == owner &&
-                            playback.currentMediaLocation == owner.second) {
+                        val current = service
+                        if (isOpen && !opening && current != null && trackRows[item] === this && trackOwner == owner &&
+                            current.currentMediaLocation == owner.second) {
                             player?.overlayDelegate?.selectTrack(item.id, type)
-                            renderTracks(playback, type)
+                            render(updateTracks = true)
                         }
                     }
-                    tracks.addView(this, fullRow())
+                    tracks.addView(this, fullRow(if (index > 0) 8 else 0))
                     trackRows[item] = this
                 }
             }
-            if (entries.isEmpty() && !opening && audio) {
-                tracks.addView(label(context.getText(R.string.tv_hud_no_tracks)), fullRow())
+            if (entries.isEmpty()) {
+                val message = when {
+                    opening -> R.string.loading
+                    audio -> R.string.tv_hud_no_tracks
+                    else -> R.string.tv_tracks_empty
+                }
+                tracks.addView(label(context.getText(message)), fullRow())
             }
             if (focusedId != null) {
                 (trackRows.entries.firstOrNull { it.key.id == focusedId }?.value ?: tabs.getValue(section)).requestDrawerFocus()
             }
         }
-        trackRows.forEach { (item, button) -> button.isChecked = item.id == selected }
     }
 
     private fun adjustDelay(type: TrackType, change: Long?) {
         val playback = service ?: return
         if (opening || trackOwner != (type to playback.currentMediaLocation)) return
-        if (type == TrackType.AUDIO) playback.setAudioDelay(change?.let { playback.audioDelay + it } ?: 0L)
-        else if (playback.spuTrack != "-1") playback.setSpuDelay(change?.let { playback.spuDelay + it } ?: 0L)
+        if (type == TrackType.AUDIO) {
+            if (playback.audioTrack != "-1") playback.setAudioDelay(change?.let { playback.audioDelay + it } ?: 0L)
+        } else if (playback.spuTrack != "-1") playback.setSpuDelay(change?.let { playback.spuDelay + it } ?: 0L)
         render(updateTracks = false)
     }
 
@@ -589,22 +725,71 @@ internal class TvPlayerInfusePanel(context: Context, attrs: AttributeSet? = null
         super.onDetachedFromWindow()
     }
 
-    private fun addRail(views: Collection<View>) {
+    private fun viewport(content: LinearLayout) = object : ScrollView(context) {
+        init {
+            isFocusable = false
+            descendantFocusability = FOCUS_AFTER_DESCENDANTS
+            isVerticalScrollBarEnabled = false
+            clipTvScrollViewport()
+            setPaddingRelative(px(8), px(8), px(8), px(8))
+            addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+
+        override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect): Int {
+            // ScrollView normally reveals only the text bounds, cutting off the lifted focus ring.
+            val top = rect.top - paddingTop
+            val bottom = rect.bottom + paddingBottom
+            return when {
+                top < scrollY || bottom - top > height -> top - scrollY
+                bottom > scrollY + height -> bottom - scrollY - height
+                else -> 0
+            }
+        }
+    }
+
+    private fun glass(corner: Int, fill: Int, border: Int = Color.TRANSPARENT) = GradientDrawable().apply {
+        cornerRadius = px(corner).toFloat()
+        setColor(fill)
+        if (border != Color.TRANSPARENT) setStroke(px(1), border)
+    }
+
+    private fun choiceBackground(corner: Int = 24, transparent: Boolean = false) = StateListDrawable().apply {
+        addState(intArrayOf(-android.R.attr.state_enabled), surfaces.disabledSurface(corner.toFloat()))
+        addState(intArrayOf(android.R.attr.state_focused, android.R.attr.state_selected),
+            surfaces.focusBar(corner.toFloat()).apply { setStroke(px(1), 0x807EB6FF.toInt()) })
+        addState(intArrayOf(android.R.attr.state_focused), surfaces.focusBar(corner.toFloat()))
+        addState(intArrayOf(android.R.attr.state_selected), glass(corner, 0x387EB6FF, 0x807EB6FF.toInt()))
+        addState(intArrayOf(), glass(corner, if (transparent) Color.TRANSPARENT else 0x12FFFFFF))
+    }
+
+    private fun heading(id: Int) = label(context.getText(id)).apply {
+        textSize = 15f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.WHITE)
+        includeFontPadding = false
+    }
+
+    private fun LinearLayout.addCard(title: Int? = null) = column().also { card ->
+        card.background = glass(16, 0x10FFFFFF, 0x1CFFFFFF)
+        val vertical = px(if (section == TvInfuseSection.Video) 7 else 9)
+        card.setPaddingRelative(px(12), vertical, px(12), vertical)
+        if (title != null) card.addView(heading(title), fullRow())
+        addView(card, fullRow(if (childCount == 0) 0 else 8))
+    }
+
+    private fun LinearLayout.addButtons(views: Collection<View>, columns: Int = views.size) {
+        val compact = section == TvInfuseSection.Video
         val rail = row().apply {
-            setPaddingRelative(px(3), px(2), px(3), px(2))
+            isBaselineAligned = false
+            weightSum = columns.toFloat()
             views.forEachIndexed { index, view ->
-                addView(view, LayoutParams(LayoutParams.WRAP_CONTENT, px(36)).apply {
-                    if (index > 0) marginStart = px(6)
+                addView(view, LayoutParams(0, px(if (compact) 32 else 36), 1f).apply {
+                    if (index > 0) marginStart = px(8)
+                    if (index == views.size - 1 && views.size < columns) marginEnd = px(8)
                 })
             }
         }
-        content.addView(HorizontalScrollView(context).apply {
-            isFocusable = false
-            descendantFocusability = FOCUS_AFTER_DESCENDANTS
-            isHorizontalScrollBarEnabled = false
-            clipToPadding = false
-            addView(rail)
-        }, fullRow(3))
+        addView(rail, fullRow(if (compact) 6 else 8))
     }
 
     private fun pill(id: Int, action: () -> Unit) = pill(context.getText(id), action)
@@ -612,11 +797,16 @@ internal class TvPlayerInfusePanel(context: Context, attrs: AttributeSet? = null
     private fun pill(title: CharSequence, action: () -> Unit) = TextView(context).apply {
         text = title
         gravity = Gravity.CENTER
-        textSize = 14f
-        setPaddingRelative(px(13), 0, px(13), 0)
+        textSize = 13f
+        includeFontPadding = false
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        setPaddingRelative(px(3), 0, px(3), 0)
         isFocusable = true
-        styleInfuseControl(normalColor = InfuseTokens.TOOL_SURFACE)
-        setOnClickListener { if (isOpen) action() }
+        background = choiceBackground()
+        setTextColor(InfuseSurfaceDrawables.controlText())
+        InfuseFocusAnimator.bindControlLift(this)
+        setOnClickListener { if (isOpen && isEnabled) action() }
     }
 
     private fun label(title: CharSequence) = TextView(context).apply {

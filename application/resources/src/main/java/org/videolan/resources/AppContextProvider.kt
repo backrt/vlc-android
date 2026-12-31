@@ -27,54 +27,62 @@ package org.videolan.resources
 import android.app.Activity
 import android.app.Application
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.res.Resources
-import org.videolan.tools.wrap
-import java.lang.reflect.InvocationTargetException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.videolan.tools.LocaleUtils
+import org.videolan.tools.getContextWithLocale
+import java.util.Locale
 
 object AppContextProvider {
+    private data class LocalizedApplication(
+        val baseApplication: Application,
+        val locale: String,
+        val effectiveLocale: Locale,
+        val context: Context,
+    )
 
-    private lateinit var context: Context
+    @Volatile private var current: LocalizedApplication? = null
+    private val versions = MutableStateFlow(0L)
+    val localeVersions = versions.asStateFlow()
+    val localeVersion get() = localeVersions.value
+    val locale get() = current?.locale.orEmpty()
+    val effectiveLocale: Locale get() = current?.effectiveLocale ?: Locale.getDefault()
     var currentActivity: Activity? = null
 
+    val appContext: Context get() = current?.context ?: attachedApplication()
 
-    // Property to get the new locale only on restart to prevent change the locale partially on runtime
-    var locale: String? = ""
-        private set
+    // Some library hosts do not use VLCApplication. Keep the original lazy fallback for them.
+    @Synchronized
+    private fun attachedApplication(): Context {
+        current?.let { return it.context }
+        val application = Class.forName("android.app.ActivityThread")
+            .getDeclaredMethod("currentApplication").invoke(null) as Application
+        init(application)
+        return application
+    }
 
+    val appResources: Resources get() = appContext.resources
+
+    // Called before ContentProviders are installed, including in secondary processes.
+    fun init(application: Application) {
+        current = LocalizedApplication(application, "", LocaleUtils.systemLocale(), application)
+    }
+
+    @Synchronized
     fun setLocale(newLocale: String?) {
-        locale = newLocale
-        updateContext()
-    }
-
-    val appContext: Context
-        get() {
-            return if (::context.isInitialized) context
-            else {
-                try {
-                    context = Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication").invoke(null) as Application
-                } catch (ignored: IllegalAccessException) {
-                } catch (ignored: InvocationTargetException) {
-                } catch (ignored: NoSuchMethodException) {
-                } catch (ignored: ClassNotFoundException) {
-                } catch (ignored: ClassCastException) {}
-                context
-            }
-        }
-
-    fun init(context: Context) {
-        this.context = context
-    }
-
-    fun updateContext() {
-        locale.takeIf { !it.isNullOrEmpty() }?.let {
-            init(ContextWrapper(appContext).wrap(it))
+        val previous = checkNotNull(current)
+        val language = newLocale.orEmpty().trim()
+        val effective = LocaleUtils.getLocaleFromString(language)
+        val base = previous.baseApplication
+        current = LocalizedApplication(base, language, effective, base.getContextWithLocale(language))
+        LocaleUtils.syncProcessLocale(effective, language.isEmpty())
+        // Following the device and pinning its current language have different fallback semantics.
+        if (previous.effectiveLocale != effective || previous.locale.isEmpty() != language.isEmpty()) {
+            versions.value++
         }
     }
 
-    /**
-     * @return the main resources from the Application
-     */
-    val appResources: Resources
-        get() = appContext.resources
+    @Synchronized
+    fun updateContext() = setLocale(locale)
 }

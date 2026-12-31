@@ -24,13 +24,14 @@
 
 package org.videolan.vlc.gui.dialogs.adapters
 
-import org.videolan.vlc.gui.applyTvActionChrome
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import org.videolan.tools.Settings
 import org.videolan.vlc.R
 import org.videolan.vlc.databinding.VideoTrackItemBinding
+import org.videolan.vlc.gui.applyTvActionChrome
+import org.videolan.vlc.gui.tvActionInk
 import org.videolan.vlc.gui.helpers.MARQUEE_ACTION
 import org.videolan.vlc.gui.helpers.enableMarqueeEffect
 import org.videolan.vlc.util.LifecycleAwareScheduler
@@ -89,7 +90,7 @@ class TrackAdapter(private val tracks: Array<VlcTrack>, var selectedTrack: VlcTr
             binding.executePendingBindings()
             if (Settings.showTvUi) {
                 binding.root.isActivated = selected
-                binding.trackTitle.setTextColor(androidx.core.content.ContextCompat.getColorStateList(context, R.color.tv_player_control_text))
+                binding.trackTitle.setTextColor(context.tvActionInk())
                 binding.trackTitle.isDuplicateParentStateEnabled = true
             }
         }

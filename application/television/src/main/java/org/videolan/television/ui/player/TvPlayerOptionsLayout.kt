@@ -32,6 +32,8 @@ import org.videolan.television.ui.nativeview.cinemaChildParams
 import org.videolan.television.ui.nativeview.configureCinemaVerticalAlignment
 import org.videolan.vlc.PlaybackService
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.glass.TvDialogBlurHelper
+import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.helpers.PlayerOption
 import org.videolan.vlc.gui.helpers.TvPlayerOption
 import org.videolan.vlc.gui.helpers.TvPlayerOptionKind
@@ -78,7 +80,7 @@ class TvPlayerOptionsLayout(context: Context, attrs: AttributeSet?) : FrameLayou
         grid.apply {
             configureCinemaVerticalAlignment()
             setNumColumns(1)
-            verticalSpacing = dp(6f)
+            verticalSpacing = dp(InfuseTokens.MENU_ROW_GAP_DP.toFloat())
             itemAnimator = null
             isSaveEnabled = false
             this.adapter = this@TvPlayerOptionsLayout.adapter
@@ -90,6 +92,7 @@ class TvPlayerOptionsLayout(context: Context, attrs: AttributeSet?) : FrameLayou
         player: VideoPlayerActivity, service: PlaybackService, onClick: (PlayerOption) -> Unit, onDismiss: () -> Unit,
     ) {
         if (this.service != null) hide()
+        TvDialogBlurHelper.attach(player, this, video = true)
         this.player = player
         this.service = service
         click = onClick

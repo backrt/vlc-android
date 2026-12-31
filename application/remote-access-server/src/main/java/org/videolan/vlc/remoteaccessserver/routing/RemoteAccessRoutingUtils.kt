@@ -238,20 +238,24 @@ inline fun <reified T> convertToJson(data: List<T>?): String {
     return adapter.toJson(data)
 }
 
-internal val format by lazy {
-    object : ThreadLocal<DateFormat>() {
-        override fun initialValue() = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM, Locale.getDefault())
+private val dateFormats = ThreadLocal<Pair<Locale, DateFormat>>()
+
+internal fun currentDateFormat(): DateFormat {
+    val locale = AppContextProvider.effectiveLocale
+    dateFormats.get()?.let { if (it.first == locale) return it.second }
+    return DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM, locale).also {
+        dateFormats.set(locale to it)
     }
 }
 
 class FormattedDateJsonAdapter : JsonAdapter<Date>() {
     override fun fromJson(reader: JsonReader): Date? {
         val string = reader.nextString()
-        return format.get().parse(string)
+        return currentDateFormat().parse(string)
     }
 
     override fun toJson(writer: JsonWriter, value: Date?) {
-        val string = format.get().format(value)
+        val string = currentDateFormat().format(value)
         writer.value(string)
     }
 }

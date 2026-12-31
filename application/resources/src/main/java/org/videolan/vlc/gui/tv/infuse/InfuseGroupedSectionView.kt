@@ -14,7 +14,7 @@ class InfuseGroupedSectionView(context: Context) : LinearLayout(context) {
     private val heading = TextView(context).apply {
         textSize = 13f
         setTypeface(typeface, Typeface.BOLD)
-        setTextColor(InfuseTokens.TEXT_TERTIARY)
+        setTextColor(context.tvPalette.muted)
         setPaddingRelative(context.infuseDp(16f).roundToInt(), 0, 0, 0)
         visibility = GONE
     }
@@ -67,13 +67,13 @@ class InfuseGroupedSectionView(context: Context) : LinearLayout(context) {
     }
 
     private class Rows(context: Context) : LinearLayout(context) {
-        private val divider = Paint().apply { color = InfuseTokens.DIVIDER_HAIRLINE }
+        private val divider = Paint().apply { color = context.tvPalette.divider }
         private val inset = context.infuseDp(InfuseTokens.DIVIDER_INSET_DP.toFloat()).roundToInt().toFloat()
         private var focusedRow: View? = null
 
         init {
             orientation = VERTICAL
-            background = InfuseSurfaceDrawables(context).groupedPanel()
+            styleInfusePanel()
             clipChildren = false
             clipToPadding = false
         }

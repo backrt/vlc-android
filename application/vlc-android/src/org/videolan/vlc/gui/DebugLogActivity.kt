@@ -20,11 +20,13 @@
  */
 package org.videolan.vlc.gui
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.StateListDrawable
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.styleInfusePanel
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.content.ClipData
@@ -39,7 +41,7 @@ import android.widget.ListView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AppCompatActivity
+import org.videolan.resources.LocalizedActivity
 import androidx.core.content.getSystemService
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -59,7 +61,7 @@ import org.videolan.vlc.util.Permissions
 import org.videolan.vlc.util.share
 import java.io.File
 
-class DebugLogActivity : AppCompatActivity(), DebugLogService.Client.Callback {
+class DebugLogActivity : LocalizedActivity(), DebugLogService.Client.Callback {
     private lateinit var client: DebugLogService.Client
     private var logList: MutableList<String> = ArrayList()
     private lateinit var logAdapter: ArrayAdapter<String>
@@ -146,9 +148,9 @@ class DebugLogActivity : AppCompatActivity(), DebugLogService.Client.Callback {
             button.styleInfuseControl(textColor = if (button === binding.clearLog) 0xFFFFB4BC.toInt() else InfuseTokens.TEXT_PRIMARY)
         }
         binding.logList.apply {
-            background = InfuseSurfaceDrawables(context).groupedPanel()
+            styleInfusePanel()
             setSelector(ColorDrawable(Color.TRANSPARENT))
-            divider = ColorDrawable(InfuseTokens.DIVIDER_HAIRLINE)
+            divider = ColorDrawable(context.tvPalette.divider)
             dividerHeight = 1
             val pad = context.drawerPx(22)
             setPadding(pad, pad, pad, pad)
@@ -192,12 +194,12 @@ class DebugLogActivity : AppCompatActivity(), DebugLogService.Client.Callback {
                 textSize = 14f
                 setTextColor(ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()),
-                    intArrayOf(InfuseTokens.INK_DARK, InfuseTokens.TEXT_PRIMARY),
+                    intArrayOf(context.tvPalette.focusOuter, context.tvPalette.primary),
                 ))
                 val pad = context.drawerPx(6)
                 setPaddingRelative(pad, pad, pad, pad)
                 background = StateListDrawable().apply {
-                    addState(intArrayOf(android.R.attr.state_selected), InfuseSurfaceDrawables(context).whiteFocusBar())
+                    addState(intArrayOf(android.R.attr.state_selected), InfuseSurfaceDrawables(context).focusBar())
                     addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
                 }
             }

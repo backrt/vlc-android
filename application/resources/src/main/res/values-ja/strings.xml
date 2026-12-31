@@ -1178,7 +1178,7 @@
         <item quantity="other">これらの項目は既に \"%s\" のプレイリストに存在します。</item>
     </plurals>
     <plurals name="duplicate_three_options_secondary">
-        <item quantity="other">選択された %d の項目は既に \"%s\" のプレイリストに存在します。</item>
+        <item quantity="other">選択された %1$d の項目は既に \"%2$s\" のプレイリストに存在します。</item>
     </plurals>
     <string name="official_website">公式ウェブサイト</string>
     <string name="view_online">オンラインで表示</string>

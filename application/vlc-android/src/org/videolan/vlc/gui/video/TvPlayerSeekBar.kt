@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.AttributeSet
@@ -14,16 +16,24 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import org.videolan.medialibrary.Tools
+import org.videolan.vlc.R
 import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
+import org.videolan.vlc.gui.tv.infuse.TvFocusRingController
 import org.videolan.vlc.gui.view.TvEdgeBump
 import org.videolan.vlc.gui.view.TvEdgeDirection
 import kotlin.math.roundToInt
 
-/** Draws the timeline without sampling the video surface or allocating shaders on progress ticks. */
+/** Keep chapter markers and remote preview on the same axis as the native audio timeline. */
 class TvPlayerSeekBar @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
+
+    init {
+        // The timeline draws its own active track, thumb and preview.
+        TvFocusRingController.disable(this)
+        if (android.os.Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
+    }
 
     private val glassBubble = InfuseSurfaceDrawables(context).playbackPanel()
     private val density = resources.displayMetrics.density
@@ -43,8 +53,25 @@ class TvPlayerSeekBar @JvmOverloads constructor(
     private val clearPreview = Runnable { clearPreview() }
     internal var onSeekBy: ((Long) -> Unit)? = null
 
-    private val thumbRadius get() = 7f * density
-    private val trackEnd get() = width.toFloat()
+    private val track = context.getDrawable(R.drawable.tv_playback_seek_track) as LayerDrawable
+    private val played = track.findDrawableByLayerId(android.R.id.progress)
+    private val thumb = requireNotNull(context.getDrawable(R.drawable.tv_player_legacy_seek_thumb)).apply {
+        callback = this@TvPlayerSeekBar
+    }
+    private val previewState = intArrayOf(android.R.attr.state_enabled, android.R.attr.state_focused)
+    private val inset = (thumb.intrinsicWidth + 1) / 2
+
+    override fun verifyDrawable(who: Drawable) = who === thumb || super.verifyDrawable(who)
+
+    override fun drawableStateChanged() {
+        super.drawableStateChanged()
+        invalidate() // The custom HUD has no background to invalidate on press or release.
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        track.setBounds(inset, 0, (w - inset).coerceAtLeast(inset), h)
+    }
 
     internal fun update(time: Long, length: Long, seekable: Boolean, previewAvailable: Boolean) {
         val nextDuration = length.coerceAtLeast(0L)
@@ -82,41 +109,38 @@ class TvPlayerSeekBar @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val y = height - thumbRadius
-        val active = isFocused || preview != null
-        val radius = (if (active) 4f else 3f) * density
-        paint.color = 0x3DFFFFFF
-        canvas.drawRoundRect(0f, y - radius, trackEnd, y + radius, radius, radius, paint)
-        if (duration <= 0 || trackEnd <= 0f) return
+        val state = if (preview != null) previewState else drawableState
+        track.state = state
+        val target = (preview ?: position).coerceIn(0L, duration)
+        val fraction = if (duration > 0) (target.toDouble() / duration).toFloat() else 0f
+        played.level = (fraction * 10_000).roundToInt()
+        track.draw(canvas)
+        if (duration <= 0 || track.bounds.isEmpty) return
 
-        val x = positionX((preview ?: position).coerceIn(0L, duration))
-        paint.color = Color.WHITE
-        if (x > 0f) canvas.drawRoundRect(0f, y - radius, x, y + radius, radius, radius, paint)
-
+        val y = height / 2f
+        val span = track.bounds.width()
         paint.color = 0xA6FFFFFF.toInt()
         for (offset in chapters) {
-            if (offset > 0 && offset < duration) canvas.drawCircle(positionX(offset), y, density, paint)
+            if (offset > 0 && offset < duration) {
+                canvas.drawCircle(inset + span * (offset.toDouble() / duration).toFloat(), y, density, paint)
+            }
         }
         if (!isEnabled) return
-
-        paint.color = Color.WHITE
-        val inset = thumbRadius.coerceAtMost(trackEnd / 2)
-        val thumbX = x.coerceIn(inset, trackEnd - inset)
-        canvas.drawCircle(thumbX, y, thumbRadius, paint)
-        if (active && canPreview) {
-            val target = (preview ?: position).coerceIn(0L, duration)
-            drawTimeBubble(canvas, thumbX, target, y)
-        }
+        val x = inset + span * fraction
+        val left = x.roundToInt() - thumb.intrinsicWidth / 2
+        val top = (height - thumb.intrinsicHeight) / 2
+        thumb.state = state
+        thumb.setBounds(left, top, left + thumb.intrinsicWidth, top + thumb.intrinsicHeight)
+        thumb.draw(canvas)
+        if ((isFocused || preview != null) && canPreview) drawTimeBubble(canvas, x, target, y)
     }
-
-    private fun positionX(time: Long) = trackEnd * (time.toDouble() / duration).toFloat()
 
     private fun drawTimeBubble(canvas: Canvas, x: Float, time: Long, trackY: Float) {
         val label = Tools.millisToString(time)
         val halfWidth = (timePaint.measureText(label) / 2 + 10 * density).coerceAtMost(width / 2f)
         val center = x.coerceIn(halfWidth, width - halfWidth)
-        val bottom = trackY - 9 * density
-        val top = (bottom - 23 * density).coerceAtLeast(0f)
+        val bottom = trackY - 13 * density
+        val top = bottom - 23 * density
         glassBubble.setBounds((center - halfWidth).roundToInt(), top.roundToInt(),
             (center + halfWidth).roundToInt(), bottom.roundToInt())
         glassBubble.draw(canvas)

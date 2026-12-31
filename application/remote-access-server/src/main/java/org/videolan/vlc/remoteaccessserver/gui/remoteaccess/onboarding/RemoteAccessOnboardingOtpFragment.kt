@@ -24,6 +24,7 @@
 
 package org.videolan.vlc.remoteaccessserver.gui.remoteaccess.onboarding
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import android.animation.AnimatorSet
 import android.animation.ArgbEvaluator
 import android.animation.ObjectAnimator
@@ -97,7 +98,7 @@ class RemoteAccessOnboardingOtpFragment : RemoteAccessOnboardingFragment() {
         val success = if (Settings.showTvUi) accent else view.context.getColor(R.color.green400)
         if (Settings.showTvUi) {
             listOf(deviceOTP, browserOTP).forEach { code ->
-                code.setTextColor(accent)
+                code.setTextColor(code.context.tvPalette.ink(accent))
                 code.typeface = android.graphics.Typeface.MONOSPACE
             }
         }

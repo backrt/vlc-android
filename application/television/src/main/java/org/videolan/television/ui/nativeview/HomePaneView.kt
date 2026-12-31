@@ -10,6 +10,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -47,10 +48,10 @@ private const val WideCoverWidth = 177f
 private const val ViewAllCard = "view-all"
 
 internal enum class HomeLibraryCategory(val destination: MainDestination, val icon: Int) {
-    Movies(MainDestination.Video(), R.drawable.ic_video),
-    Albums(MainDestination.Audio(AudioDestination.Albums), R.drawable.ic_album),
-    Artists(MainDestination.Audio(AudioDestination.Artists), R.drawable.ic_artist_big),
-    Songs(MainDestination.Audio(AudioDestination.Tracks), R.drawable.ic_song),
+    Movies(MainDestination.Video(), R.drawable.ic_infuse_tile_movies),
+    Albums(MainDestination.Audio(AudioDestination.Albums), R.drawable.ic_infuse_tile_music),
+    Artists(MainDestination.Audio(AudioDestination.Artists), R.drawable.ic_infuse_tile_music),
+    Songs(MainDestination.Audio(AudioDestination.Tracks), R.drawable.ic_infuse_tile_music),
 }
 
 internal fun TvRoute.homeLibraryCategory(shelf: String): HomeLibraryCategory? {
@@ -125,6 +126,11 @@ internal class HomePaneView(
                 if (!libraryChanged && catalog === appliedCatalog && version == appliedVersion) return@collectLatest
                 if (!libraryChanged && version != appliedVersion) awaitShelfIdle()
                 val rows = withContext(Dispatchers.Default) { buildRows(snapshot, catalog) }
+                // A new snapshot supersedes this wait through collectLatest. Recheck
+                // after buildRows since a D-pad scroll may have started on the worker.
+                while (grid.scrollState != RecyclerView.SCROLL_STATE_IDLE || grid.isComputingLayout) {
+                    delay(16L)
+                }
                 appliedVersion = version
                 appliedLibrary = snapshot
                 appliedCatalog = catalog
@@ -329,7 +335,7 @@ internal class HomePaneView(
         }
         val shelf = CinemaNativeShelf(key, label, cards, if (video) 0f else 120f, onFocus = { id, focused ->
             if (focused) {
-                val art = index[id]?.let { catalog.artwork(it.art, hero = true)?.bitmap }.takeIf { video }
+                val art = index[id]?.takeIf { video }?.let { catalog.artwork(it.art, hero = true)?.bitmap }
                 focusArtwork(art)
             }
         }) { id -> index[id]?.let { catalog.openMedia(activity, it) } }

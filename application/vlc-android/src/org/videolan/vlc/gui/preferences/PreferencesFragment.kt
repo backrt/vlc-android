@@ -36,6 +36,7 @@ import androidx.preference.ListPreference
 import androidx.preference.Preference
 import org.videolan.libvlc.util.AndroidUtil
 import org.videolan.medialibrary.interfaces.Medialibrary
+import org.videolan.resources.util.hasRemoteAccessWebApp
 import org.videolan.resources.util.parcelable
 import org.videolan.tools.AUDIO_RESUME_PLAYBACK
 import org.videolan.tools.KEY_AUDIO_LAST_PLAYLIST
@@ -115,7 +116,7 @@ class PreferencesFragment : BasePreferenceFragment(), SharedPreferences.OnShared
                 R.xml.preferences_casting -> loadFragment(PreferencesCasting().apply {
                     arguments = bundleOf(EXTRA_PREF_END_POINT to endPoint)
                 })
-                R.xml.preferences_remote_access -> loadFragment(PreferencesRemoteAccess().apply {
+                R.xml.preferences_remote_access -> if (requireContext().hasRemoteAccessWebApp()) loadFragment(PreferencesRemoteAccess().apply {
                     arguments = bundleOf(EXTRA_PREF_END_POINT to endPoint)
                 })
                 R.xml.preferences_android_auto -> loadFragment(PreferencesAndroidAuto().apply {
@@ -179,7 +180,7 @@ class PreferencesFragment : BasePreferenceFragment(), SharedPreferences.OnShared
                 PermissionListDialog.newInstance().show(requireActivity().supportFragmentManager, "PermissionListDialog")
 
             }
-            "remote_access_category" -> loadFragment(PreferencesRemoteAccess())
+            "remote_access_category" -> if (requireContext().hasRemoteAccessWebApp()) loadFragment(PreferencesRemoteAccess())
             "android_auto_category" -> loadFragment(PreferencesAndroidAuto())
             PLAYBACK_HISTORY -> {
                 val activity = activity

@@ -1,5 +1,6 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.tv.infuse.InfuseTokens
 import org.videolan.vlc.gui.tv.infuse.styleInfuseControl
 import android.graphics.drawable.LayerDrawable
@@ -15,6 +16,7 @@ import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import kotlin.math.roundToInt
 
@@ -34,7 +36,6 @@ internal object CinemaStyle {
     val Danger = 0xFFF26D7D.toInt()
     val DangerSurface = 0xFF2D171C.toInt()
     val Online = 0xFF63D6A8.toInt()
-    const val FocusStroke = 2.5f
     const val RimStrokePx = 1f
 
     fun alpha(color: Int, opacity: Float) = (color and 0x00FFFFFF) or ((opacity * 255).roundToInt() shl 24)
@@ -65,20 +66,31 @@ internal object CinemaStyle {
 
     fun progress(context: Context, radius: Float, fill: Int = Accent) = LayerDrawable(arrayOf(
         trough(context, radius),
-        ClipDrawable(solid(context, fill, radius), Gravity.START, ClipDrawable.HORIZONTAL),
+        ClipDrawable(solid(context, context.tvPalette.ink(fill), radius), Gravity.START, ClipDrawable.HORIZONTAL),
     )).apply {
         setId(0, android.R.id.background)
         setId(1, android.R.id.progress)
     }
 
-    fun focusBackground(context: Context, radius: Float = 12f, accent: Boolean = false, stroke: Float = FocusStroke) =
+    fun focusBackground(context: Context, radius: Float = 12f, accent: Boolean = false) =
         TvFrostedGlass.drawable(context, TvGlassLevel.CARD, radius,
-            if (accent) TvGlassTone.ACCENT else TvGlassTone.NEUTRAL, focusable = true, focusStrokeDp = stroke)
+            if (accent) TvGlassTone.ACCENT else TvGlassTone.NEUTRAL, focusable = true)
 
 }
 
 internal fun Context.dp(value: Float): Int = (value * resources.displayMetrics.density).roundToInt()
 internal fun Context.dp(value: Int): Int = dp(value.toFloat())
+
+/** Only for layout wrappers. Scrolling viewports keep their own clipping policy. */
+internal fun ViewGroup.allowCinemaFocusOverflow(horizontalDp: Int = 0, verticalDp: Int = horizontalDp) {
+    clipChildren = false
+    clipToPadding = false
+    if (horizontalDp > 0 || verticalDp > 0) {
+        val horizontal = context.dp(horizontalDp)
+        val vertical = context.dp(verticalDp)
+        setPadding(horizontal, vertical, horizontal, vertical)
+    }
+}
 
 internal fun View.useCinemaFocus() {
     isFocusable = true
@@ -89,7 +101,7 @@ internal fun Context.cinemaText(text: CharSequence = "", size: Float = 15f, colo
     TextView(this).apply {
         this.text = text
         textSize = size
-        setTextColor(color)
+        setTextColor(context.tvPalette.ink(color))
         includeFontPadding = false
         ellipsize = TextUtils.TruncateAt.END
         isFocusable = false
@@ -111,8 +123,8 @@ internal fun Context.cinemaButton(
     setPaddingRelative(context.dp(12), 0, context.dp(12), 0)
     gravity = Gravity.CENTER
     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-    background = CinemaStyle.button(context, accent = accent, danger = danger, focusable = true)
-    setTextColor(TvFrostedGlass.buttonText(currentTextColor, CinemaStyle.AccentLight))
+    background = CinemaStyle.button(context, radius = 999f, accent = accent, danger = danger, focusable = true)
+    setTextColor(TvFrostedGlass.buttonText(context, currentTextColor, CinemaStyle.AccentLight))
     useCinemaFocus()
     setOnClickListener { onClick() }
 }

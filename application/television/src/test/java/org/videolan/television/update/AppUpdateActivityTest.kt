@@ -72,7 +72,7 @@ class AppUpdateActivityTest {
     }
 
     private fun release(version: Long) = AppUpdateManifest(
-        "v$version", "org.videolan.vlc", "certificate",
+        "v$version", installed.packageName, "certificate",
         UpdateArtifact("https://example.invalid/vlc.apk", "hash", 100L, version, 23, "arm64-v8a"),
         notes = "Release notes", required = false, json = "",
     )

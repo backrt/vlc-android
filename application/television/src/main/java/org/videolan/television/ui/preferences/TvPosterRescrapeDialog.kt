@@ -32,6 +32,7 @@ import org.videolan.television.ui.nativeview.dp
 import org.videolan.television.ui.nativeview.restoreCinemaWindowFocus
 import org.videolan.vlc.R as SharedR
 import org.videolan.vlc.gui.TvModalDialog
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import org.videolan.vlc.gui.applyTvModalAction
 
 internal fun Activity.showPosterRescrape(repository: PosterMetadataRepository) {
@@ -45,7 +46,7 @@ internal fun Activity.showPosterRescrape(repository: PosterMetadataRepository) {
     val bar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
         isIndeterminate = true
         progressDrawable = CinemaStyle.progress(context, 4f)
-        indeterminateTintList = ColorStateList.valueOf(CinemaStyle.Accent)
+        indeterminateTintList = ColorStateList.valueOf(context.tvPalette.ink(CinemaStyle.Accent))
     }
     val cancel = context.cinemaButton(context.getText(SharedR.string.cancel)) {
         rescrape?.cancel()

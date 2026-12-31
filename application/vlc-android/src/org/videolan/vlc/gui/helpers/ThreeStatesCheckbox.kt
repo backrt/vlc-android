@@ -24,11 +24,11 @@
 package org.videolan.vlc.gui.helpers
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.util.AttributeSet
 import androidx.appcompat.widget.AppCompatCheckBox
 import androidx.core.view.ViewCompat
 import org.videolan.vlc.R
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 
 class ThreeStatesCheckbox : AppCompatCheckBox {
     private var currentState = 0
@@ -76,7 +76,7 @@ class ThreeStatesCheckbox : AppCompatCheckBox {
         }
         setButtonDrawable(btnDrawable)
         if (tvStoragePalette) {
-            buttonTintList = ColorStateList.valueOf(context.getColor(tvStorageCheckboxTint(currentState)))
+            buttonTintList = InfuseSurfaceDrawables.controlText(context, context.getColor(tvStorageCheckboxTint(currentState)))
             val description = when (currentState) {
                 STATE_PARTIAL -> R.string.tv_storage_partly_selected
                 STATE_CHECKED -> R.string.tv_options_on

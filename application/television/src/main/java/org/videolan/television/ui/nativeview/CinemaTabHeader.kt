@@ -1,5 +1,6 @@
 package org.videolan.television.ui.nativeview
 
+import org.videolan.vlc.gui.tv.infuse.tvPalette
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -10,6 +11,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import androidx.appcompat.content.res.AppCompatResources
+import org.videolan.vlc.gui.tv.infuse.InfuseSurfaceDrawables
 
 internal object CinemaTabHeaderStyle {
     const val HeightDp = 40
@@ -18,20 +20,20 @@ internal object CinemaTabHeaderStyle {
     const val ContentGapDp = 20
     const val ActionHeightDp = 34
     const val ActionTextSizeSp = 13f
-    const val FocusFill = 0x267EB6FF
-    const val FocusStrokeDp = 2
 }
 
 internal class CinemaTabHeader(context: Context, rail: CinemaTabRail, private val showTrack: Boolean = true) : LinearLayout(context) {
-    private val track = Paint().apply { color = CinemaTabHeaderStyle.TrackColor }
+    private val track = Paint().apply { color = if (context.tvPalette.isLight) context.tvPalette.border else CinemaTabHeaderStyle.TrackColor }
     private val actions = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         clipChildren = false
+        clipToPadding = false
     }
 
     init {
         gravity = Gravity.CENTER_VERTICAL
         clipChildren = false
+        clipToPadding = false
         setWillNotDraw(!showTrack)
         addView(rail, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         addView(actions, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
@@ -51,21 +53,18 @@ internal class CinemaTabHeader(context: Context, rail: CinemaTabRail, private va
     }
 }
 
-internal fun Context.cinemaHeaderFocus() = CinemaStyle.solid(this, CinemaTabHeaderStyle.FocusFill, 7f).apply {
-    setStroke(dp(CinemaTabHeaderStyle.FocusStrokeDp), CinemaStyle.AccentLight)
-}
-
 private fun Context.cinemaHeaderActionBackground(accent: Boolean) = StateListDrawable().apply {
-    addState(intArrayOf(android.R.attr.state_focused), cinemaHeaderFocus())
+    addState(intArrayOf(android.R.attr.state_focused), InfuseSurfaceDrawables(this@cinemaHeaderActionBackground).focusBar(999f))
     addState(intArrayOf(), CinemaStyle.solid(this@cinemaHeaderActionBackground,
-        if (accent) 0x1A7EB6FF else 0xCC0E121A.toInt(), 7f).apply {
-        setStroke(dp(1), if (accent) 0x567EB6FF else 0x1AFFFFFF)
+        if (tvPalette.isLight) (if (accent) tvPalette.selected else tvPalette.surface)
+        else if (accent) 0x1A7EB6FF else 0xCC0E121A.toInt(), 999f).apply {
+        setStroke(dp(1), if (accent && !tvPalette.isLight) 0x567EB6FF else tvPalette.border)
     })
 }
 
-private fun cinemaHeaderActionTint(accent: Boolean = false) = ColorStateList(
+private fun Context.cinemaHeaderActionTint(accent: Boolean = false) = ColorStateList(
     arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
-    intArrayOf(CinemaStyle.Focus, if (accent) CinemaStyle.AccentLight else 0xFF9AA6BA.toInt()),
+    intArrayOf(tvPalette.focusOuter, tvPalette.ink(if (accent) CinemaStyle.AccentLight else 0xFF9AA6BA.toInt())),
 )
 
 internal fun Context.cinemaHeaderAction(

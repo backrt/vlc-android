@@ -12,6 +12,11 @@
         <item name="android:windowBackground">@color/tv_cinema_window</item>
     </style>
 
+    <!-- Keep the underlying video surface attached. The settings canvas remains opaque. -->
+    <style name="Theme.VLC.TV.Copper.PlayerSettings" parent="Theme.VLC.TV.Copper">
+        <item name="android:windowIsTranslucent">true</item>
+    </style>
+
     <style name="Theme.VLC.TV.Copper.Home" parent="Theme.VLC.TV.Copper">
         <item name="android:windowSplashScreenBackground" tools:targetApi="s">@color/tv_cinema_window</item>
         <!-- A drawable value prevents Android from falling back to the launcher icon. -->
