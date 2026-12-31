@@ -1,28 +1,28 @@
 {
-  "packageName": "org.videolan.vlc",
-  "versionName": "3.80.0 Alpha 10",
-  "versionCode": 13800106,
+  "packageName": "org.videolan.vlc.community",
+  "versionName": "3.80.0",
+  "versionCode": 13800206,
   "minSdk": 23,
   "signingCertificateSha256": "3bc62d224421f87328e3bbd645c246f8111267ab840514dcd729a9fcb177f469",
   "forceUpdate": false,
   "minSupportedVersionCode": 0,
   "abis": {
     "arm64-v8a": {
-      "url": "https://github.com/backrt/vlc-android/releases/download/vlc-tv-v3.80.0-Alpha-10-vc13800106/vlc-tv-3.80.0-Alpha-10-arm64-v8a.apk",
-      "sha256": "26166c0c04da6309409ea20c2de633665ad43e0a16a66c00fe93d5653c7e17f8",
-      "sizeBytes": 90480279,
-      "versionCode": 13800106,
+      "url": "https://github.com/backrt/vlc-android/releases/download/vlc-tv-v3.80.0-vc13800206/vlc-tv-3.80.0-arm64-v8a.apk",
+      "sha256": "ba623ae23a9b7965c1692750497e2047bb5e4295f55f0bebcc7615138adad611",
+      "sizeBytes": 82547353,
+      "versionCode": 13800206,
       "minSdk": 23
     },
     "armeabi-v7a": {
-      "url": "https://github.com/backrt/vlc-android/releases/download/vlc-tv-v3.80.0-Alpha-10-vc13800106/vlc-tv-3.80.0-Alpha-10-armeabi-v7a.apk",
-      "sha256": "e15738a0d76a911cb78fc26e50cb722869a853e8fc5f345bb943442591f09a46",
-      "sizeBytes": 83794400,
-      "versionCode": 13800105,
+      "url": "https://github.com/backrt/vlc-android/releases/download/vlc-tv-v3.80.0-vc13800206/vlc-tv-3.80.0-armeabi-v7a.apk",
+      "sha256": "e4f85d9d74363b3c025cc026d9ecc0d3c39702038d5901ac349cdf7871839e32",
+      "sizeBytes": 75861471,
+      "versionCode": 13800205,
       "minSdk": 23
     }
   },
-  "releaseNotes": "1. 客户端正式内置 GitHub 多镜像加速链（gh-proxy.org / gh-proxy.com / 官方直链）与动态热切\n2. 修复 CDN 旧缓存误报最新、文件浏览器重复删除及字幕下载超时异常\n3. 清理失效 Nightly 开关、菜单死项与网络源端口/密码空格问题，完善搜索超时重试与社区反馈",
+  "releaseNotes": "VLC 社区版 3.80.0 正式版：\n- 独立社区包名 org.videolan.vlc.community（可与官方 VLC 无冲突共存）\n- 全新原生 Android TV 界面（零 Compose，支持深色影院与柔和白色双主题统一）\n- 流畅全屏飞行焦点引擎与方案 B 中空焦点环（长按不甩飞、HUD 返回零残留）\n- 播放器底部四 Tab 左右双栏面板 + 居中磨砂暂停态与常驻 HUD\n- 全局应用内语言实时热切换（免重启覆盖首页/设置/弹窗/播放器/GenTV 卡片）\n- 全面升级字幕选色工作台、居中收窄设置页、横版分栏退出弹窗与安全加固",
   "mirrorPrefixes": [
     "https://gh-proxy.org/",
     "https://gh-proxy.com/"
